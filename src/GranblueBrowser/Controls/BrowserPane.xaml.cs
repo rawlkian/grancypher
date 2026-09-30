@@ -1,0 +1,432 @@
+using System.Globalization;
+using System.Text.Json;
+using GranblueBrowser.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.Web.WebView2.Core;
+
+namespace GranblueBrowser.Controls;
+
+public sealed partial class BrowserPane : UserControl
+{
+    private bool _initialized;
+    private Uri? _pendingUri;
+    private DateTimeOffset _lastHostResize;
+    private int _navigationToken;
+    private bool _waitingForGameCrop;
+    private readonly List<string> _userScriptRegistrations = [];
+    private readonly List<UserScriptMenuCommand> _userScriptMenuCommands = [];
+    private string? _shortcutRegistration;
+    private int _zoomTipToken;
+
+    public BrowserPane()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+    }
+
+    public event EventHandler<Uri?>? AddressChanged;
+    public event EventHandler<string>? StatusChanged;
+    public event EventHandler? GameSizeChanged;
+    public event EventHandler? Activated;
+    public event EventHandler<string>? ShortcutPressed;
+
+    public bool AutoInitialize { get; set; } = true;
+    public Uri? CurrentUri => GameView.Source;
+    public bool CanGoBack => GameView.CanGoBack;
+    public bool CanGoForward => GameView.CanGoForward;
+    public IReadOnlyList<UserScriptMenuCommand> UserScriptMenuCommands => _userScriptMenuCommands;
+    public double? LastGameContentWidth { get; private set; }
+    public double? LastGameViewportWidth { get; private set; }
+    public CoreWebView2Profile? Profile => GameView.CoreWebView2?.Profile;
+
+    private void GameView_OnGotFocus(object sender, RoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
+    private void GameView_OnPointerPressed(object sender, PointerRoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
+
+    public async Task<bool> ReapplyGameCropAsync()
+    {
+        if (GameView.CoreWebView2 is not { } core) return false;
+        var width = await PageCustomizationService.ReapplyAsync(core);
+        if (width is null) return false;
+        LastGameContentWidth = width.Value.ContentWidth;
+        LastGameViewportWidth = width.Value.ViewportWidth;
+        return true;
+    }
+
+    public async Task InitializeAsync()
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+        try
+        {
+            var environment = await AppServices.BrowserEnvironment.GetAsync();
+            await GameView.EnsureCoreWebView2Async(environment);
+
+            await AppServices.BrowserEnvironment.ConfigureCacheAsync(GameView.CoreWebView2);
+
+            GameView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            GameView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            GameView.CoreWebView2.Settings.AreDevToolsEnabled = true;
+            GameView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            // Ctrl+wheel is handled per pane so it survives refresh/navigation.
+            GameView.CoreWebView2.Settings.IsZoomControlEnabled = false;
+            GameView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            GameView.CoreWebView2.Settings.IsWebMessageEnabled = true;
+            GameView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+            GameView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
+            GameView.CoreWebView2.SourceChanged += (_, _) => AddressChanged?.Invoke(this, CurrentUri);
+            GameView.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
+            GameView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            GameView.CoreWebView2.ProcessFailed += (_, args) =>
+                ShowStatus($"浏览器进程异常：{args.ProcessFailedKind}", keepVisible: true);
+
+            await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
+            await PageCustomizationService.DisableNativePageGesturesAsync(GameView.CoreWebView2);
+            await GameView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ZoomScript);
+            await RefreshShortcutsAsync();
+            await RefreshUserScriptsAsync();
+            await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
+
+            var destination = _pendingUri ?? new Uri(AppServices.Settings.Current.HomeUrl);
+            _pendingUri = null;
+            GameView.Source = destination;
+        }
+        catch (Exception ex)
+        {
+            _initialized = false;
+            ShowStatus($"WebView2 初始化失败：{ex.Message}", keepVisible: true);
+            AppServices.Log(ex.ToString());
+        }
+    }
+
+    public void Navigate(string address)
+    {
+        if (!TryNormalizeAddress(address, out var uri))
+        {
+            ShowStatus("地址无效", keepVisible: true);
+            return;
+        }
+
+        if (!_initialized || GameView.CoreWebView2 is null)
+        {
+            _pendingUri = uri;
+            return;
+        }
+
+        GameView.Source = uri;
+    }
+
+    public async Task GoBackAsync()
+    {
+        if (GameView.CoreWebView2 is not { } core) return;
+
+        // Use the page's standard session history for GBF. This is the same
+        // history traversal as a browser Back action; it does not click game UI.
+        if (string.Equals(CurrentUri?.Host, "game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                await core.ExecuteScriptAsync("window.history.back()");
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log($"Game history back failed: {ex}");
+            }
+            return;
+        }
+
+        if (core.CanGoBack) core.GoBack();
+    }
+
+    public void GoForward()
+    {
+        if (GameView.CanGoForward) GameView.GoForward();
+    }
+
+    public void Reload() => GameView.CoreWebView2?.Reload();
+
+    public async Task RefreshUserScriptsAsync()
+    {
+        if (GameView.CoreWebView2 is not { } core) return;
+        ClearUserScriptMenuCommands();
+        foreach (var id in _userScriptRegistrations) core.RemoveScriptToExecuteOnDocumentCreated(id);
+        _userScriptRegistrations.Clear();
+        _userScriptRegistrations.AddRange(await UserScriptService.RegisterAsync(core, AppServices.Settings.Current.UserScripts));
+    }
+
+    public async Task RefreshShortcutsAsync()
+    {
+        if (GameView.CoreWebView2 is not { } core) return;
+        if (_shortcutRegistration is { } id) core.RemoveScriptToExecuteOnDocumentCreated(id);
+        _shortcutRegistration = await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            ShortcutService.BuildBrowserScript(AppServices.Settings.Current));
+    }
+
+    public async Task ReloadIgnoringCacheAsync()
+    {
+        if (GameView.CoreWebView2 is not { } webView)
+            throw new InvalidOperationException("游戏窗口尚未初始化。");
+        await webView.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}");
+    }
+
+    public void OpenDevTools() => GameView.CoreWebView2?.OpenDevToolsWindow();
+
+    public void InvokeUserScriptMenuCommand(UserScriptMenuCommand command)
+    {
+        if (!_userScriptMenuCommands.Any(item => item.ScriptId == command.ScriptId &&
+                                              item.CommandId == command.CommandId)) return;
+        GameView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "grancypher:userscript-menu:invoke",
+            scriptId = command.ScriptId,
+            commandId = command.CommandId
+        }));
+    }
+
+    public void NoteHostResized() => _lastHostResize = DateTimeOffset.UtcNow;
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (AutoInitialize)
+        {
+            await InitializeAsync();
+        }
+    }
+
+    private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        var resizeReload = DateTimeOffset.UtcNow - _lastHostResize < TimeSpan.FromSeconds(2) &&
+                           !args.IsUserInitiated &&
+                           string.Equals(args.Uri, sender.Source, StringComparison.OrdinalIgnoreCase);
+        if (resizeReload)
+        {
+            args.Cancel = true;
+            return;
+        }
+
+        ClearUserScriptMenuCommands();
+
+        LastGameContentWidth = null;
+        LastGameViewportWidth = null;
+        var gameNavigation = Uri.TryCreate(args.Uri, UriKind.Absolute, out var destination) &&
+                             string.Equals(destination.Host, "game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase);
+        _waitingForGameCrop = gameNavigation;
+        // The document-start crop stylesheet hides the Mobage rail. Hiding the
+        // whole WebView during navigation exposed the light host surface as a flash.
+        GameView.DefaultBackgroundColor = gameNavigation
+            ? Windows.UI.Color.FromArgb(255, 20, 15, 18)
+            : Windows.UI.Color.FromArgb(255, 255, 255, 255);
+        var token = ++_navigationToken;
+        if (gameNavigation) _ = RevealIfCropStallsAsync(token);
+        ShowStatus("Loading...");
+    }
+
+    private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+        {
+            return;
+        }
+
+        if (args.IsSuccess)
+        {
+            if (!_waitingForGameCrop) StatusOverlay.Visibility = Visibility.Collapsed;
+            StatusChanged?.Invoke(this, "就绪");
+        }
+        else
+        {
+            _waitingForGameCrop = false;
+            ShowStatus($"加载失败：{args.WebErrorStatus}", keepVisible: true);
+        }
+
+        AddressChanged?.Invoke(this, CurrentUri);
+    }
+
+    private void OnWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        const string prefix = "grancypher:game-width:";
+        string message;
+        try
+        {
+            message = args.TryGetWebMessageAsString();
+        }
+
+        catch (ArgumentException)
+        {
+            return;
+        }
+
+        const string shortcutPrefix = "grancypher:shortcut:";
+        const string zoomPrefix = "grancypher:zoom:";
+        if (message.StartsWith(zoomPrefix, StringComparison.Ordinal))
+        {
+            if (double.TryParse(message[zoomPrefix.Length..], NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var factor) && factor is >= 0.5 and <= 2.5)
+                ShowZoomTip(factor);
+            return;
+        }
+        if (message.StartsWith(shortcutPrefix, StringComparison.Ordinal))
+        {
+            ShortcutPressed?.Invoke(this, message[shortcutPrefix.Length..]);
+            return;
+        }
+
+        if (message == "grancypher:game-size-changed")
+        {
+            if (Uri.TryCreate(args.Source, UriKind.Absolute, out var sizeSource) &&
+                sizeSource.Host.Equals("game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase))
+                GameSizeChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        const string menuAddPrefix = "grancypher:userscript-menu:add:";
+        const string menuRemovePrefix = "grancypher:userscript-menu:remove:";
+        if (message.StartsWith(menuAddPrefix, StringComparison.Ordinal))
+        {
+            UpdateUserScriptMenuCommands(message[menuAddPrefix.Length..], args.Source, remove: false);
+            return;
+        }
+        if (message.StartsWith(menuRemovePrefix, StringComparison.Ordinal))
+        {
+            UpdateUserScriptMenuCommands(message[menuRemovePrefix.Length..], args.Source, remove: true);
+            return;
+        }
+
+        if (!Uri.TryCreate(args.Source, UriKind.Absolute, out var source) ||
+            !string.Equals(source.Host, "game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase)) return;
+
+        var dimensions = message.StartsWith(prefix, StringComparison.Ordinal)
+            ? message.AsSpan(prefix.Length) : ReadOnlySpan<char>.Empty;
+        var separator = dimensions.IndexOf(':');
+        if (separator >= 0 &&
+            double.TryParse(dimensions[..separator], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var width) &&
+            double.TryParse(dimensions[(separator + 1)..], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var viewport) &&
+            viewport > 0 &&
+            width is >= 320 and <= 1200)
+        {
+            LastGameContentWidth = width;
+            LastGameViewportWidth = viewport;
+            if (_waitingForGameCrop) _ = RevealAfterCropAsync(_navigationToken);
+        }
+    }
+
+    private void ClearUserScriptMenuCommands() => _userScriptMenuCommands.Clear();
+
+    private void UpdateUserScriptMenuCommands(string payload, string source, bool remove)
+    {
+        if (payload.Length > 4096 || !Uri.TryCreate(source, UriKind.Absolute, out var sourceUri) ||
+            sourceUri.Scheme is not ("http" or "https")) return;
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            var scriptId = root.GetProperty("scriptId").GetString();
+            var commandId = root.GetProperty("commandId").GetString();
+            if (string.IsNullOrWhiteSpace(scriptId) || string.IsNullOrWhiteSpace(commandId)) return;
+            var script = AppServices.Settings.Current.UserScripts.FirstOrDefault(item =>
+                item.Enabled && item.Id == scriptId);
+            if (script is null) return;
+
+            _userScriptMenuCommands.RemoveAll(item => item.ScriptId == scriptId && item.CommandId == commandId);
+            if (remove) return;
+            var caption = root.GetProperty("caption").GetString()?.Trim();
+            if (string.IsNullOrWhiteSpace(caption)) return;
+            if (caption.Length > 80) caption = caption[..80];
+            _userScriptMenuCommands.Add(new UserScriptMenuCommand(scriptId, script.Name, commandId, caption));
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            AppServices.Log($"Invalid userscript menu message: {ex.Message}");
+        }
+    }
+
+    private async Task RevealAfterCropAsync(int token)
+    {
+        await Task.Delay(80);
+        if (token != _navigationToken) return;
+        _waitingForGameCrop = false;
+        StatusOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async Task RevealIfCropStallsAsync(int token)
+    {
+        await Task.Delay(5000);
+        if (token != _navigationToken || !_waitingForGameCrop) return;
+        _waitingForGameCrop = false;
+        StatusOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowStatus(string message, bool keepVisible = false)
+    {
+        StatusText.Text = message;
+        LoadingIndicator.IsActive = !keepVisible;
+        LoadingIndicator.Visibility = keepVisible ? Visibility.Collapsed : Visibility.Visible;
+        StatusOverlay.Visibility = Visibility.Visible;
+        StatusChanged?.Invoke(this, message);
+    }
+
+    private async void ShowZoomTip(double factor)
+    {
+        var token = ++_zoomTipToken;
+        ZoomText.Text = $"缩放 {factor:P0}";
+        ZoomOverlay.Visibility = Visibility.Visible;
+        await Task.Delay(1600);
+        if (token == _zoomTipToken) ZoomOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private const string ZoomScript = """
+        (() => {
+          const key = 'grancypher.zoomFactor';
+          let factor = 1;
+          try { factor = Number(sessionStorage.getItem(key)) || 1; } catch {}
+          factor = Math.max(0.5, Math.min(2.5, factor));
+          const apply = () => {
+            if (document.documentElement)
+              document.documentElement.style.setProperty('zoom', `${factor * 100}%`, 'important');
+          };
+          apply();
+          if (!document.documentElement) {
+            const observer = new MutationObserver(() => {
+              if (!document.documentElement) return;
+              observer.disconnect();
+              apply();
+            });
+            observer.observe(document, { childList: true });
+          }
+          document.addEventListener('DOMContentLoaded', apply, { once: true });
+          window.addEventListener('wheel', event => {
+            if (!event.ctrlKey) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const next = Math.max(0.5, Math.min(2.5,
+              Math.round((factor + (event.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10));
+            if (next === factor) return;
+            factor = next;
+            try { sessionStorage.setItem(key, String(factor)); } catch {}
+            apply();
+            window.chrome?.webview?.postMessage(`grancypher:zoom:${factor}`);
+          }, { capture: true, passive: false });
+        })();
+        """;
+
+    private static bool TryNormalizeAddress(string address, out Uri uri)
+    {
+        address = address.Trim();
+        if (Uri.TryCreate(address, UriKind.Absolute, out uri!) && uri.Scheme is "http" or "https")
+        {
+            return true;
+        }
+
+        return Uri.TryCreate($"https://{address}", UriKind.Absolute, out uri!) &&
+               uri.Scheme is "http" or "https";
+    }
+}
+
+public sealed record UserScriptMenuCommand(string ScriptId, string ScriptName, string CommandId, string Caption);

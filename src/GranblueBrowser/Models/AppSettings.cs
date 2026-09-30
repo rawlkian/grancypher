@@ -1,0 +1,67 @@
+namespace GranblueBrowser.Models;
+
+public sealed class AppSettings
+{
+    public const string DefaultHomeUrl = "https://game.granbluefantasy.jp/#mypage";
+
+    public string HomeUrl { get; set; } = DefaultHomeUrl;
+    public ProxyMode ProxyMode { get; set; } = ProxyMode.System;
+    public string ManualProxy { get; set; } = "http://127.0.0.1:7890";
+    public string PacUrl { get; set; } = "http://127.0.0.1:8123/proxy.pac";
+    public double WindowOpacity { get; set; } = 1.0;
+    public double LastTransparentOpacity { get; set; } = 0.8;
+    public bool HighDpiOptimizationEnabled { get; set; } = true;
+    public bool SidebarOnLeft { get; set; }
+    public BookmarkBarMode BookmarkBarMode { get; set; } = BookmarkBarMode.Integrated;
+    public bool BookmarksAboveTools { get; set; } = true;
+    public double SidebarSectionRatio { get; set; } = 0.5;
+    public BookmarkFloatSide BookmarkFloatSide { get; set; } = BookmarkFloatSide.Opposite;
+    public BookmarkFloatDisplay BookmarkFloatDisplay { get; set; } = BookmarkFloatDisplay.Icons;
+    public bool BookmarkFloatShowIcons { get; set; } = true;
+    public bool BookmarkFloatDocked { get; set; } = true;
+    public bool BookmarkFloatDragHandleEnabled { get; set; } = true;
+    public bool BookmarkFloatDragHandleOnTop { get; set; }
+    public double BookmarkFloatSurfaceTransparency { get; set; }
+    public int BookmarkFloatFullWidth { get; set; } = 118;
+    public int BookmarkFloatIconWidth { get; set; } = 34;
+    public double BookmarkFloatOffsetX { get; set; }
+    public double BookmarkFloatOffsetY { get; set; } = 48;
+    public ColorMode ColorMode { get; set; } = ColorMode.Light;
+    public AppLanguage Language { get; set; } = AppLanguage.SimplifiedChinese;
+    public SurfaceMode SurfaceMode { get; set; } = SurfaceMode.Solid;
+    public double MaterialStrength { get; set; } = 1.0;
+    public TarouDockMode TarouDockMode { get; set; } = TarouDockMode.None;
+    public string AccentColor { get; set; } = "#338FC1";
+    public int WindowWidth { get; set; } = 850;
+    public int WindowHeight { get; set; } = 1100;
+    public bool WindowMaximized { get; set; }
+    public bool WindowAlwaysOnTop { get; set; }
+    public bool TarouFollowAlwaysOnTop { get; set; } = true;
+    public string BossKey { get; set; } = string.Empty;
+    public string BackKey { get; set; } = string.Empty;
+    public string ForwardKey { get; set; } = string.Empty;
+    public string ReloadKey { get; set; } = string.Empty;
+    public string HomeKey { get; set; } = string.Empty;
+    public string IncreaseOpacityKey { get; set; } = string.Empty;
+    public string DecreaseOpacityKey { get; set; } = string.Empty;
+    public string ToggleTransparencyKey { get; set; } = string.Empty;
+    public List<BookmarkShortcutEntry> BookmarkShortcuts { get; set; } = [];
+    public string BookmarkKey { get; set; } = string.Empty; // Legacy single-bookmark binding, migrated on load.
+    public string ShortcutBookmarkId { get; set; } = string.Empty;
+    public List<UserScriptEntry> UserScripts { get; set; } = [];
+    public bool StartInSplitView { get; set; }
+    public bool LocalCacheEnabled { get; set; }
+    public string ProgramDataDirectory { get; set; } = string.Empty;
+    public List<string> ExtensionFolders { get; set; } = [];
+    public List<BrowserExtensionEntry> Extensions { get; set; } = [];
+    public List<Bookmark> Bookmarks { get; set; } =
+    [
+        new() { Title = "主页", Url = DefaultHomeUrl },
+        new() { Title = "共斗", Url = "https://game.granbluefantasy.jp/#coopraid" },
+        new() { Title = "救援", Url = "https://game.granbluefantasy.jp/#quest/assist" }
+    ];
+}
+
+public enum BookmarkBarMode { Integrated, Floating }
+public enum BookmarkFloatSide { Opposite, Left, Right }
+public enum BookmarkFloatDisplay { Icons, Full }

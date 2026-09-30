@@ -1,0 +1,1496 @@
+using GranblueBrowser.Controls;
+using GranblueBrowser.Interop;
+using GranblueBrowser.Models;
+using GranblueBrowser.Services;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Web.WebView2.Core;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.UI.ViewManagement;
+using Windows.Graphics;
+using WinRT.Interop;
+using System.Diagnostics;
+
+namespace GranblueBrowser;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly nint _hwnd;
+    private OverlappedPresenter? _presenter;
+    private GlobalHotkey? _bossKey;
+    private SettingsWindow? _settingsWindow;
+    private WelcomeWindow? _welcomeWindow;
+    private AboutWindow? _aboutWindow;
+    private BookmarkManagerWindow? _bookmarkManagerWindow;
+    private FloatingBookmarkWindow? _floatingBookmarks;
+    private int _visiblePinnedCount = -1;
+    private int _visibleExtensionCount;
+    private uint? _sectionDividerPointerId;
+    private PointInt32 _sectionDividerStartCursor;
+    private double _sectionDividerStartUpperHeight;
+    private double _sectionDividerTotalHeight;
+    private BrowserPane? _activePane;
+    private bool _primaryOnLeft = true;
+    private readonly UISettings _systemUiSettings = new();
+    private int _fitRevision;
+    private bool _fittingOnDemand;
+    private bool _windowVisible = true;
+    private bool _isFullScreen;
+    private SizeInt32 _lastNormalSize;
+    private SizeInt32 _lastObservedSize;
+    private PointInt32 _lastObservedPosition;
+    private double _splitLeftWidthDip;
+    private double _splitRightWidthDip;
+    private int? _pendingSplitFitWidth;
+    private uint? _splitPointerId;
+    private PointInt32 _splitStartCursor;
+    private double _splitStartLeftWidthDip;
+    private double _splitStartRightWidthDip;
+    private uint? _dragPointerId;
+    private PointInt32 _dragStartCursor;
+    private PointInt32 _dragStartWindow;
+    private long _lastTitleClickAt;
+    private PointInt32 _lastTitleClickCursor;
+
+    public MainWindow()
+    {
+        AppServices.Log("MainWindow constructor entered.");
+        InitializeComponent();
+        ApplyColorfulSidebarIcons();
+        AppServices.Log("MainWindow.InitializeComponent completed.");
+
+        Title = "Grancypher";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
+        _hwnd = WindowNative.GetWindowHandle(this);
+        AppServices.Log($"Main window HWND acquired: 0x{_hwnd:X}.");
+        _presenter = AppWindow.Presenter as OverlappedPresenter;
+        _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
+        var settings = AppServices.Settings.Current;
+        AlwaysOnTopButton.IsChecked = settings.WindowAlwaysOnTop;
+        ApplyAlwaysOnTop();
+        AppWindow.Resize(new SizeInt32(settings.WindowWidth, settings.WindowHeight));
+        _lastNormalSize = AppWindow.Size;
+        _lastObservedSize = AppWindow.Size;
+        _lastObservedPosition = AppWindow.Position;
+        AppWindow.Changed += OnAppWindowChanged;
+        BrowserHost.SizeChanged += (_, _) => InitializeSplitWidths();
+        if (settings.WindowMaximized)
+        {
+            _presenter?.Maximize();
+            _isFullScreen = true;
+        }
+        WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
+        AppServices.Log("Main window native styling completed.");
+
+        SplitButton.IsChecked = AppServices.Settings.Current.StartInSplitView;
+        SetSplitView(SplitButton.IsChecked == true);
+        ApplyAppearance();
+        RefreshPinnedBookmarks();
+        RootGrid.Loaded += (_, _) => UpdateBookmarkBar();
+        AppServices.Extensions.Changed += OnExtensionsChanged;
+        RefreshExtensionButtons();
+        _systemUiSettings.ColorValuesChanged += OnSystemColorsChanged;
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(settings.BossKey))
+            {
+                _bossKey = new GlobalHotkey(_hwnd, settings.BossKey, ToggleWindowVisibility);
+                AppServices.Log("Boss key registered.");
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            StatusText.Text = ex.Message;
+            AppServices.Log(ex.Message);
+        }
+
+        Closed += (_, _) =>
+        {
+            _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
+            AppServices.Extensions.Changed -= OnExtensionsChanged;
+            _settingsWindow?.Close();
+            _welcomeWindow?.Close();
+            _aboutWindow?.Close();
+            _floatingBookmarks?.Close();
+            BrowserPopupService.CloseTarouPanels();
+            SaveWindowState();
+        };
+        PrimaryBrowser.StatusChanged += (_, status) => StatusText.Text = status;
+        SecondaryBrowser.StatusChanged += (_, status) => StatusText.Text = $"副窗口：{status}";
+        PrimaryBrowser.GameSizeChanged += FitWindowToGameContent;
+        SecondaryBrowser.GameSizeChanged += FitWindowToGameContent;
+        PrimaryBrowser.Activated += (_, _) => _activePane = PrimaryBrowser;
+        SecondaryBrowser.Activated += (_, _) => _activePane = SecondaryBrowser;
+        PrimaryBrowser.ShortcutPressed += OnShortcutPressed;
+        SecondaryBrowser.ShortcutPressed += OnShortcutPressed;
+    }
+
+    private void ApplyColorfulSidebarIcons()
+    {
+        BookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.Bookmarks);
+        AddBookmarkButton.Content = ColorfulIcons.Create(SidebarIconKind.Favorite);
+        OverflowBookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
+        SplitButton.Content = ColorfulIcons.Create(SidebarIconKind.Split);
+        FitGameButton.Content = ColorfulIcons.Create(SidebarIconKind.Fit);
+        AlwaysOnTopButton.Content = ColorfulIcons.Create(SidebarIconKind.Pin);
+        ExtensionOverflowButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
+        SettingsButton.Content = ColorfulIcons.Create(SidebarIconKind.Settings);
+        MoreButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
+        BackButton.Content = ColorfulIcons.Create(SidebarIconKind.Back);
+        ReloadButton.Content = ColorfulIcons.Create(SidebarIconKind.Reload);
+        HomeButton.Content = ColorfulIcons.Create(SidebarIconKind.Home);
+        AboutButton.Content = ColorfulIcons.Create(SidebarIconKind.About);
+    }
+
+    private BrowserPane ActiveBrowser => _activePane?.Visibility == Visibility.Visible ? _activePane :
+        PrimaryBrowser.Visibility == Visibility.Visible ? PrimaryBrowser : SecondaryBrowser;
+
+    private void ApplyAppearance()
+    {
+        var settings = AppServices.Settings.Current;
+        AppearanceService.Apply(settings, RootGrid);
+        LocalizationService.Apply(RootGrid, settings.Language);
+        AppearanceService.ApplyBackdrop(this, settings);
+        LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(34) : new GridLength(1, GridUnitType.Star);
+        RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(34);
+        Grid.SetColumn(SidebarHost, settings.SidebarOnLeft ? 0 : 1);
+        Grid.SetColumn(BrowserHost, settings.SidebarOnLeft ? 1 : 0);
+        SidebarHost.BorderThickness = settings.SidebarOnLeft ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+        ApplyBookmarkSectionLayout();
+        var placement = SidebarFlyoutPlacement;
+        BookmarksFlyout.Placement = placement;
+        OverflowBookmarksFlyout.Placement = placement;
+        MoreFlyout.Placement = placement;
+        ExtensionOverflowFlyout.Placement = placement;
+        BrowserPopupService.RefreshAppearance();
+        _aboutWindow?.RefreshAppearance();
+        _floatingBookmarks?.RefreshAppearance();
+        _floatingBookmarks?.RefreshBookmarks();
+    }
+
+    private void ApplyBookmarkSectionLayout()
+    {
+        var settings = AppServices.Settings.Current;
+        var floating = settings.BookmarkBarMode == BookmarkBarMode.Floating;
+        BookmarkSectionHost.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
+        BookmarkFunctionDivider.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(BookmarkSectionHost, settings.BookmarksAboveTools && !floating ? 0 : 2);
+        Grid.SetRow(FunctionSectionHost, settings.BookmarksAboveTools && !floating ? 2 : 0);
+        UpperSectionRow.Height = floating ? GridLength.Auto :
+            new GridLength(settings.SidebarSectionRatio, GridUnitType.Star);
+        SectionDividerRow.Height = new GridLength(floating ? 0 : 6);
+        LowerSectionRow.Height = new GridLength(floating ? 1 : 1 - settings.SidebarSectionRatio,
+            GridUnitType.Star);
+        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
+    }
+
+    private void SidebarSectionHost_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
+        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
+
+    private void RefreshSidebarSections()
+    {
+        RefreshFunctionButtons();
+        RefreshPinnedBookmarks();
+    }
+
+    private void BookmarkFunctionDivider_OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated ||
+            !e.GetCurrentPoint(BookmarkFunctionDivider).Properties.IsLeftButtonPressed ||
+            !WindowInterop.TryGetCursorPosition(out var cursor) ||
+            !BookmarkFunctionDivider.CapturePointer(e.Pointer)) return;
+        _sectionDividerPointerId = e.Pointer.PointerId;
+        _sectionDividerStartCursor = cursor;
+        _sectionDividerStartUpperHeight = UpperSectionRow.ActualHeight;
+        _sectionDividerTotalHeight = UpperSectionRow.ActualHeight + LowerSectionRow.ActualHeight;
+        e.Handled = true;
+    }
+
+    private void BookmarkFunctionDivider_OnPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_sectionDividerPointerId != e.Pointer.PointerId) return;
+        if (!e.GetCurrentPoint(BookmarkFunctionDivider).Properties.IsLeftButtonPressed)
+        {
+            StopSectionDividerDrag(e.Pointer);
+            return;
+        }
+        if (_sectionDividerTotalHeight < 116 || RootGrid.XamlRoot is null ||
+            !WindowInterop.TryGetCursorPosition(out var cursor)) return;
+        var delta = (cursor.Y - _sectionDividerStartCursor.Y) / RootGrid.XamlRoot.RasterizationScale;
+        var upper = Math.Clamp(_sectionDividerStartUpperHeight + delta, 56, _sectionDividerTotalHeight - 56);
+        var ratio = upper / _sectionDividerTotalHeight;
+        AppServices.Settings.Current.SidebarSectionRatio = ratio;
+        UpperSectionRow.Height = new GridLength(ratio, GridUnitType.Star);
+        LowerSectionRow.Height = new GridLength(1 - ratio, GridUnitType.Star);
+        e.Handled = true;
+    }
+
+    private void BookmarkFunctionDivider_OnPointerReleased(object sender, PointerRoutedEventArgs e) =>
+        StopSectionDividerDrag(e.Pointer);
+    private void BookmarkFunctionDivider_OnPointerCanceled(object sender, PointerRoutedEventArgs e) =>
+        StopSectionDividerDrag(e.Pointer);
+    private void BookmarkFunctionDivider_OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) =>
+        _sectionDividerPointerId = null;
+
+    private void StopSectionDividerDrag(Pointer pointer)
+    {
+        if (_sectionDividerPointerId != pointer.PointerId) return;
+        _sectionDividerPointerId = null;
+        BookmarkFunctionDivider.ReleasePointerCapture(pointer);
+        _ = AppServices.Settings.SaveAsync();
+    }
+
+    private void UpdateBookmarkBar()
+    {
+        ApplyBookmarkSectionLayout();
+        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        {
+            if (_floatingBookmarks is null)
+            {
+                _floatingBookmarks = new FloatingBookmarkWindow(this);
+                _floatingBookmarks.Closed += (_, _) => _floatingBookmarks = null;
+                _floatingBookmarks.Activate();
+            }
+            _floatingBookmarks.RefreshAppearance();
+            _floatingBookmarks.RefreshBookmarks();
+        }
+        else if (_floatingBookmarks is not null)
+        {
+            _floatingBookmarks.Close();
+            _floatingBookmarks = null;
+        }
+        RefreshPinnedBookmarks();
+    }
+
+    private FlyoutPlacementMode SidebarFlyoutPlacement => AppServices.Settings.Current.SidebarOnLeft
+        ? FlyoutPlacementMode.LeftEdgeAlignedTop : FlyoutPlacementMode.RightEdgeAlignedTop;
+
+    private FlyoutPlacementMode FloatingBookmarkFlyoutPlacement =>
+        _floatingBookmarks?.CurrentDockSide switch
+        {
+            TarouDockMode.Left => FlyoutPlacementMode.LeftEdgeAlignedTop,
+            TarouDockMode.Right => FlyoutPlacementMode.RightEdgeAlignedTop,
+            _ => AppServices.Settings.Current.BookmarkFloatSide switch
+        {
+            BookmarkFloatSide.Left => FlyoutPlacementMode.LeftEdgeAlignedTop,
+            BookmarkFloatSide.Right => FlyoutPlacementMode.RightEdgeAlignedTop,
+            _ => AppServices.Settings.Current.SidebarOnLeft
+                ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.LeftEdgeAlignedTop
+        }
+        };
+
+    private void OnSystemColorsChanged(UISettings sender, object args)
+    {
+        if (AppServices.Settings.Current.ColorMode != ColorMode.System) return;
+        DispatcherQueue.TryEnqueue(ApplyAppearance);
+    }
+
+    private void ToggleWindowVisibility()
+    {
+        _windowVisible = !_windowVisible;
+        if (_windowVisible) WindowInterop.SetVisible(_hwnd, true);
+        SetCompanionWindowsVisible(_windowVisible);
+        if (!_windowVisible) WindowInterop.SetVisible(_hwnd, false);
+    }
+
+    private void SetCompanionWindowsVisible(bool visible)
+    {
+        foreach (var window in new Window?[]
+                 { _floatingBookmarks, _settingsWindow, _bookmarkManagerWindow, _welcomeWindow, _aboutWindow })
+            if (window is not null)
+                WindowInterop.SetVisible(WindowNative.GetWindowHandle(window), visible);
+        BrowserPopupService.SetVisible(visible);
+    }
+
+    private void ApplyAlwaysOnTop()
+    {
+        var settings = AppServices.Settings.Current;
+        if (_presenter is not null) _presenter.IsAlwaysOnTop = settings.WindowAlwaysOnTop;
+        ToolTipService.SetToolTip(AlwaysOnTopButton,
+            settings.WindowAlwaysOnTop
+                ? "取消窗口置顶；右键设置太郎" : "窗口置顶；右键设置太郎");
+        LocalizationService.Apply(RootGrid, settings.Language);
+        _settingsWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _bookmarkManagerWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _aboutWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _floatingBookmarks?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _welcomeWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        BrowserPopupService.SetApplicationAlwaysOnTop(settings.WindowAlwaysOnTop,
+            settings.TarouFollowAlwaysOnTop);
+    }
+
+    private async void AlwaysOnTopButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var settings = AppServices.Settings.Current;
+        var previous = settings.WindowAlwaysOnTop;
+        settings.WindowAlwaysOnTop = AlwaysOnTopButton.IsChecked == true;
+        try
+        {
+            ApplyAlwaysOnTop();
+            await AppServices.Settings.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            settings.WindowAlwaysOnTop = previous;
+            AlwaysOnTopButton.IsChecked = previous;
+            ApplyAlwaysOnTop();
+            StatusText.Text = $"窗口置顶设置失败：{ex.Message}";
+        }
+    }
+
+    private void AlwaysOnTopButton_OnRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var menu = new MenuFlyout { Placement = SidebarFlyoutPlacement };
+        var follow = new ToggleMenuFlyoutItem
+        {
+            Text = "太郎窗口一起置顶",
+            IsChecked = AppServices.Settings.Current.TarouFollowAlwaysOnTop
+        };
+        follow.Click += async (_, _) =>
+        {
+            var settings = AppServices.Settings.Current;
+            var previous = settings.TarouFollowAlwaysOnTop;
+            settings.TarouFollowAlwaysOnTop = follow.IsChecked;
+            try
+            {
+                ApplyAlwaysOnTop();
+                await AppServices.Settings.SaveAsync();
+            }
+            catch (Exception ex)
+            {
+                settings.TarouFollowAlwaysOnTop = previous;
+                ApplyAlwaysOnTop();
+                StatusText.Text = $"太郎窗口置顶设置失败：{ex.Message}";
+            }
+        };
+        menu.Items.Add(follow);
+        menu.ShowAt(AlwaysOnTopButton);
+        e.Handled = true;
+    }
+
+    private async void OnShortcutPressed(object? sender, string gesture)
+    {
+        // The pane that received the key is the active pane. Ignore messages queued
+        // by a pane that has since been hidden (for example after closing split view).
+        if (sender is BrowserPane source)
+        {
+            if (source.Visibility != Visibility.Visible) return;
+            _activePane = source;
+        }
+        var settings = AppServices.Settings.Current;
+        var pressed = ShortcutService.Normalize(gesture);
+        bool Is(string configured) => configured.Length > 0 &&
+            pressed.Equals(ShortcutService.Normalize(configured), StringComparison.OrdinalIgnoreCase);
+        var pane = ActiveBrowser;
+        if (Is(settings.BackKey)) await pane.GoBackAsync();
+        else if (Is(settings.ForwardKey)) pane.GoForward();
+        else if (Is(settings.ReloadKey)) pane.Reload();
+        else if (Is(settings.HomeKey)) pane.Navigate(settings.HomeUrl);
+        else if (Is(settings.IncreaseOpacityKey))
+            await SetBrowserOpacityAsync(settings.WindowOpacity - 0.1);
+        else if (Is(settings.DecreaseOpacityKey))
+            await SetBrowserOpacityAsync(settings.WindowOpacity + 0.1);
+        else if (Is(settings.ToggleTransparencyKey))
+            await SetBrowserOpacityAsync(settings.WindowOpacity < 1 ? 1 : settings.LastTransparentOpacity);
+        else if (settings.BookmarkShortcuts.FirstOrDefault(x => Is(x.Gesture)) is { } binding &&
+            settings.Bookmarks.FirstOrDefault(b => b.Id == binding.BookmarkId && !b.IsFolder) is { } bookmark)
+            pane.Navigate(bookmark.Url);
+    }
+
+    private async Task SetBrowserOpacityAsync(double opacity)
+    {
+        var settings = AppServices.Settings.Current;
+        var next = Math.Clamp(Math.Round(opacity, 2), 0.35, 1.0);
+        if (Math.Abs(settings.WindowOpacity - next) < 0.001) return;
+        settings.WindowOpacity = next;
+        if (next < 1) settings.LastTransparentOpacity = next;
+        WindowInterop.SetOpacity(_hwnd, next);
+        BrowserPopupService.RefreshAppearance();
+        _aboutWindow?.RefreshAppearance();
+        _bookmarkManagerWindow?.RefreshAppearance();
+        _floatingBookmarks?.RefreshAppearance();
+        await AppServices.Settings.SaveAsync();
+    }
+
+    private async void BackButton_OnClick(object sender, RoutedEventArgs e) => await ActiveBrowser.GoBackAsync();
+    private void ReloadButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.Reload();
+    private void HomeButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.Navigate(AppServices.Settings.Current.HomeUrl);
+    private void DevToolsButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.OpenDevTools();
+
+    private void MoreFlyout_OnOpening(object sender, object e)
+    {
+        while (MoreFlyout.Items.Count > 1) MoreFlyout.Items.RemoveAt(1);
+        var hiddenActions = new List<MenuFlyoutItemBase>();
+        if (FitGameButton.Visibility != Visibility.Visible)
+        {
+            var fit = new MenuFlyoutItem { Text = "重新适配游戏画面" };
+            fit.Click += (_, _) => FitGameButton_OnClick(FitGameButton, new RoutedEventArgs());
+            hiddenActions.Add(fit);
+        }
+        if (AlwaysOnTopButton.Visibility != Visibility.Visible)
+        {
+            var top = new ToggleMenuFlyoutItem
+            {
+                Text = "窗口置顶", IsChecked = AlwaysOnTopButton.IsChecked == true
+            };
+            top.Click += (_, _) =>
+            {
+                AlwaysOnTopButton.IsChecked = top.IsChecked;
+                AlwaysOnTopButton_OnClick(AlwaysOnTopButton, new RoutedEventArgs());
+            };
+            hiddenActions.Add(top);
+        }
+        if (ExtensionOverflowButton.Visibility != Visibility.Visible)
+        {
+            foreach (var entry in AppServices.Settings.Current.Extensions.Where(x => x.Enabled)
+                         .Skip(_visibleExtensionCount))
+            {
+                var item = new MenuFlyoutItem { Text = entry.Name };
+                item.Click += async (_, _) => await OpenExtensionActionAsync(entry);
+                hiddenActions.Add(item);
+            }
+        }
+        if (SettingsButton.Visibility != Visibility.Visible)
+        {
+            var settings = new MenuFlyoutItem { Text = "设置" };
+            settings.Click += (_, _) => SettingsButton_OnClick(SettingsButton, new RoutedEventArgs());
+            hiddenActions.Add(settings);
+        }
+        if (hiddenActions.Count > 0)
+        {
+            MoreFlyout.Items.Add(new MenuFlyoutSeparator());
+            foreach (var item in hiddenActions) MoreFlyout.Items.Add(item);
+        }
+        var pane = ActiveBrowser;
+        if (pane.UserScriptMenuCommands.Count == 0) return;
+
+        MoreFlyout.Items.Add(new MenuFlyoutSeparator());
+        var scripts = new MenuFlyoutSubItem { Text = "用户脚本" };
+        foreach (var command in pane.UserScriptMenuCommands)
+        {
+            var item = new MenuFlyoutItem { Text = $"{command.ScriptName} · {command.Caption}" };
+            item.Click += (_, _) => pane.InvokeUserScriptMenuCommand(command);
+            scripts.Items.Add(item);
+        }
+        MoreFlyout.Items.Add(scripts);
+    }
+
+    private async void FitGameButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var fitted = await FitVisibleGamePanesAsync();
+        StatusText.Text = fitted ? "已重新适配游戏画面" : "当前页面没有可适配的游戏画面";
+    }
+
+    private async Task<bool> FitVisibleGamePanesAsync()
+    {
+        _fittingOnDemand = true;
+        ++_fitRevision;
+        try
+        {
+            var primary = PrimaryBrowser.Visibility == Visibility.Visible && await PrimaryBrowser.ReapplyGameCropAsync();
+            var secondary = SecondaryBrowser.Visibility == Visibility.Visible && await SecondaryBrowser.ReapplyGameCropAsync();
+            var bothVisible = PrimaryBrowser.Visibility == Visibility.Visible &&
+                              SecondaryBrowser.Visibility == Visibility.Visible;
+            var ready = bothVisible ? primary && secondary : primary || secondary;
+            if (ready) ResizeToKnownGameWidths(requireBothInSplit: bothVisible, explicitRequest: true);
+            return ready;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"Could not reapply game crop: {ex}");
+            return false;
+        }
+        finally
+        {
+            _fittingOnDemand = false;
+        }
+    }
+
+    private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Close();
+
+    private void MinimizeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_isFullScreen)
+        {
+            ExitFullScreen();
+        }
+
+        _presenter?.Minimize();
+    }
+
+    private void MaximizeButton_OnClick(object sender, RoutedEventArgs e) => ToggleFullScreen();
+
+    private void TitleDragRegion_OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(TitleDragRegion).Properties.IsLeftButtonPressed ||
+            !WindowInterop.TryGetCursorPosition(out var cursor)) return;
+
+        var now = Environment.TickCount64;
+        var clickRange = 6 * WindowInterop.GetDpiScale(_hwnd);
+        if (_lastTitleClickAt != 0 && now - _lastTitleClickAt <= 500 &&
+            Math.Abs(cursor.X - _lastTitleClickCursor.X) <= clickRange &&
+            Math.Abs(cursor.Y - _lastTitleClickCursor.Y) <= clickRange)
+        {
+            _lastTitleClickAt = 0;
+            ToggleFullScreen();
+            e.Handled = true;
+            return;
+        }
+        _lastTitleClickAt = now;
+        _lastTitleClickCursor = cursor;
+        if (_isFullScreen || _presenter?.State != OverlappedPresenterState.Restored ||
+            !TitleDragRegion.CapturePointer(e.Pointer)) return;
+
+        _dragPointerId = e.Pointer.PointerId;
+        _dragStartCursor = cursor;
+        _dragStartWindow = AppWindow.Position;
+        e.Handled = true;
+    }
+
+    private void TitleDragRegion_OnPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragPointerId != e.Pointer.PointerId) return;
+        if (!e.GetCurrentPoint(TitleDragRegion).Properties.IsLeftButtonPressed)
+        {
+            StopDragging(e.Pointer);
+            return;
+        }
+
+        if (!WindowInterop.TryGetCursorPosition(out var cursor)) return;
+        if (Math.Abs(cursor.X - _dragStartCursor.X) > 6 ||
+            Math.Abs(cursor.Y - _dragStartCursor.Y) > 6) _lastTitleClickAt = 0;
+        AppWindow.Move(new PointInt32(
+            _dragStartWindow.X + cursor.X - _dragStartCursor.X,
+            _dragStartWindow.Y + cursor.Y - _dragStartCursor.Y));
+        e.Handled = true;
+    }
+
+    private void TitleDragRegion_OnPointerReleased(object sender, PointerRoutedEventArgs e) => StopDragging(e.Pointer);
+
+    private void TitleDragRegion_OnPointerCanceled(object sender, PointerRoutedEventArgs e) => StopDragging(e.Pointer);
+
+    private void TitleDragRegion_OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) => _dragPointerId = null;
+
+    private void StopDragging(Pointer pointer)
+    {
+        if (_dragPointerId != pointer.PointerId) return;
+        _dragPointerId = null;
+        TitleDragRegion.ReleasePointerCapture(pointer);
+    }
+
+    private void RememberNormalSize()
+    {
+        if (!_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
+        {
+            _lastNormalSize = AppWindow.Size;
+        }
+    }
+
+    private async void FitWindowToGameContent(object? sender, EventArgs e)
+    {
+        if (_fittingOnDemand) return;
+        var revision = ++_fitRevision;
+        await Task.Delay(650);
+        if (revision != _fitRevision || _fittingOnDemand) return;
+
+        // Navigation and split-view resizing can invalidate a pane's cached viewport
+        // without changing its game-content width. Measure both live WebViews at the
+        // same host size so a new value from one pane is never combined with stale
+        // dimensions from the other.
+        if (!await ReapplyVisibleGameCropsAsync() || revision != _fitRevision) return;
+        var primaryWidth = PrimaryBrowser.LastGameContentWidth;
+        var secondaryWidth = SecondaryBrowser.LastGameContentWidth;
+        await Task.Delay(200);
+        if (revision != _fitRevision || _fittingOnDemand || !await ReapplyVisibleGameCropsAsync() ||
+            revision != _fitRevision) return;
+        if (PrimaryBrowser.Visibility == Visibility.Visible &&
+            Math.Abs((PrimaryBrowser.LastGameContentWidth ?? 0) - (primaryWidth ?? 0)) > 1.5) return;
+        if (SecondaryBrowser.Visibility == Visibility.Visible &&
+            Math.Abs((SecondaryBrowser.LastGameContentWidth ?? 0) - (secondaryWidth ?? 0)) > 1.5) return;
+        ResizeToKnownGameWidths(requireBothInSplit: true);
+    }
+
+    private async Task<bool> ReapplyVisibleGameCropsAsync()
+    {
+        try
+        {
+            if (PrimaryBrowser.Visibility == Visibility.Visible && !await PrimaryBrowser.ReapplyGameCropAsync())
+                return false;
+            if (SecondaryBrowser.Visibility == Visibility.Visible && !await SecondaryBrowser.ReapplyGameCropAsync())
+                return false;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"Could not measure game panes during automatic fit: {ex}");
+            return false;
+        }
+    }
+
+    private void ResizeToKnownGameWidths(bool requireBothInSplit, bool explicitRequest = false)
+    {
+        if (RootGrid.XamlRoot is null) return;
+        // The WebViews were measured at this size. In full screen or maximized mode,
+        // restoring first would mix their old viewport widths with the smaller
+        // restored host width and collapse a two-pane window to roughly one pane.
+        var measuredHostWidth = AppWindow.Size.Width;
+        var measuredScale = RootGrid.XamlRoot.RasterizationScale;
+        var measuredLeftPaneDip = _splitLeftWidthDip;
+        var measuredRightPaneDip = _splitRightWidthDip;
+        if (explicitRequest)
+        {
+            if (_isFullScreen) ExitFullScreen();
+            if (_presenter?.State == OverlappedPresenterState.Maximized) _presenter.Restore();
+        }
+        else if (_isFullScreen || _presenter?.State != OverlappedPresenterState.Restored) return;
+        if (_presenter?.State != OverlappedPresenterState.Restored) return;
+        if (requireBothInSplit && SplitButton.IsChecked == true &&
+            (PrimaryBrowser.LastGameContentWidth is null || SecondaryBrowser.LastGameContentWidth is null)) return;
+
+        var scale = explicitRequest ? measuredScale : RootGrid.XamlRoot.RasterizationScale;
+        var primaryCorrectionDip = 0d;
+        var secondaryCorrectionDip = 0d;
+        if (PrimaryBrowser.Visibility == Visibility.Visible &&
+            PrimaryBrowser.LastGameContentWidth is { } primaryContent &&
+            PrimaryBrowser.LastGameViewportWidth is { } primaryViewport)
+            primaryCorrectionDip = primaryContent - primaryViewport;
+        if (SecondaryBrowser.Visibility == Visibility.Visible &&
+            SecondaryBrowser.LastGameContentWidth is { } secondaryContent &&
+            SecondaryBrowser.LastGameViewportWidth is { } secondaryViewport)
+            secondaryCorrectionDip = secondaryContent - secondaryViewport;
+        var correctionDip = primaryCorrectionDip + secondaryCorrectionDip;
+        // Measure the deficit inside each live WebView. Fixed sidebar/window-border
+        // allowances vary with DPI and can alternately leave black space or clip content.
+        var targetWidth = (explicitRequest ? measuredHostWidth : AppWindow.Size.Width) +
+                          (int)Math.Round(correctionDip * scale);
+        targetWidth = Math.Clamp(targetWidth, (int)Math.Ceiling(360 * scale), 4096);
+        var visiblePanes = (PrimaryBrowser.Visibility == Visibility.Visible ? 1 : 0) +
+                           (SecondaryBrowser.Visibility == Visibility.Visible ? 1 : 0);
+        if (!explicitRequest && targetWidth > AppWindow.Size.Width &&
+            targetWidth - AppWindow.Size.Width <= 16 * visiblePanes * scale) return;
+        if (SplitButton.IsChecked == true && measuredLeftPaneDip > 0 && measuredRightPaneDip > 0)
+        {
+            var leftCorrectionDip = _primaryOnLeft ? primaryCorrectionDip : secondaryCorrectionDip;
+            // Apply each pane's own measured deficit even when the two changes cancel out.
+            var targetPaneTotalDip = measuredLeftPaneDip + measuredRightPaneDip +
+                                     (targetWidth - measuredHostWidth) / scale;
+            SetSplitWidths(measuredLeftPaneDip + leftCorrectionDip, targetPaneTotalDip);
+        }
+        if (Math.Abs(targetWidth - AppWindow.Size.Width) >= 3)
+        {
+            if (SplitButton.IsChecked == true && _splitLeftWidthDip > 0)
+                _pendingSplitFitWidth = targetWidth;
+            AppWindow.Resize(new SizeInt32(targetWidth, AppWindow.Size.Height));
+        }
+    }
+
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        _isFullScreen = _presenter?.State == OverlappedPresenterState.Maximized;
+        var size = AppWindow.Size;
+        var position = AppWindow.Position;
+        if (size.Width != _lastObservedSize.Width || size.Height != _lastObservedSize.Height)
+        {
+            if (size.Width != _lastObservedSize.Width && SplitButton.IsChecked == true &&
+                _splitLeftWidthDip > 0 && RootGrid.XamlRoot is { } xamlRoot)
+            {
+                if (_pendingSplitFitWidth == size.Width)
+                    _pendingSplitFitWidth = null;
+                else
+                {
+                    _pendingSplitFitWidth = null;
+                    var delta = (size.Width - _lastObservedSize.Width) / xamlRoot.RasterizationScale;
+                    var leftEdgeMoved = position.X != _lastObservedPosition.X;
+                    var total = _splitLeftWidthDip + _splitRightWidthDip + delta;
+                    SetSplitWidths(leftEdgeMoved ? _splitLeftWidthDip + delta : _splitLeftWidthDip, total);
+                }
+            }
+            _lastObservedSize = size;
+            PrimaryBrowser.NoteHostResized();
+            SecondaryBrowser.NoteHostResized();
+        }
+        _lastObservedPosition = position;
+
+        RememberNormalSize();
+    }
+
+    private void SaveWindowState()
+    {
+        try
+        {
+            RememberNormalSize();
+            var settings = AppServices.Settings.Current;
+            settings.WindowWidth = _lastNormalSize.Width;
+            settings.WindowHeight = _lastNormalSize.Height;
+            settings.WindowMaximized = _presenter?.State == OverlappedPresenterState.Maximized;
+            AppServices.Settings.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppServices.Log($"Could not save window state: {ex.Message}");
+        }
+        finally
+        {
+            AppWindow.Changed -= OnAppWindowChanged;
+            _bossKey?.Dispose();
+        }
+    }
+
+    private void ToggleFullScreen()
+    {
+        if (_isFullScreen || _presenter?.State == OverlappedPresenterState.Maximized)
+        {
+            ExitFullScreen();
+            return;
+        }
+
+        _presenter?.Maximize();
+        _isFullScreen = true;
+    }
+
+    private void ExitFullScreen()
+    {
+        _presenter?.Restore();
+        _isFullScreen = false;
+    }
+
+    private void PrimaryBrowser_OnAddressChanged(object? sender, Uri? uri)
+    {
+        if (uri is not null)
+        {
+            StatusText.Text = uri.Host;
+        }
+    }
+
+    private void SplitButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var enabled = SplitButton.IsChecked == true;
+        AppServices.Settings.Current.StartInSplitView = enabled;
+        SetSplitView(enabled);
+        _ = AppServices.Settings.SaveAsync();
+        StatusText.Text = enabled ? "双窗已开启；可点击重新适配调整窗口宽度" : "双窗已关闭";
+    }
+
+    private void SetSplitView(bool enabled)
+    {
+        var wasSplit = PrimaryBrowser.Visibility == Visibility.Visible &&
+                       SecondaryBrowser.Visibility == Visibility.Visible;
+        var source = !wasSplit ? ActiveBrowser : null;
+        var newPane = source == PrimaryBrowser ? SecondaryBrowser : PrimaryBrowser;
+        var newPaneAddress = source?.CurrentUri?.AbsoluteUri ?? AppServices.Settings.Current.HomeUrl;
+        if (!enabled)
+        {
+            _splitLeftWidthDip = 0;
+            _splitRightWidthDip = 0;
+            PrimaryColumn.Width = new GridLength(1, GridUnitType.Star);
+        }
+        else if (!wasSplit)
+        {
+            // Start with equal columns; capture their laid-out widths once the host is ready.
+            PrimaryColumn.Width = new GridLength(1, GridUnitType.Star);
+        }
+        SecondaryColumn.Width = enabled ?
+            wasSplit && _splitRightWidthDip > 0 ? new GridLength(_splitRightWidthDip) : new GridLength(1, GridUnitType.Star)
+            : new GridLength(0);
+        DividerColumn.Width = enabled ? new GridLength(8) : new GridLength(0);
+        Grid.SetColumn(PrimaryBrowser, enabled ? (_primaryOnLeft ? 0 : 2) : 0);
+        Grid.SetColumn(SecondaryBrowser, enabled ? (_primaryOnLeft ? 2 : 0) : 0);
+        var single = _activePane ?? PrimaryBrowser;
+        PrimaryBrowser.Visibility = enabled || single == PrimaryBrowser ? Visibility.Visible : Visibility.Collapsed;
+        SecondaryBrowser.Visibility = enabled || single == SecondaryBrowser ? Visibility.Visible : Visibility.Collapsed;
+        if (!enabled && single == SecondaryBrowser) Grid.SetColumn(SecondaryBrowser, 0);
+
+        if (enabled && !wasSplit)
+        {
+            _splitLeftWidthDip = 0;
+            _splitRightWidthDip = 0;
+            DispatcherQueue.TryEnqueue(InitializeSplitWidths);
+            newPane.Navigate(newPaneAddress);
+            if (newPane == SecondaryBrowser) _ = SecondaryBrowser.InitializeAsync();
+        }
+    }
+
+    private void InitializeSplitWidths()
+    {
+        if (SplitButton.IsChecked != true || _splitLeftWidthDip > 0 || BrowserHost.ActualWidth <= 16) return;
+        var paneWidth = (BrowserHost.ActualWidth - DividerColumn.Width.Value) / 2;
+        SetSplitWidths(paneWidth, paneWidth * 2);
+    }
+
+    private void SetSplitWidths(double proposedLeft, double total)
+    {
+        if (SplitButton.IsChecked != true || total <= 0) return;
+        var minimum = Math.Min(120, total / 2);
+        _splitLeftWidthDip = Math.Clamp(proposedLeft, minimum, total - minimum);
+        _splitRightWidthDip = total - _splitLeftWidthDip;
+        PrimaryColumn.Width = new GridLength(_splitLeftWidthDip);
+        SecondaryColumn.Width = new GridLength(_splitRightWidthDip);
+    }
+
+    private void SplitDivider_OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (SplitButton.IsChecked != true ||
+            !e.GetCurrentPoint(SplitDivider).Properties.IsLeftButtonPressed ||
+            !WindowInterop.TryGetCursorPosition(out var cursor) ||
+            !SplitDivider.CapturePointer(e.Pointer)) return;
+        InitializeSplitWidths();
+        _splitPointerId = e.Pointer.PointerId;
+        _splitStartCursor = cursor;
+        _splitStartLeftWidthDip = _splitLeftWidthDip;
+        _splitStartRightWidthDip = _splitRightWidthDip;
+        e.Handled = true;
+    }
+
+    private void SplitDivider_OnPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_splitPointerId != e.Pointer.PointerId) return;
+        if (!e.GetCurrentPoint(SplitDivider).Properties.IsLeftButtonPressed)
+        {
+            StopSplitDragging(e.Pointer);
+            return;
+        }
+        if (!WindowInterop.TryGetCursorPosition(out var cursor) || RootGrid.XamlRoot is null) return;
+        var delta = (cursor.X - _splitStartCursor.X) / RootGrid.XamlRoot.RasterizationScale;
+        SetSplitWidths(_splitStartLeftWidthDip + delta, _splitStartLeftWidthDip + _splitStartRightWidthDip);
+        e.Handled = true;
+    }
+
+    private void SplitDivider_OnPointerReleased(object sender, PointerRoutedEventArgs e) => StopSplitDragging(e.Pointer);
+    private void SplitDivider_OnPointerCanceled(object sender, PointerRoutedEventArgs e) => StopSplitDragging(e.Pointer);
+    private void SplitDivider_OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) => _splitPointerId = null;
+
+    private void StopSplitDragging(Pointer pointer)
+    {
+        if (_splitPointerId != pointer.PointerId) return;
+        _splitPointerId = null;
+        SplitDivider.ReleasePointerCapture(pointer);
+    }
+
+    private void SplitButton_OnRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var menu = new MenuFlyout { Placement = SidebarFlyoutPlacement };
+        var swap = new MenuFlyoutItem { Text = LocalizationService.Translate("交换左右窗口", AppServices.Settings.Current.Language), IsEnabled = SplitButton.IsChecked == true };
+        swap.Click += (_, _) =>
+        {
+            _primaryOnLeft = !_primaryOnLeft;
+            SetSplitView(true);
+        };
+        menu.Items.Add(swap);
+        foreach (var left in new[] { true, false })
+        {
+            var item = new MenuFlyoutItem { Text = LocalizationService.Translate(left ? "关闭左窗口" : "关闭右窗口", AppServices.Settings.Current.Language), IsEnabled = SplitButton.IsChecked == true };
+            item.Click += (_, _) =>
+            {
+                _activePane = left == _primaryOnLeft ? SecondaryBrowser : PrimaryBrowser;
+                SplitButton.IsChecked = false;
+                AppServices.Settings.Current.StartInSplitView = false;
+                SetSplitView(false);
+                _ = AppServices.Settings.SaveAsync();
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(SplitButton);
+        e.Handled = true;
+    }
+
+    private void PopulateBookmarkMenu(IList<MenuFlyoutItemBase> items, string? parentId)
+    {
+        foreach (var bookmark in AppServices.Settings.Current.Bookmarks.Where(x => x.ParentId == parentId))
+            items.Add(CreateBookmarkMenuItem(bookmark));
+    }
+
+    private MenuFlyoutItemBase CreateBookmarkMenuItem(Bookmark bookmark)
+    {
+        if (bookmark.IsFolder)
+        {
+            var folder = new MenuFlyoutSubItem
+            {
+                Text = bookmark.Title,
+                Icon = BookmarkVisuals.CreateMenuIcon(bookmark)
+            };
+            PopulateBookmarkMenu(folder.Items, bookmark.Id);
+            return folder;
+        }
+        var item = new MenuFlyoutItem
+        {
+            Text = bookmark.Title,
+            Icon = BookmarkVisuals.CreateMenuIcon(bookmark)
+        };
+        item.Click += (_, _) => ActiveBrowser.Navigate(bookmark.Url);
+        return item;
+    }
+
+    private void RefreshPinnedBookmarks()
+    {
+        _floatingBookmarks?.RefreshBookmarks();
+        var pinned = SidebarBookmarks();
+        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        {
+            _visiblePinnedCount = 0;
+            PinnedBookmarksPanel.Children.Clear();
+            return;
+        }
+        var capacity = AvailableBookmarkSlots();
+        AddBookmarkButton.Visibility = capacity >= 3 || pinned.Count == 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        var headerCount = AddBookmarkButton.Visibility == Visibility.Visible ? 2 : 1;
+        var pinnedCapacity = Math.Max(0, capacity - headerCount);
+        _visiblePinnedCount = capacity <= 2 && pinned.Count > 0 ? 0 :
+            pinned.Count <= pinnedCapacity ? pinned.Count :
+            Math.Max(0, pinnedCapacity - 1);
+        PinnedBookmarksPanel.Children.Clear();
+        foreach (var bookmark in pinned.Take(_visiblePinnedCount))
+        {
+            var content = new Grid
+            {
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                CanDrag = true
+            };
+            content.Children.Add(BookmarkVisuals.Create(bookmark));
+            var button = new Border
+            {
+                Width = 24, Height = 24, Margin = new Thickness(0, 0, 0, 1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                BorderThickness = new Thickness(1),
+                Child = content, Tag = bookmark.Id,
+                CanDrag = true, AllowDrop = true
+            };
+            ToolTipService.SetToolTip(button, bookmark.Title);
+            if (bookmark.IsFolder)
+            {
+                var flyout = new MenuFlyout { Placement = SidebarFlyoutPlacement };
+                PopulateBookmarkMenu(flyout.Items, bookmark.Id);
+                button.Tapped += (_, _) => flyout.ShowAt(button);
+            }
+            else button.Tapped += (_, _) => ActiveBrowser.Navigate(bookmark.Url);
+            button.RightTapped += (_, args) => ShowBookmarkContextMenu(button, bookmark, args);
+            void StartDrag(DragStartingEventArgs args)
+            {
+                args.Data.SetText(bookmark.Id);
+                args.Data.RequestedOperation = DataPackageOperation.Move;
+                AppServices.Log($"Sidebar bookmark drag started: {bookmark.Id}");
+            }
+            content.DragStarting += (_, args) => StartDrag(args);
+            button.DragStarting += (_, args) => StartDrag(args);
+            button.PointerEntered += (_, _) => button.Background = (Brush)Application.Current.Resources["ButtonHoverBrush"];
+            button.PointerExited += (_, _) => button.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+            button.DragOver += (_, args) =>
+            {
+                if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+                args.AcceptedOperation = DataPackageOperation.Move;
+                var insertAfter = args.GetPosition(button).Y >= button.ActualHeight / 2;
+                button.BorderBrush = (Brush)Application.Current.Resources["GranblueAccentBrush"];
+                button.BorderThickness = insertAfter ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
+                args.DragUIOverride.Caption = insertAfter ? "移到书签后" : "移到书签前";
+            };
+            button.DragLeave += (_, _) => button.BorderThickness = new Thickness(0);
+            button.Drop += async (_, args) =>
+            {
+                if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+                var deferral = args.GetDeferral();
+                args.Handled = true;
+                try
+                {
+                    var sourceId = await args.DataView.GetTextAsync();
+                    var list = AppServices.Settings.Current.Bookmarks;
+                    var source = list.FirstOrDefault(x => x.Id == sourceId);
+                    if (source is null || source == bookmark) return;
+                    source.ShowInSidebar = true;
+                    list.Remove(source);
+                    var insertAfter = args.GetPosition(button).Y >= button.ActualHeight / 2;
+                    list.Insert(list.IndexOf(bookmark) + (insertAfter ? 1 : 0), source);
+                    AppServices.Log($"Sidebar bookmark dropped: {source.Id} {(insertAfter ? "after" : "before")} {bookmark.Id}");
+                    await AppServices.Settings.SaveAsync();
+                    RefreshPinnedBookmarks();
+                }
+                finally { deferral.Complete(); }
+            };
+            PinnedBookmarksPanel.Children.Add(button);
+        }
+        OverflowBookmarksButton.Visibility = pinned.Count > _visiblePinnedCount ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private List<Bookmark> SidebarBookmarks() => AppServices.Settings.Current.Bookmarks.Where(x => x.ShowInSidebar).ToList();
+
+    private int AvailableBookmarkSlots()
+    {
+        if (BookmarkSectionHost.ActualHeight <= 0) return int.MaxValue;
+        return Math.Max(2, (int)Math.Floor((BookmarkSectionHost.ActualHeight - 6) / 25));
+    }
+
+    private void BodyGrid_OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating) return;
+        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
+    }
+
+    internal void OpenFloatingBookmark(Bookmark bookmark) => ActiveBrowser.Navigate(bookmark.Url);
+
+    internal void ShowFloatingFolderMenu(FrameworkElement anchor, Bookmark folder)
+    {
+        var flyout = new MenuFlyout { Placement = FloatingBookmarkFlyoutPlacement };
+        PopulateBookmarkMenu(flyout.Items, folder.Id);
+        _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        flyout.ShowAt(anchor);
+    }
+
+    internal void ShowFloatingBookmarkMenu(FrameworkElement anchor)
+    {
+        var flyout = new MenuFlyout { Placement = FloatingBookmarkFlyoutPlacement };
+        PopulateBookmarkMenu(flyout.Items, null);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var manager = new MenuFlyoutItem { Text = LocalizationService.Translate("管理书签…", AppServices.Settings.Current.Language) };
+        manager.Click += (_, _) => OpenBookmarkManager();
+        flyout.Items.Add(manager);
+        _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        flyout.ShowAt(anchor);
+    }
+
+    internal void ShowFloatingBookmarkOverflowMenu(FrameworkElement anchor, int visibleCount)
+    {
+        var flyout = new MenuFlyout { Placement = FloatingBookmarkFlyoutPlacement };
+        foreach (var bookmark in SidebarBookmarks().Skip(visibleCount))
+            flyout.Items.Add(CreateBookmarkMenuItem(bookmark));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var manager = new MenuFlyoutItem { Text = LocalizationService.Translate("管理书签…", AppServices.Settings.Current.Language) };
+        manager.Click += (_, _) => OpenBookmarkManager();
+        flyout.Items.Add(manager);
+        _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        flyout.ShowAt(anchor);
+    }
+
+    internal void AddFloatingBookmark()
+    {
+        if (ActiveBrowser.CurrentUri is { } uri)
+            OpenBookmarkManager(new Bookmark { Title = uri.Host, Url = uri.AbsoluteUri, ShowInSidebar = true });
+    }
+
+    internal void ShowFloatingBookmarkContextMenu(FrameworkElement anchor, Bookmark bookmark,
+        RightTappedRoutedEventArgs args) => ShowBookmarkContextMenu(anchor, bookmark, args,
+            FloatingBookmarkFlyoutPlacement);
+
+    internal void FloatingBookmarksChanged()
+    {
+        RefreshPinnedBookmarks();
+        _bookmarkManagerWindow?.RefreshBookmarks();
+    }
+
+    internal async Task PinFloatingBookmarkAsync(string id)
+    {
+        var list = AppServices.Settings.Current.Bookmarks;
+        var bookmark = list.FirstOrDefault(x => x.Id == id);
+        if (bookmark is null) return;
+        var firstVisible = list.FirstOrDefault(x => x.ShowInSidebar && x != bookmark);
+        bookmark.ShowInSidebar = true;
+        list.Remove(bookmark);
+        list.Insert(firstVisible is null ? 0 : list.IndexOf(firstVisible), bookmark);
+        await AppServices.Settings.SaveAsync();
+        FloatingBookmarksChanged();
+    }
+
+    private void OverflowBookmarksFlyout_OnOpening(object sender, object e)
+    {
+        OverflowBookmarksFlyout.Items.Clear();
+        foreach (var bookmark in SidebarBookmarks().Skip(Math.Max(0, _visiblePinnedCount)))
+            OverflowBookmarksFlyout.Items.Add(CreateBookmarkMenuItem(bookmark));
+        OverflowBookmarksFlyout.Items.Add(new MenuFlyoutSeparator());
+        var manager = new MenuFlyoutItem { Text = LocalizationService.Translate("管理书签…", AppServices.Settings.Current.Language) };
+        manager.Click += (_, _) => OpenBookmarkManager();
+        OverflowBookmarksFlyout.Items.Add(manager);
+    }
+
+    private void BookmarkSection_OnDragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.Text)) e.AcceptedOperation = DataPackageOperation.Move;
+    }
+
+    private async void BookmarkSection_OnDrop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.Text)) return;
+        var deferral = e.GetDeferral();
+        e.Handled = true;
+        try
+        {
+            var id = await e.DataView.GetTextAsync();
+            var bookmark = AppServices.Settings.Current.Bookmarks.FirstOrDefault(x => x.Id == id);
+            if (bookmark is null) return;
+            var firstVisible = SidebarBookmarks().FirstOrDefault(x => x != bookmark);
+            bookmark.ShowInSidebar = true;
+            AppServices.Settings.Current.Bookmarks.Remove(bookmark);
+            var destination = firstVisible is null ? 0 : AppServices.Settings.Current.Bookmarks.IndexOf(firstVisible);
+            AppServices.Settings.Current.Bookmarks.Insert(Math.Max(0, destination), bookmark);
+            await AppServices.Settings.SaveAsync();
+            RefreshPinnedBookmarks();
+        }
+        finally { deferral.Complete(); }
+    }
+
+    private void ShowBookmarkContextMenu(FrameworkElement button, Bookmark bookmark, RightTappedRoutedEventArgs args,
+        FlyoutPlacementMode? placement = null)
+    {
+        var menu = new MenuFlyout { Placement = placement ?? SidebarFlyoutPlacement };
+        var edit = new MenuFlyoutItem { Text = LocalizationService.Translate("编辑书签", AppServices.Settings.Current.Language) };
+        edit.Click += (_, _) => OpenBookmarkManager(bookmark);
+        menu.Items.Add(edit);
+        var hide = new MenuFlyoutItem { Text = LocalizationService.Translate("从侧边栏隐藏", AppServices.Settings.Current.Language) };
+        hide.Click += async (_, _) =>
+        {
+            bookmark.ShowInSidebar = false;
+            await AppServices.Settings.SaveAsync();
+            RefreshPinnedBookmarks();
+            _bookmarkManagerWindow?.RefreshBookmarks();
+        };
+        menu.Items.Add(hide);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var delete = new MenuFlyoutItem { Text = LocalizationService.Translate("删除书签", AppServices.Settings.Current.Language) };
+        delete.Click += async (_, _) => await ConfirmDeleteBookmarkAsync(bookmark);
+        menu.Items.Add(delete);
+        if (placement == FloatingBookmarkFlyoutPlacement)
+            _floatingBookmarks?.HoldExpandedForMenu(menu);
+        menu.ShowAt(button);
+        args.Handled = true;
+    }
+
+    private async Task ConfirmDeleteBookmarkAsync(Bookmark bookmark)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = bookmark.IsFolder ? "删除文件夹？" : "删除书签？",
+            Content = bookmark.IsFolder ? $"将删除“{bookmark.Title}”及其所有子文件夹和书签，此操作不可撤销。" : $"将删除“{bookmark.Title}”，此操作不可撤销。",
+            PrimaryButtonText = "确认删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var removeIds = new HashSet<string> { bookmark.Id };
+        var previousCount = -1;
+        while (previousCount != removeIds.Count)
+        {
+            previousCount = removeIds.Count;
+            foreach (var entry in AppServices.Settings.Current.Bookmarks)
+                if (entry.ParentId is { } parentId && removeIds.Contains(parentId)) removeIds.Add(entry.Id);
+        }
+        AppServices.Settings.Current.Bookmarks.RemoveAll(x => removeIds.Contains(x.Id));
+        await AppServices.Settings.SaveAsync();
+        RefreshPinnedBookmarks();
+        _bookmarkManagerWindow?.RefreshBookmarks();
+    }
+
+    private void OpenBookmarkManager(Bookmark? draft = null)
+    {
+        if (_bookmarkManagerWindow is not null)
+        {
+            if (draft is not null) _bookmarkManagerWindow.SelectBookmark(draft);
+            _bookmarkManagerWindow.Activate();
+            return;
+        }
+        _bookmarkManagerWindow = new BookmarkManagerWindow(AppServices.Settings.Current, AppWindow, draft);
+        _bookmarkManagerWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
+        _bookmarkManagerWindow.Changed += async () =>
+        {
+            await AppServices.Settings.SaveAsync();
+            RefreshPinnedBookmarks();
+        };
+        _bookmarkManagerWindow.Closed += (_, _) => _bookmarkManagerWindow = null;
+        _bookmarkManagerWindow.Activate();
+    }
+
+    private void BookmarksFlyout_OnOpening(object sender, object e)
+    {
+        BookmarksFlyout.Items.Clear();
+        PopulateBookmarkMenu(BookmarksFlyout.Items, null);
+        BookmarksFlyout.Items.Add(new MenuFlyoutSeparator());
+        var manager = new MenuFlyoutItem { Text = LocalizationService.Translate("管理书签…", AppServices.Settings.Current.Language) };
+        manager.Click += (_, _) => OpenBookmarkManager();
+        BookmarksFlyout.Items.Add(manager);
+    }
+
+    private async void AddBookmarkButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var uri = ActiveBrowser.CurrentUri;
+        if (uri is null) return;
+
+        OpenBookmarkManager(new Bookmark { Title = uri.Host, Url = uri.AbsoluteUri, ShowInSidebar = true });
+    }
+
+    private void OnExtensionsChanged() => DispatcherQueue.TryEnqueue(RefreshExtensionButtons);
+
+    private void RefreshExtensionButtons()
+    {
+        ExtensionButtonsPanel.Children.Clear();
+        var enabled = AppServices.Settings.Current.Extensions.Where(x => x.Enabled).ToList();
+        foreach (var entry in enabled.Take(4))
+        {
+            var button = new Button
+            {
+                Style = (Style)Application.Current.Resources["SidebarButtonStyle"],
+                Content = BookmarkVisuals.Create(new Bookmark { Title = entry.Name, IconSource = entry.IconPath }, 14)
+            };
+            ToolTipService.SetToolTip(button, $"{entry.Name} {entry.Version}");
+            button.Click += async (_, _) => await OpenExtensionActionAsync(entry);
+            button.RightTapped += (_, args) => ShowExtensionMenu(button, entry, args);
+            ExtensionButtonsPanel.Children.Add(button);
+        }
+        ExtensionOverflowButton.Visibility = enabled.Count > 4 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshFunctionButtons();
+        RefreshPinnedBookmarks();
+    }
+
+    private void RefreshFunctionButtons()
+    {
+        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        {
+            FitGameButton.Visibility = Visibility.Visible;
+            AlwaysOnTopButton.Visibility = Visibility.Visible;
+            SettingsButton.Visibility = Visibility.Visible;
+            foreach (var child in ExtensionButtonsPanel.Children) child.Visibility = Visibility.Visible;
+            _visibleExtensionCount = ExtensionButtonsPanel.Children.Count;
+            ExtensionOverflowButton.Visibility = AppServices.Settings.Current.Extensions.Count(x => x.Enabled) >
+                _visibleExtensionCount ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+        var capacity = FunctionSectionHost.ActualHeight <= 0 ? int.MaxValue :
+            Math.Max(2, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3) / 25));
+        var remaining = capacity - 2; // Split and More are always available.
+        FitGameButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (remaining > 0) remaining--;
+        AlwaysOnTopButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (remaining > 0) remaining--;
+        _visibleExtensionCount = 0;
+        foreach (var child in ExtensionButtonsPanel.Children)
+        {
+            var visible = remaining > 0;
+            child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (visible) { _visibleExtensionCount++; remaining--; }
+        }
+        var enabledExtensionCount = AppServices.Settings.Current.Extensions.Count(x => x.Enabled);
+        ExtensionOverflowButton.Visibility = enabledExtensionCount > _visibleExtensionCount && remaining > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (ExtensionOverflowButton.Visibility == Visibility.Visible) remaining--;
+        SettingsButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ExtensionOverflowFlyout_OnOpening(object sender, object e)
+    {
+        ExtensionOverflowFlyout.Items.Clear();
+        foreach (var entry in AppServices.Settings.Current.Extensions.Where(x => x.Enabled)
+                     .Skip(_visibleExtensionCount))
+        {
+            var item = new MenuFlyoutItem { Text = entry.Name };
+            item.Click += async (_, _) => await OpenExtensionActionAsync(entry);
+            ExtensionOverflowFlyout.Items.Add(item);
+        }
+    }
+
+    private async Task OpenExtensionActionAsync(BrowserExtensionEntry entry)
+    {
+        try
+        {
+            if (HasTarouPanel(entry))
+                await OpenExtensionPageAsync(entry, "src/views/sidePanel/main.html", compact: true, reuse: true);
+            else if (!string.IsNullOrWhiteSpace(entry.PopupPage))
+                await OpenExtensionPageAsync(entry, entry.PopupPage, compact: true);
+            else if (!string.IsNullOrWhiteSpace(entry.OptionsPage))
+                await OpenExtensionPageAsync(entry, entry.OptionsPage, compact: false);
+            else
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    Title = entry.Name,
+                    Content = "这个插件没有定义弹出页或选项页。WebView2 不提供触发 Chrome 工具栏按钮点击事件的接口，但插件的网页脚本仍可正常运行。",
+                    CloseButtonText = "知道了"
+                };
+                await dialog.ShowAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"插件窗口打开失败：{ex.Message}";
+            AppServices.Log($"Could not open extension page: {ex}");
+        }
+    }
+
+    private static bool HasTarouPanel(BrowserExtensionEntry entry) =>
+        entry.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase) &&
+        File.Exists(Path.Combine(entry.FolderPath, "src", "views", "sidePanel", "main.html"));
+
+    private async Task OpenExtensionPageAsync(BrowserExtensionEntry entry, string relativePage, bool compact, bool reuse = false)
+    {
+        var page = GetExtensionPageUri(entry, relativePage);
+        await BrowserPopupService.OpenUrlAsync(page.AbsoluteUri, $"Grancypher · {entry.Name}", compact, reuse,
+            anchor: reuse ? AppWindow : null,
+            dockMode: reuse ? AppServices.Settings.Current.TarouDockMode : TarouDockMode.None,
+            anchorHwnd: reuse ? _hwnd : default,
+            tarouPanel: reuse && HasTarouPanel(entry));
+    }
+
+    private static Uri GetExtensionPageUri(BrowserExtensionEntry entry, string relativePage)
+    {
+        if (string.IsNullOrWhiteSpace(entry.ExtensionId))
+            throw new InvalidOperationException("插件尚未加载完成，请稍后再试。");
+        var root = new Uri($"chrome-extension://{entry.ExtensionId}/");
+        var page = new Uri(root, relativePage);
+        if (page.Scheme != root.Scheme || page.Host != root.Host)
+            throw new InvalidOperationException("插件页面地址无效。");
+        return page;
+    }
+
+    private async Task SetTarouDockModeAsync(BrowserExtensionEntry entry, TarouDockMode mode)
+    {
+        var settings = AppServices.Settings.Current;
+        var previous = settings.TarouDockMode;
+        settings.TarouDockMode = mode;
+        try
+        {
+            await AppServices.Settings.SaveAsync();
+            var url = GetExtensionPageUri(entry, "src/views/sidePanel/main.html").AbsoluteUri;
+            BrowserPopupService.UpdateReusableWindowDock(url, AppWindow, mode, _hwnd);
+        }
+        catch (Exception ex)
+        {
+            settings.TarouDockMode = previous;
+            StatusText.Text = $"太郎吸附设置失败：{ex.Message}";
+        }
+    }
+
+    private void ShowExtensionMenu(Button button, BrowserExtensionEntry entry, RightTappedRoutedEventArgs args)
+    {
+        var menu = new MenuFlyout { Placement = SidebarFlyoutPlacement };
+        if (HasTarouPanel(entry))
+        {
+            var panel = new MenuFlyoutItem { Text = "打开太郎侧边栏" };
+            panel.Click += async (_, _) => await OpenExtensionActionAsync(entry);
+            menu.Items.Add(panel);
+            menu.Items.Add(new MenuFlyoutSeparator());
+            var mode = AppServices.Settings.Current.TarouDockMode;
+            foreach (var (choice, title) in new[]
+            {
+                (TarouDockMode.None, "不吸附"),
+                (TarouDockMode.Left, "吸附到左侧"),
+                (TarouDockMode.Right, "吸附到右侧")
+            })
+            {
+                var option = new ToggleMenuFlyoutItem { Text = title, IsChecked = mode == choice };
+                option.Click += async (_, _) => await SetTarouDockModeAsync(entry, choice);
+                menu.Items.Add(option);
+            }
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+        if (!string.IsNullOrWhiteSpace(entry.OptionsPage))
+        {
+            var options = new MenuFlyoutItem { Text = "打开插件选项" };
+            options.Click += async (_, _) =>
+            {
+                try { await OpenExtensionPageAsync(entry, entry.OptionsPage, compact: false); }
+                catch (Exception ex) { StatusText.Text = $"插件选项打开失败：{ex.Message}"; }
+            };
+            menu.Items.Add(options);
+        }
+        var openFolder = new MenuFlyoutItem { Text = "打开插件文件夹" };
+        openFolder.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo { FileName = entry.FolderPath, UseShellExecute = true }); }
+            catch (Exception ex) { StatusText.Text = $"无法打开插件文件夹：{ex.Message}"; }
+        };
+        menu.Items.Add(openFolder);
+        var manage = new MenuFlyoutItem { Text = "管理插件…" };
+        manage.Click += (_, _) => SettingsButton_OnClick(this, new RoutedEventArgs());
+        menu.Items.Add(manage);
+        menu.ShowAt(button);
+        args.Handled = true;
+    }
+
+    private void SettingsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(
+            AppServices.Settings.Current,
+            AppWindow,
+            async kinds =>
+            {
+                var profile = ActiveBrowser.Profile ?? PrimaryBrowser.Profile ?? SecondaryBrowser.Profile;
+                if (profile is null) throw new InvalidOperationException("浏览器尚未初始化。");
+                if (kinds is null) await profile.ClearBrowsingDataAsync();
+                else await profile.ClearBrowsingDataAsync(kinds.Value);
+            },
+            () => ActiveBrowser.ReloadIgnoringCacheAsync(),
+            () => ActiveBrowser.Profile ?? PrimaryBrowser.Profile ?? SecondaryBrowser.Profile);
+        _settingsWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
+        _settingsWindow.SettingsSaved += async restartRequired =>
+        {
+            await AppServices.Settings.SaveAsync();
+            await PrimaryBrowser.RefreshUserScriptsAsync();
+            await SecondaryBrowser.RefreshUserScriptsAsync();
+            await PrimaryBrowser.RefreshShortcutsAsync();
+            await SecondaryBrowser.RefreshShortcutsAsync();
+            _bossKey?.Dispose();
+            _bossKey = null;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(AppServices.Settings.Current.BossKey))
+                    _bossKey = new GlobalHotkey(_hwnd, AppServices.Settings.Current.BossKey, ToggleWindowVisibility);
+            }
+            catch (InvalidOperationException ex) { StatusText.Text = ex.Message; }
+            WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
+            ApplyAppearance();
+            UpdateBookmarkBar();
+            _bookmarkManagerWindow?.RefreshAppearance();
+            RefreshPinnedBookmarks();
+            StatusText.Text = restartRequired
+                ? "设置已保存；数据目录、连接或缓存更改将在重启应用后生效"
+                : "设置已保存";
+        };
+        _settingsWindow.WelcomeRequested += OpenWelcomeWizard;
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Activate();
+    }
+
+    private void OpenWelcomeWizard()
+    {
+        if (_welcomeWindow is not null)
+        {
+            _welcomeWindow.Activate();
+            return;
+        }
+        _welcomeWindow = new WelcomeWindow(reopenedFromSettings: true);
+        _welcomeWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
+        _welcomeWindow.Completed += () =>
+        {
+            StatusText.Text = "向导设置已保存；数据目录或缓存更改将在重启应用后生效";
+            ApplyAppearance();
+            return Task.CompletedTask;
+        };
+        _welcomeWindow.Closed += (_, _) => _welcomeWindow = null;
+        _welcomeWindow.Activate();
+    }
+
+    private void AboutButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_aboutWindow is not null)
+        {
+            _aboutWindow.Activate();
+            return;
+        }
+
+        _aboutWindow = new AboutWindow(AppWindow);
+        _aboutWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
+        _aboutWindow.Closed += (_, _) => _aboutWindow = null;
+        _aboutWindow.Activate();
+    }
+}

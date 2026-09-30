@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+AppPackages/
+BundleArtifacts/
+Generated Files/
+
+# Local publish output and release assets are uploaded separately to GitHub Releases.
+artifacts/

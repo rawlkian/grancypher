@@ -1,5 +1,5 @@
 #define AppName "Grancypher"
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 #define Publisher "Grancypher"
 #ifndef PublishDirectory
   #define PublishDirectory "..\artifacts\release\Grancypher-portable"

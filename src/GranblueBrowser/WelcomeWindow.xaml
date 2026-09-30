@@ -45,13 +45,15 @@
                             Margin="-125,0,0,-185" Stroke="#55BCE8F3" StrokeThickness="1" />
                         <StackPanel VerticalAlignment="Center" Margin="28,20" Spacing="14">
                             <TextBlock Text="WELCOME ABOARD" Foreground="#C6EDFA" FontSize="11"
-                                FontWeight="SemiBold" CharacterSpacing="90" />
+                                FontWeight="SemiBold" CharacterSpacing="90" TextWrapping="Wrap" />
                             <Image Source="/Assets/GranblueLogoTransparent.png" Width="250" Height="150"
                                 HorizontalAlignment="Left" Stretch="Uniform" />
                             <TextBlock Text="欢迎登上格兰塞法" Foreground="White" FontSize="23"
-                                FontWeight="SemiBold" />
+                                FontWeight="SemiBold" TextWrapping="WrapWholeWords" MaxWidth="254"
+                                HorizontalAlignment="Stretch" />
                             <TextBlock Text="先安放你的旅程资料，之后就可以直接启航。"
-                                Foreground="#DCEEF8" FontSize="12" TextWrapping="Wrap" />
+                                Foreground="#DCEEF8" FontSize="12" TextWrapping="Wrap"
+                                MaxWidth="254" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Grid>
                 </Border>

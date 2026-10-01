@@ -12,10 +12,11 @@ public sealed partial class BrowserPane : UserControl
 {
     private bool _initialized;
     private Uri? _pendingUri;
-    private DateTimeOffset _lastHostResize;
+    private ulong _activeNavigationId;
     private int _navigationToken;
     private bool _waitingForGameCrop;
     private bool _identityDialogVisible;
+    private int _identityDialogRevision;
     private readonly List<string> _userScriptRegistrations = [];
     private readonly List<UserScriptMenuCommand> _userScriptMenuCommands = [];
     private string? _shortcutRegistration;
@@ -101,12 +102,13 @@ public sealed partial class BrowserPane : UserControl
             await RefreshUserScriptsAsync();
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
             await TarouCompatibilityService.RegisterAsync(GameView.CoreWebView2);
+            await RegisterLoginDiagnosticsAsync(GameView.CoreWebView2);
             try
             {
                 var shown = GameView.CoreWebView2.GetDevToolsProtocolEventReceiver("FedCm.dialogShown");
                 var closed = GameView.CoreWebView2.GetDevToolsProtocolEventReceiver("FedCm.dialogClosed");
-                shown.DevToolsProtocolEventReceived += (_, _) => SetIdentityDialogVisible(true);
-                closed.DevToolsProtocolEventReceived += (_, _) => SetIdentityDialogVisible(false);
+                shown.DevToolsProtocolEventReceived += async (_, _) => await SetIdentityDialogVisibleAsync(true);
+                closed.DevToolsProtocolEventReceived += async (_, _) => await SetIdentityDialogVisibleAsync(false);
                 await GameView.CoreWebView2.CallDevToolsProtocolMethodAsync("FedCm.enable", "{}");
             }
             catch (Exception ex) { AppServices.Log($"FedCM dialog observation unavailable: {ex.Message}"); }
@@ -218,8 +220,6 @@ public sealed partial class BrowserPane : UserControl
         }));
     }
 
-    public void NoteHostResized() => _lastHostResize = DateTimeOffset.UtcNow;
-
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (AutoInitialize)
@@ -230,20 +230,14 @@ public sealed partial class BrowserPane : UserControl
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        _activeNavigationId = args.NavigationId;
         if (AppServices.DebugEnabled)
-            AppServices.Debug($"Navigation starting; host={(Uri.TryCreate(args.Uri, UriKind.Absolute, out var logUri) ? logUri.Host : "unknown")}; userInitiated={args.IsUserInitiated}.");
+            AppServices.Debug($"Navigation starting; id={args.NavigationId}; host={(Uri.TryCreate(args.Uri, UriKind.Absolute, out var logUri) ? logUri.Host : "unknown")}; userInitiated={args.IsUserInitiated}; redirected={args.IsRedirected}.");
         if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var identityDestination) &&
             identityDestination.Host is not ("game.granbluefantasy.jp" or "gbf.game.mbga.jp"))
-            SetIdentityDialogVisible(false);
-        var resizeReload = DateTimeOffset.UtcNow - _lastHostResize < TimeSpan.FromSeconds(2) &&
-                           !args.IsUserInitiated &&
-                           string.Equals(args.Uri, sender.Source, StringComparison.OrdinalIgnoreCase);
-        if (resizeReload)
-        {
-            args.Cancel = true;
-            return;
-        }
-
+            _ = SetIdentityDialogVisibleAsync(false);
+        // Resizing cannot identify a spurious reload. Login scripts may legitimately
+        // navigate to the same URL while the account dialog expands or restores us.
         ClearUserScriptMenuCommands();
 
         LastGameContentWidth = null;
@@ -261,17 +255,61 @@ public sealed partial class BrowserPane : UserControl
         ShowStatus("Loading...");
     }
 
-    private void SetIdentityDialogVisible(bool visible)
+    private async Task SetIdentityDialogVisibleAsync(bool visible)
     {
         if (_identityDialogVisible == visible) return;
         _identityDialogVisible = visible;
+        var revision = ++_identityDialogRevision;
+        if (GameView.CoreWebView2 is { } webView)
+        {
+            try { await PageCustomizationService.ProtectIdentityDialogResizeAsync(webView, visible); }
+            catch (Exception ex) { AppServices.Log($"Identity resize protection unavailable: {ex.Message}"); }
+        }
+        if (revision != _identityDialogRevision) return;
         AppServices.Debug($"Identity dialog {(visible ? "shown" : "closed")}.");
         IdentityDialogVisibilityChanged?.Invoke(this, visible);
     }
 
+    private static async Task RegisterLoginDiagnosticsAsync(CoreWebView2 webView)
+    {
+        webView.GetDevToolsProtocolEventReceiver("Network.loadingFailed").DevToolsProtocolEventReceived += (_, args) =>
+        {
+            if (!AppServices.DebugEnabled) return;
+            try
+            {
+                using var document = JsonDocument.Parse(args.ParameterObjectAsJson);
+                var root = document.RootElement;
+                var type = root.TryGetProperty("type", out var resource) ? resource.GetString() : "unknown";
+                var error = root.TryGetProperty("errorText", out var text) ? text.GetString() : "unknown";
+                var canceled = root.TryGetProperty("canceled", out var cancel) && cancel.GetBoolean();
+                AppServices.Debug($"Network loading failed; type={type}; error={error}; canceled={canceled}.");
+            }
+            catch (JsonException) { }
+        };
+        webView.GetDevToolsProtocolEventReceiver("Audits.issueAdded").DevToolsProtocolEventReceived += (_, args) =>
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(args.ParameterObjectAsJson);
+                var issue = document.RootElement.GetProperty("issue");
+                if (issue.GetProperty("code").GetString() != "FederatedAuthRequestIssue") return;
+                var reason = issue.GetProperty("details").GetProperty("federatedAuthRequestIssueDetails")
+                    .GetProperty("federatedAuthRequestIssueReason").GetString();
+                // Only the diagnostic reason, never account details, URLs or tokens.
+                AppServices.Log($"Federated authentication issue: {reason}");
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
+        };
+        try { await webView.CallDevToolsProtocolMethodAsync("Audits.enable", "{}"); }
+        catch (Exception ex) { AppServices.Log($"Authentication diagnostics unavailable: {ex.Message}"); }
+    }
+
     private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        AppServices.Debug($"Navigation completed; host={CurrentUri?.Host ?? "unknown"}; success={args.IsSuccess}; status={args.WebErrorStatus}.");
+        AppServices.Debug($"Navigation completed; id={args.NavigationId}; activeId={_activeNavigationId}; host={CurrentUri?.Host ?? "unknown"}; success={args.IsSuccess}; status={args.WebErrorStatus}.");
+        // A redirect or a newer navigation may replace a pending request. Its late
+        // failure must not cover the current document with an obsolete error.
+        if (args.NavigationId != _activeNavigationId) return;
         if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
         {
             return;
@@ -284,6 +322,7 @@ public sealed partial class BrowserPane : UserControl
         }
         else
         {
+            AppServices.Log($"Navigation failed; id={args.NavigationId}; scheme={CurrentUri?.Scheme}; host={CurrentUri?.Host}; status={args.WebErrorStatus}.");
             _waitingForGameCrop = false;
             ShowStatus($"加载失败：{args.WebErrorStatus}", keepVisible: true);
         }

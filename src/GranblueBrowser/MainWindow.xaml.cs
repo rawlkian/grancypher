@@ -75,17 +75,13 @@ public sealed partial class MainWindow : Window
         _hwnd = WindowNative.GetWindowHandle(this);
         _mouseShortcuts = new MouseShortcutListener(_hwnd, (gesture, x, y) =>
         {
-            // Preserve the button's right-click assignment gesture even when Mouse2 is bound.
-            if (gesture == "Mouse2" && ContainsClientPoint(QuickAccessButton, x, y)) return false;
             if (!AppServices.Settings.Current.ShortcutBindings.Any(x => x.Action != ShortcutActions.BossKey &&
                 ShortcutService.Normalize(x.Gesture).Equals(gesture, StringComparison.OrdinalIgnoreCase))) return false;
             var pane = new[] { PrimaryBrowser, SecondaryBrowser }.FirstOrDefault(browser =>
-            {
-                if (browser.Visibility != Visibility.Visible) return false;
-                var origin = browser.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point());
-                return x >= origin.X && x < origin.X + browser.ActualWidth &&
-                    y >= origin.Y && y < origin.Y + browser.ActualHeight;
-            });
+                browser.Visibility == Visibility.Visible && ContainsClientPoint(browser, x, y));
+            // Native controls keep their own mouse actions. Never fall back to the
+            // active browser for a click on the sidebar, bookmarks or title bar.
+            if (pane is null) return false;
             return DispatcherQueue.TryEnqueue(() => OnShortcutPressed(pane, gesture));
         });
         AppServices.Log($"Main window HWND acquired: 0x{_hwnd:X}.");
@@ -552,7 +548,8 @@ public sealed partial class MainWindow : Window
 
     private bool ContainsClientPoint(FrameworkElement control, double x, double y)
     {
-        var origin = control.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point());
+        // The native hook reports client coordinates, including the outer frame.
+        var origin = control.TransformToVisual(RootFrame).TransformPoint(new Windows.Foundation.Point());
         return x >= origin.X && x < origin.X + control.ActualWidth &&
             y >= origin.Y && y < origin.Y + control.ActualHeight;
     }
@@ -941,8 +938,6 @@ public sealed partial class MainWindow : Window
                 }
             }
             _lastObservedSize = size;
-            PrimaryBrowser.NoteHostResized();
-            SecondaryBrowser.NoteHostResized();
         }
         _lastObservedPosition = position;
 

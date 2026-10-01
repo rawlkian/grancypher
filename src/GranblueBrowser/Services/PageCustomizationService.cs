@@ -6,6 +6,27 @@ namespace GranblueBrowser.Services;
 
 public static class PageCustomizationService
 {
+    private const string IdentityResizeGuardScript = """
+        (() => {
+            if (window.__grancypherIdentityResizeGuard) return;
+            const guard = { active: false, until: 0 };
+            window.__grancypherIdentityResizeGuard = guard;
+            window.addEventListener('resize', event => {
+                if (guard.active || performance.now() < guard.until)
+                    event.stopImmediatePropagation();
+            }, true);
+        })();
+        """;
+
+    public static async Task ProtectIdentityDialogResizeAsync(CoreWebView2 webView, bool visible)
+    {
+        // Arm the guard before changing native bounds. Restoring the old size can
+        // also dispatch resize after the native dialogClosed event has returned.
+        await webView.ExecuteScriptAsync(IdentityResizeGuardScript +
+            $"\nwindow.__grancypherIdentityResizeGuard.active = {visible.ToString().ToLowerInvariant()};" +
+            "window.__grancypherIdentityResizeGuard.until = performance.now() + 1200;");
+    }
+
     public static async Task<string> RegisterInteractionSettingsAsync(CoreWebView2 webView,
         bool elementDraggingEnabled) =>
         await webView.AddScriptToExecuteOnDocumentCreatedAsync($$"""
@@ -171,6 +192,7 @@ public static class PageCustomizationService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
+        await webView.AddScriptToExecuteOnDocumentCreatedAsync(IdentityResizeGuardScript);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameViewportScript);
     }
 }

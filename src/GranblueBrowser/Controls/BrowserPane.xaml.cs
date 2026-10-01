@@ -18,6 +18,7 @@ public sealed partial class BrowserPane : UserControl
     private readonly List<string> _userScriptRegistrations = [];
     private readonly List<UserScriptMenuCommand> _userScriptMenuCommands = [];
     private string? _shortcutRegistration;
+    private string? _interactionRegistration;
     private int _zoomTipToken;
 
     public BrowserPane()
@@ -70,7 +71,8 @@ public sealed partial class BrowserPane : UserControl
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(GameView.CoreWebView2);
 
             GameView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
-            GameView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            GameView.CoreWebView2.Settings.AreDefaultContextMenusEnabled =
+                AppServices.Settings.Current.ContextMenusEnabled;
             GameView.CoreWebView2.Settings.AreDevToolsEnabled = true;
             GameView.CoreWebView2.Settings.IsStatusBarEnabled = false;
             // Ctrl+wheel is handled per pane so it survives refresh/navigation.
@@ -86,11 +88,13 @@ public sealed partial class BrowserPane : UserControl
                 ShowStatus($"浏览器进程异常：{args.ProcessFailedKind}", keepVisible: true);
 
             await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
-            await PageCustomizationService.DisableNativePageGesturesAsync(GameView.CoreWebView2);
+            _interactionRegistration = await PageCustomizationService.RegisterInteractionSettingsAsync(
+                GameView.CoreWebView2, AppServices.Settings.Current.ElementDraggingEnabled);
             await GameView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ZoomScript);
             await RefreshShortcutsAsync();
             await RefreshUserScriptsAsync();
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
+            await TarouCompatibilityService.RegisterAsync(GameView.CoreWebView2);
 
             var destination = _pendingUri ?? new Uri(AppServices.Settings.Current.HomeUrl);
             _pendingUri = null;
@@ -165,6 +169,17 @@ public sealed partial class BrowserPane : UserControl
         if (_shortcutRegistration is { } id) core.RemoveScriptToExecuteOnDocumentCreated(id);
         _shortcutRegistration = await core.AddScriptToExecuteOnDocumentCreatedAsync(
             ShortcutService.BuildBrowserScript(AppServices.Settings.Current));
+    }
+
+    public async Task RefreshInteractionSettingsAsync()
+    {
+        if (GameView.CoreWebView2 is not { } core) return;
+        if (_interactionRegistration is { } id) core.RemoveScriptToExecuteOnDocumentCreated(id);
+        var settings = AppServices.Settings.Current;
+        _interactionRegistration = await PageCustomizationService.RegisterInteractionSettingsAsync(
+            core, settings.ElementDraggingEnabled);
+        await PageCustomizationService.ApplyInteractionSettingsAsync(
+            core, settings.ContextMenusEnabled, settings.ElementDraggingEnabled);
     }
 
     public async Task ReloadIgnoringCacheAsync()

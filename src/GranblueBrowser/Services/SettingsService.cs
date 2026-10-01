@@ -15,10 +15,12 @@ public sealed class SettingsService
     private readonly string _settingsPath;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
-    public SettingsService(string appDataDirectory)
+    public SettingsService(string appDataDirectory, string fileName = "settings.json")
     {
-        _settingsPath = Path.Combine(appDataDirectory, "settings.json");
+        _settingsPath = Path.Combine(appDataDirectory, fileName);
     }
+
+    public string SettingsPath => _settingsPath;
 
     public AppSettings Current { get; private set; } = new();
 
@@ -82,8 +84,10 @@ public sealed class SettingsService
         }
     }
 
-    private static void Normalize(AppSettings settings)
+    public static void Normalize(AppSettings settings)
     {
+        settings.QuickAccessUrl = Uri.TryCreate(settings.QuickAccessUrl, UriKind.Absolute, out var quickUri) &&
+            quickUri.Scheme is "http" or "https" ? quickUri.AbsoluteUri : string.Empty;
         settings.HomeUrl = Uri.TryCreate(settings.HomeUrl, UriKind.Absolute, out _)
             ? settings.HomeUrl
             : AppSettings.DefaultHomeUrl;
@@ -99,8 +103,17 @@ public sealed class SettingsService
         settings.ManualProxy = settings.ManualProxy.Trim();
         settings.PacUrl = settings.PacUrl?.Trim() ?? string.Empty;
         settings.SidebarSectionRatio = Math.Clamp(settings.SidebarSectionRatio, 0.15, 0.85);
+        settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, 28, 68);
+        settings.BookmarkBarScale = double.IsFinite(settings.BookmarkBarScale)
+            ? Math.Clamp(settings.BookmarkBarScale, .75, 2) : 1;
+        settings.BookmarkEmbeddedMaxRows = Math.Clamp(settings.BookmarkEmbeddedMaxRows, 1, 3);
+#pragma warning disable CS0618
         settings.ProgramDataDirectory = settings.ProgramDataDirectory?.Trim() ?? string.Empty;
+#pragma warning restore CS0618
+        settings.CacheDirectory = settings.CacheDirectory?.Trim() ?? string.Empty;
+        settings.CookiesDirectory = settings.CookiesDirectory?.Trim() ?? string.Empty;
         settings.Bookmarks ??= [];
+        settings.ShortcutBindings ??= [];
         settings.BookmarkShortcuts ??= [];
         if (!string.IsNullOrWhiteSpace(settings.BookmarkKey) &&
             !string.IsNullOrWhiteSpace(settings.ShortcutBookmarkId) &&
@@ -110,6 +123,35 @@ public sealed class SettingsService
             {
                 Gesture = settings.BookmarkKey, BookmarkId = settings.ShortcutBookmarkId
             });
+        if (settings.ShortcutBindings.Count == 0)
+        {
+            AddLegacyBinding(settings.ShortcutBindings, settings.BackKey, ShortcutActions.Back);
+            AddLegacyBinding(settings.ShortcutBindings, settings.ForwardKey, ShortcutActions.Forward);
+            AddLegacyBinding(settings.ShortcutBindings, settings.ReloadKey, ShortcutActions.Reload);
+            AddLegacyBinding(settings.ShortcutBindings, settings.HomeKey, ShortcutActions.Home);
+            AddLegacyBinding(settings.ShortcutBindings, settings.IncreaseOpacityKey, ShortcutActions.IncreaseOpacity);
+            AddLegacyBinding(settings.ShortcutBindings, settings.DecreaseOpacityKey, ShortcutActions.DecreaseOpacity);
+            AddLegacyBinding(settings.ShortcutBindings, settings.ToggleTransparencyKey, ShortcutActions.ToggleTransparency);
+            AddLegacyBinding(settings.ShortcutBindings, settings.BossKey, ShortcutActions.BossKey);
+            settings.ShortcutBindings.AddRange(settings.BookmarkShortcuts
+                .Where(x => !string.IsNullOrWhiteSpace(x.Gesture))
+                .Select(x => new ShortcutBindingEntry
+                {
+                    Gesture = x.Gesture, Action = ShortcutActions.Bookmark, BookmarkId = x.BookmarkId
+                }));
+        }
+        foreach (var binding in settings.ShortcutBindings)
+        {
+            if (string.IsNullOrWhiteSpace(binding.Id)) binding.Id = Guid.NewGuid().ToString("N");
+            binding.Gesture = ShortcutService.Normalize(binding.Gesture);
+            binding.Action ??= ShortcutActions.Back;
+            if (binding.Action is not (ShortcutActions.Back or ShortcutActions.Forward or
+                ShortcutActions.Reload or ShortcutActions.Home or ShortcutActions.QuickAccess or ShortcutActions.IncreaseOpacity or
+                ShortcutActions.DecreaseOpacity or ShortcutActions.ToggleTransparency or
+                ShortcutActions.BossKey or ShortcutActions.Bookmark))
+                binding.Action = ShortcutActions.Back;
+            binding.BookmarkId ??= string.Empty;
+        }
         settings.BookmarkKey = string.Empty;
         settings.ShortcutBookmarkId = string.Empty;
         settings.UserScripts ??= [];
@@ -124,7 +166,7 @@ public sealed class SettingsService
             script.Resources ??= [];
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(settings.AccentColor ?? "", "^#[0-9a-fA-F]{6}$"))
-            settings.AccentColor = "#338FC1";
+            settings.AccentColor = AppSettings.DefaultAccentColor;
         foreach (var bookmark in settings.Bookmarks)
         {
             if (string.IsNullOrWhiteSpace(bookmark.Id)) bookmark.Id = Guid.NewGuid().ToString("N");
@@ -144,5 +186,58 @@ public sealed class SettingsService
             });
         }
         settings.ExtensionFolders.Clear();
+    }
+
+    private static void AddLegacyBinding(List<ShortcutBindingEntry> bindings, string gesture, string action)
+    {
+        if (!string.IsNullOrWhiteSpace(gesture))
+            bindings.Add(new ShortcutBindingEntry { Gesture = gesture, Action = action });
+    }
+
+    public async Task ExportSettingsAsync(string path)
+    {
+        Normalize(Current);
+        var document = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Current, JsonOptions))!.AsObject();
+        document.Remove(nameof(AppSettings.Bookmarks));
+        document.Insert(0, "BackupType", "Grancypher.Settings");
+        await WriteJsonAsync(path, document);
+    }
+
+    public async Task ImportSettingsAsync(string path)
+    {
+        var json = await File.ReadAllTextAsync(path);
+        var document = System.Text.Json.Nodes.JsonNode.Parse(json)?.AsObject()
+            ?? throw new InvalidDataException("这不是程序设置备份文件。");
+        if (document["BackupType"]?.GetValue<string>() != "Grancypher.Settings")
+            throw new InvalidDataException("这不是 Grancypher 程序设置备份文件。");
+        document.Remove("BackupType");
+        var imported = document.Deserialize<AppSettings>(JsonOptions)
+            ?? throw new InvalidDataException("备份文件中没有有效的程序设置。");
+        Normalize(imported);
+        imported.Bookmarks = Current.Bookmarks;
+        Current = imported;
+        await SaveAsync();
+    }
+
+    public Task ExportBookmarksAsync(string path) => WriteJsonAsync(path, Current.Bookmarks);
+
+    public async Task ImportBookmarksAsync(string path)
+    {
+        await using var stream = File.OpenRead(path);
+        var bookmarks = await JsonSerializer.DeserializeAsync<List<Bookmark>>(stream, JsonOptions)
+            ?? throw new InvalidDataException("备份文件中没有有效的书签。");
+        var holder = new AppSettings { Bookmarks = bookmarks };
+        Normalize(holder);
+        Current.Bookmarks = holder.Bookmarks;
+        await SaveAsync();
+    }
+
+    private static async Task WriteJsonAsync<T>(string path, T value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporaryPath = path + ".tmp";
+        await using (var stream = File.Create(temporaryPath))
+            await JsonSerializer.SerializeAsync(stream, value, JsonOptions);
+        File.Move(temporaryPath, path, true);
     }
 }

@@ -9,9 +9,9 @@ public static class ShortcutService
 {
     public static string BuildBrowserScript(AppSettings settings)
     {
-        var gestures = new[] { settings.BackKey, settings.ForwardKey, settings.ReloadKey,
-            settings.HomeKey, settings.IncreaseOpacityKey, settings.DecreaseOpacityKey,
-            settings.ToggleTransparencyKey }.Concat(settings.BookmarkShortcuts.Select(x => x.Gesture)).Select(Normalize)
+        var gestures = settings.ShortcutBindings
+            .Where(x => x.Action != ShortcutActions.BossKey)
+            .Select(x => Normalize(x.Gesture))
             .Where(x => x.Length > 0).ToArray();
         var json = JsonSerializer.Serialize(gestures);
         return $$"""
@@ -33,10 +33,6 @@ public static class ShortcutService
               e.key === 'ArrowUp' ? 'Up' : e.key === 'ArrowDown' ? 'Down' :
               codeKey || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
             send(e, [...mods(e), key].join('+'));
-          }, true);
-          addEventListener('mousedown', e => {
-            if (e.button === 3 || e.button === 4)
-              send(e, [...mods(e), e.button === 3 ? 'Mouse4' : 'Mouse5'].join('+'));
           }, true);
         })();
         """;
@@ -65,6 +61,16 @@ public static class ShortcutService
         var parts = gesture.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return string.Empty;
         var key = parts[^1];
+        var mouse = key.Replace(" ", "", StringComparison.Ordinal).ToLowerInvariant();
+        key = mouse switch
+        {
+            "mouse1" or "mousebutton1" or "leftbutton" => "Mouse1",
+            "mouse2" or "mousebutton2" or "rightbutton" => "Mouse2",
+            "mouse3" or "mousebutton3" or "middlebutton" => "Mouse3",
+            "mouse4" or "mousebutton4" or "xbutton1" => "Mouse4",
+            "mouse5" or "mousebutton5" or "xbutton2" => "Mouse5",
+            _ => key
+        };
         if (key.StartsWith("Arrow", StringComparison.OrdinalIgnoreCase)) key = key[5..];
         if (key.Length == 1) key = key.ToUpperInvariant();
         return string.Join('+', new[] { "Ctrl", "Alt", "Shift" }
@@ -72,9 +78,9 @@ public static class ShortcutService
             .Append(key));
     }
 
-    public static bool TryValidate(IReadOnlyList<string> gestures, out string error)
+    public static bool TryValidate(IReadOnlyList<ShortcutBindingEntry> bindings, out string error)
     {
-        var normalized = gestures.Select(Normalize).Where(s => s.Length > 0).ToArray();
+        var normalized = bindings.Select(x => Normalize(x.Gesture)).Where(s => s.Length > 0).ToArray();
         if (normalized.Length != normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count())
         {
             error = "快捷键冲突：同一组合不能绑定多个功能。";
@@ -84,7 +90,7 @@ public static class ShortcutService
         {
             var parts = gesture.Split('+');
             var key = parts[^1];
-            if (key is not ("Mouse4" or "Mouse5") &&
+            if (!IsMouseGesture(gesture) &&
                 !TryGetHotkey(gesture, out _, out _) &&
                 !Enum.TryParse<VirtualKey>(key, true, out _))
             {
@@ -97,11 +103,13 @@ public static class ShortcutService
                 return false;
             }
         }
-        var boss = Normalize(gestures[^1]);
-        if (boss.Length > 0 && (!TryGetHotkey(boss, out var modifiers, out _) || modifiers == 0))
+        foreach (var boss in bindings.Where(x => x.Action == ShortcutActions.BossKey).Select(x => Normalize(x.Gesture)))
         {
-            error = "全局老板键需要至少一个修饰键，且仅支持键盘组合键。";
-            return false;
+            if (boss.Length > 0 && (!TryGetHotkey(boss, out var modifiers, out _) || modifiers == 0))
+            {
+                error = "全局老板键需要至少一个修饰键，且仅支持键盘组合键；鼠标侧键可用于其他功能。";
+                return false;
+            }
         }
         error = string.Empty;
         return true;
@@ -111,6 +119,7 @@ public static class ShortcutService
     {
         modifiers = 0;
         key = 0;
+        if (IsMouseGesture(gesture)) return false;
         var parts = Normalize(gesture).Split('+');
         if (parts.Length == 0) return false;
         foreach (var part in parts[..^1])
@@ -121,8 +130,11 @@ public static class ShortcutService
         return key != 0;
     }
 
-    private static bool Pressed(int key) => (GetKeyState(key) & 0x8000) != 0;
+    public static bool IsMouseGesture(string gesture) =>
+        Normalize(gesture).Split('+')[^1] is "Mouse1" or "Mouse2" or "Mouse3" or "Mouse4" or "Mouse5";
+
+    private static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
     [DllImport("user32.dll")]
-    private static extern short GetKeyState(int key);
+    private static extern short GetAsyncKeyState(int key);
 }

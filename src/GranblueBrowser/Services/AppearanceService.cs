@@ -24,15 +24,15 @@ public static class AppearanceService
     public static void Apply(AppSettings settings, params FrameworkElement[] roots)
     {
         var dark = ResolveTheme(settings) == ElementTheme.Dark;
-        var accent = dark ? Color.FromArgb(255, 70, 154, 204) : Parse(settings.AccentColor, Color.FromArgb(255, 51, 143, 193));
+        var accent = Parse(settings.AccentColor, Color.FromArgb(255, 136, 174, 224));
         var strength = Math.Clamp(settings.MaterialStrength, 0, 1);
         byte OverlayAlpha(byte materialAlpha) => (byte)Math.Round(255 - (255 - materialAlpha) * strength);
         var appAlpha = settings.SurfaceMode switch { SurfaceMode.Mica or SurfaceMode.MicaAlt => OverlayAlpha(0), SurfaceMode.Acrylic => OverlayAlpha(18), _ => (byte)255 };
         var chromeAlpha = settings.SurfaceMode switch { SurfaceMode.Mica or SurfaceMode.MicaAlt => OverlayAlpha(40), SurfaceMode.Acrylic => OverlayAlpha(75), _ => (byte)255 };
         var cardAlpha = settings.SurfaceMode switch { SurfaceMode.Mica or SurfaceMode.MicaAlt => OverlayAlpha(165), SurfaceMode.Acrylic => OverlayAlpha(145), _ => (byte)255 };
-        Set("AppSurfaceBrush", dark ? Color.FromArgb(appAlpha, 24, 34, 45) : Tint(Color.FromArgb(appAlpha, 244, 249, 253), accent, .04));
-        Set("TitleBarBrush", dark ? Color.FromArgb(chromeAlpha, 31, 48, 63) : Tint(Color.FromArgb(chromeAlpha, 239, 247, 250), accent, .16));
-        Set("SidebarBrush", dark ? Color.FromArgb(chromeAlpha, 30, 45, 58) : Tint(Color.FromArgb(chromeAlpha, 246, 250, 252), accent, .12));
+        Set("AppSurfaceBrush", dark ? Tint(Color.FromArgb(appAlpha, 24, 34, 45), accent, .04) : Tint(Color.FromArgb(appAlpha, 244, 249, 253), accent, .04));
+        Set("TitleBarBrush", dark ? Tint(Color.FromArgb(chromeAlpha, 31, 48, 63), accent, .10) : Tint(Color.FromArgb(chromeAlpha, 239, 247, 250), accent, .16));
+        Set("SidebarBrush", dark ? Tint(Color.FromArgb(chromeAlpha, 30, 45, 58), accent, .08) : Tint(Color.FromArgb(chromeAlpha, 246, 250, 252), accent, .12));
         Set("CardBrush", dark ? Color.FromArgb(cardAlpha, 38, 52, 66) : Color.FromArgb(cardAlpha, 255, 255, 255));
         Set("HairlineBrush", dark ? Color.FromArgb(255, 69, 89, 104) : Color.FromArgb(255, 200, 222, 235));
         Set("GranblueAccentBrush", accent);
@@ -42,9 +42,9 @@ public static class AppearanceService
         Set("ButtonPressedBrush", Blend(accent, dark ? (byte)85 : (byte)190, dark));
         Set("ButtonSelectedBrush", Blend(accent, dark ? (byte)75 : (byte)205, dark));
         Set("ButtonSelectedHoverBrush", Blend(accent, dark ? (byte)100 : (byte)180, dark));
-        Set("WindowControlBrush", dark ? Color.FromArgb(255, 48, 69, 83) : Tint(Color.FromArgb(255, 235, 245, 249), accent, .17));
-        Set("WindowControlAltBrush", dark ? Color.FromArgb(255, 55, 78, 93) : Tint(Color.FromArgb(255, 226, 241, 247), accent, .25));
-        Set("WindowControlCloseBrush", dark ? Color.FromArgb(255, 64, 88, 103) : Tint(Color.FromArgb(255, 218, 236, 244), accent, .33));
+        Set("WindowControlBrush", dark ? Tint(Color.FromArgb(255, 48, 69, 83), accent, .17) : Tint(Color.FromArgb(255, 235, 245, 249), accent, .17));
+        Set("WindowControlAltBrush", dark ? Tint(Color.FromArgb(255, 55, 78, 93), accent, .25) : Tint(Color.FromArgb(255, 226, 241, 247), accent, .25));
+        Set("WindowControlCloseBrush", dark ? Tint(Color.FromArgb(255, 64, 88, 103), accent, .33) : Tint(Color.FromArgb(255, 218, 236, 244), accent, .33));
         foreach (var root in roots) root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
     }
 

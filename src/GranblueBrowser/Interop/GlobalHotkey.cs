@@ -4,13 +4,14 @@ namespace GranblueBrowser.Interop;
 
 internal sealed partial class GlobalHotkey : IDisposable
 {
-    private const int HotkeyId = 0x4742;
     private const uint WmHotkey = 0x0312;
-    private const nuint SubclassId = 0x4742;
+    private static int _nextId = 0x4742;
 
     private readonly nint _hwnd;
     private readonly Action _callback;
     private readonly SubclassProc _subclassProc;
+    private readonly int _hotkeyId;
+    private readonly nuint _subclassId;
     private bool _disposed;
 
     public GlobalHotkey(nint hwnd, string gesture, Action callback)
@@ -18,17 +19,19 @@ internal sealed partial class GlobalHotkey : IDisposable
         if (!Services.ShortcutService.TryGetHotkey(gesture, out var modifiers, out var key) || modifiers == 0)
             throw new InvalidOperationException("老板键必须是有效的键盘组合键。");
         _hwnd = hwnd;
+        _hotkeyId = Interlocked.Increment(ref _nextId);
+        _subclassId = (nuint)_hotkeyId;
         _callback = callback;
         _subclassProc = WindowProcedure;
 
-        if (!SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0))
+        if (!SetWindowSubclass(_hwnd, _subclassProc, _subclassId, 0))
         {
             throw new InvalidOperationException("无法监听窗口消息。");
         }
 
-        if (!RegisterHotKey(_hwnd, HotkeyId, modifiers, key))
+        if (!RegisterHotKey(_hwnd, _hotkeyId, modifiers, key))
         {
-            RemoveWindowSubclass(_hwnd, _subclassProc, SubclassId);
+            RemoveWindowSubclass(_hwnd, _subclassProc, _subclassId);
             throw new InvalidOperationException($"{gesture} 已被其他程序占用。");
         }
     }
@@ -37,8 +40,8 @@ internal sealed partial class GlobalHotkey : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        UnregisterHotKey(_hwnd, HotkeyId);
-        RemoveWindowSubclass(_hwnd, _subclassProc, SubclassId);
+        UnregisterHotKey(_hwnd, _hotkeyId);
+        RemoveWindowSubclass(_hwnd, _subclassProc, _subclassId);
     }
 
     public static bool IsAvailable(string gesture)
@@ -52,7 +55,7 @@ internal sealed partial class GlobalHotkey : IDisposable
 
     private nint WindowProcedure(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
-        if (message == WmHotkey && (int)wParam == HotkeyId)
+        if (message == WmHotkey && (int)wParam == _hotkeyId)
         {
             _callback();
             return 0;

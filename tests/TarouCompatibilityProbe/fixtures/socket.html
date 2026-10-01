@@ -1,0 +1,7 @@
+<!doctype html>
+<title>Isolated contribution probe</title>
+<script>
+  const port = new URL(location.href).searchParams.get('port');
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/`);
+  socket.onmessage = event => document.body.textContent = event.data;
+</script>

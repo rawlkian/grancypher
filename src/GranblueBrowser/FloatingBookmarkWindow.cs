@@ -15,12 +15,14 @@ namespace GranblueBrowser;
 // One themed WinUI panel. Entries are plain rows; only the panel has a border.
 internal sealed class FloatingBookmarkWindow : Window
 {
-    private const int MinFullWidth = 76;
-    private const int MaxFullWidth = 360;
-    private const int MinIconWidth = 44;
-    private const int MaxIconWidth = 120;
-    private const int RowHeight = 28;
-    private const int HandleHeight = 15;
+    private static double BookmarkScale => AppServices.Settings.Current.BookmarkBarScale;
+    private static int Scaled(double size) => (int)Math.Round(size * BookmarkScale);
+    private static int MinFullWidth => Scaled(76);
+    private static int MaxFullWidth => Scaled(360);
+    private static int MinIconWidth => Scaled(44);
+    private static int MaxIconWidth => Scaled(120);
+    private static int RowHeight => Scaled(28);
+    private static int HandleHeight => Scaled(15);
     private readonly MainWindow _owner;
     private readonly nint _hwnd;
     private readonly OverlappedPresenter? _presenter;
@@ -36,6 +38,7 @@ internal sealed class FloatingBookmarkWindow : Window
     private string _layoutSignature = string.Empty;
     private int _contentAlignmentMode = -1;
     private WindowFlatEdge _flatEdge;
+    private double _edgeScale = -1;
     private bool _positioning;
     private bool _closed;
     private bool _hasPositioned;
@@ -162,6 +165,17 @@ internal sealed class FloatingBookmarkWindow : Window
     public void RefreshAppearance()
     {
         var settings = AppServices.Settings.Current;
+        _resizeGrip.Width = 10 * BookmarkScale;
+        var gripColumn = Grid.GetColumn(_resizeGrip);
+        _layout.ColumnDefinitions[gripColumn].Width = new GridLength(10 * BookmarkScale);
+        _layout.ColumnDefinitions[1 - gripColumn].Width = new GridLength(1, GridUnitType.Star);
+        _resizeHint.Width = 8 * BookmarkScale;
+        _resizeHint.Height = 28 * BookmarkScale;
+        _resizeHintShadow.Width = 7 * BookmarkScale;
+        _resizeHintShadow.Height = 26 * BookmarkScale;
+        _resizeHintShadow.CornerRadius = new CornerRadius(3 * BookmarkScale);
+        _resizeHintLine.Width = 2 * BookmarkScale;
+        _resizeHintLine.Height = 20 * BookmarkScale;
         AppearanceService.Apply(settings, _surface);
         // The panel slider controls only its surface and border; the selected material stays unchanged.
         AppearanceService.ApplyBackdrop(this, settings);
@@ -213,7 +227,7 @@ internal sealed class FloatingBookmarkWindow : Window
             entries.Add(new Entry(RowKind.Handle, null, "拖动书签栏", string.Empty, 0));
 
         var full = IsFull(settings);
-        var signature = $"{settings.Language}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|" +
+        var signature = $"{settings.Language}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|{BookmarkScale}|" +
             string.Join('|', entries.Select(entry =>
                 $"{entry.Kind}:{entry.Bookmark?.Id}:{entry.Title}:{entry.Bookmark?.IconSource}:{entry.OverflowSkip}"));
         if (signature != _layoutSignature)
@@ -262,10 +276,10 @@ internal sealed class FloatingBookmarkWindow : Window
         var row = new Border
         {
             Height = handle ? HandleHeight : RowHeight,
-            CornerRadius = handle ? new CornerRadius(0) : new CornerRadius(4),
+            CornerRadius = handle ? new CornerRadius(0) : new CornerRadius(4 * BookmarkScale),
             BorderThickness = restingBorder,
             BorderBrush = handle ? Brush("HairlineBrush") : null,
-            Padding = !handle ? new Thickness(7, 0, 7, 0) : new Thickness(0),
+            Padding = !handle ? new Thickness(7 * BookmarkScale, 0, 7 * BookmarkScale, 0) : new Thickness(0),
             Background = handle ? Brush("ButtonSelectedBrush") : TransparentBrush(),
             CanDrag = entry.Kind == RowKind.Bookmark,
             AllowDrop = true,
@@ -377,21 +391,21 @@ internal sealed class FloatingBookmarkWindow : Window
             var dots = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 2,
+                Spacing = 2 * BookmarkScale,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
             for (var i = 0; i < 3; i++)
                 dots.Children.Add(new Border
                 {
-                    Width = 2.5, Height = 2.5, CornerRadius = new CornerRadius(1.25),
+                    Width = 2.5 * BookmarkScale, Height = 2.5 * BookmarkScale, CornerRadius = new CornerRadius(1.25 * BookmarkScale),
                     Background = Brush("SecondaryTextBrush")
                 });
             return dots;
         }
         var content = new Grid
         {
-            ColumnSpacing = full ? 6 : 0,
+            ColumnSpacing = full ? 6 * BookmarkScale : 0,
             HorizontalAlignment = full ? HorizontalAlignment.Stretch :
                 AppServices.Settings.Current.BookmarkFloatDocked &&
                 AppServices.Settings.Current.BookmarkFloatDisplay != BookmarkFloatDisplay.Icons &&
@@ -409,11 +423,11 @@ internal sealed class FloatingBookmarkWindow : Window
         {
             Width = iconOnRight
                 ? full ? new GridLength(1, GridUnitType.Star) : new GridLength(0)
-                : new GridLength(16)
+                : new GridLength(16 * BookmarkScale)
         });
         content.ColumnDefinitions.Add(new ColumnDefinition
         {
-            Width = iconOnRight ? new GridLength(16)
+            Width = iconOnRight ? new GridLength(16 * BookmarkScale)
                 : full ? new GridLength(1, GridUnitType.Star) : new GridLength(0)
         });
         var icon = entry.Bookmark is { } bookmark
@@ -423,7 +437,7 @@ internal sealed class FloatingBookmarkWindow : Window
                 RowKind.Bookmarks => SidebarIconKind.Bookmarks,
                 RowKind.Add => SidebarIconKind.Favorite,
                 _ => SidebarIconKind.More
-            });
+            }, 16 * BookmarkScale);
         icon.Tag = "floating-icon";
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.Visibility = showIcon ? Visibility.Visible : Visibility.Collapsed;
@@ -431,7 +445,7 @@ internal sealed class FloatingBookmarkWindow : Window
         content.Children.Add(icon);
         var label = new TextBlock
         {
-            Text = EntryTitle(entry), FontSize = 12,
+            Text = EntryTitle(entry), FontSize = 12 * BookmarkScale,
             Tag = "floating-label",
             FontWeight = Microsoft.UI.Text.FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -449,7 +463,7 @@ internal sealed class FloatingBookmarkWindow : Window
 
     private static FrameworkElement CreateBookmarkIcon(Bookmark bookmark)
     {
-        return (FrameworkElement)BookmarkVisuals.Create(bookmark, 16);
+        return (FrameworkElement)BookmarkVisuals.Create(bookmark, Scaled(16));
     }
 
     private static string EntryTitle(Entry entry) => entry.Kind == RowKind.Bookmark
@@ -463,7 +477,7 @@ internal sealed class FloatingBookmarkWindow : Window
     private int CurrentWidth(AppSettings settings)
     {
         var desired = IsFull(settings)
-            ? Math.Clamp(settings.BookmarkFloatFullWidth, MinFullWidth, MaxFullWidth)
+            ? Math.Clamp(Scaled(settings.BookmarkFloatFullWidth), MinFullWidth, MaxFullWidth)
             : MinIconWidth;
         if (!settings.BookmarkFloatDocked) return desired;
         var work = DisplayArea.GetFromWindowId(_owner.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
@@ -496,7 +510,7 @@ internal sealed class FloatingBookmarkWindow : Window
         var preferred = ResolveSide(settings);
         if (!settings.BookmarkFloatDocked) return preferred;
         // Choose using the expanded width even while collapsed, so hover cannot flip sides.
-        var expandedWidth = (int)Math.Ceiling(Math.Clamp(settings.BookmarkFloatFullWidth,
+        var expandedWidth = (int)Math.Ceiling(Math.Clamp(Scaled(settings.BookmarkFloatFullWidth),
             MinFullWidth, MaxFullWidth) * WindowInterop.GetDpiScale(_hwnd));
         var leftRequired = settings.BookmarkFloatDisplay == BookmarkFloatDisplay.Icons
             ? (int)Math.Ceiling(MinIconWidth * WindowInterop.GetDpiScale(_hwnd))
@@ -554,7 +568,7 @@ internal sealed class FloatingBookmarkWindow : Window
 
     private void ApplyRowWidths(int width)
     {
-        var itemWidth = Math.Max(0, width - 10 - (_flatEdge == WindowFlatEdge.None ? 2 : 1));
+        var itemWidth = Math.Max(0, width - 10 * BookmarkScale - (_flatEdge == WindowFlatEdge.None ? 2 : 1));
         foreach (var row in _rows.Children.OfType<Border>())
             if (row.Width != itemWidth) row.Width = itemWidth;
         if (_handleRow is not null)
@@ -652,9 +666,9 @@ internal sealed class FloatingBookmarkWindow : Window
             if (Grid.GetColumn(_resizeGrip) != gripColumn)
             {
                 _layout.ColumnDefinitions[0].Width = gripOnLeft
-                    ? new GridLength(10) : new GridLength(1, GridUnitType.Star);
+                    ? new GridLength(10 * BookmarkScale) : new GridLength(1, GridUnitType.Star);
                 _layout.ColumnDefinitions[1].Width = gripOnLeft
-                    ? new GridLength(1, GridUnitType.Star) : new GridLength(10);
+                    ? new GridLength(1, GridUnitType.Star) : new GridLength(10 * BookmarkScale);
                 Grid.SetColumn(_resizeGrip, gripColumn);
                 Grid.SetColumn(_rows, gripOnLeft ? 1 : 0);
                 _resizeGrip.HorizontalAlignment = gripOnLeft
@@ -690,7 +704,7 @@ internal sealed class FloatingBookmarkWindow : Window
             var label = content.Children.OfType<TextBlock>()
                 .FirstOrDefault(child => Equals(child.Tag, "floating-label"));
             if (content.ColumnDefinitions.Count != 2 || label is null) continue;
-            content.ColumnSpacing = full ? 6 : 0;
+            content.ColumnSpacing = full ? 6 * BookmarkScale : 0;
             content.HorizontalAlignment = full ? HorizontalAlignment.Stretch :
                 iconOnRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             label.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
@@ -700,9 +714,9 @@ internal sealed class FloatingBookmarkWindow : Window
             }
             content.ColumnDefinitions[0].Width = iconOnRight
                 ? full ? new GridLength(1, GridUnitType.Star) : new GridLength(0)
-                : new GridLength(16);
+                : new GridLength(16 * BookmarkScale);
             content.ColumnDefinitions[1].Width = iconOnRight
-                ? new GridLength(16)
+                ? new GridLength(16 * BookmarkScale)
                 : full ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             if (icon is not null) Grid.SetColumn(icon, iconOnRight ? 1 : 0);
             if (icon is not null) icon.Visibility = row.Tag is not RowKind.Bookmark || !full ||
@@ -721,13 +735,14 @@ internal sealed class FloatingBookmarkWindow : Window
             TarouDockMode.Right => WindowFlatEdge.Left,
             _ => WindowFlatEdge.None
         };
-        if (_flatEdge == flatEdge) return;
+        if (_flatEdge == flatEdge && _edgeScale == BookmarkScale) return;
         _flatEdge = flatEdge;
+        _edgeScale = BookmarkScale;
         _surface.CornerRadius = flatEdge switch
         {
-            WindowFlatEdge.Left => new CornerRadius(0, 8, 8, 0),
-            WindowFlatEdge.Right => new CornerRadius(8, 0, 0, 8),
-            _ => new CornerRadius(8)
+            WindowFlatEdge.Left => new CornerRadius(0, 8 * BookmarkScale, 8 * BookmarkScale, 0),
+            WindowFlatEdge.Right => new CornerRadius(8 * BookmarkScale, 0, 0, 8 * BookmarkScale),
+            _ => new CornerRadius(8 * BookmarkScale)
         };
         _surface.BorderThickness = flatEdge switch
         {
@@ -780,8 +795,8 @@ internal sealed class FloatingBookmarkWindow : Window
             full ? MinFullWidth : MinIconWidth,
             full ? MaxFullWidth : MaxIconWidth);
         if (width == CurrentWidth(settings)) return;
-        if (full) settings.BookmarkFloatFullWidth = width;
-        else settings.BookmarkFloatIconWidth = width;
+        if (full) settings.BookmarkFloatFullWidth = (int)Math.Round(width / BookmarkScale);
+        else settings.BookmarkFloatIconWidth = (int)Math.Round(width / BookmarkScale);
         if (!settings.BookmarkFloatDocked && _resizeStartSide == TarouDockMode.Left)
             settings.BookmarkFloatOffsetX = _resizeStartOffsetX - (width - _resizeStartWidth) * scale;
         RefreshBookmarks();

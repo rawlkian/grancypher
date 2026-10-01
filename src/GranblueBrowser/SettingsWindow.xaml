@@ -73,6 +73,7 @@
                             FontWeight="SemiBold"
                             Foreground="{StaticResource SecondaryTextBrush}" />
                         <Button Content="常规" Tag="General" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <Button Content="操作优化" Tag="Interaction" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="连接" Tag="Connection" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="外观" Tag="Appearance" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="书签栏" Tag="Bookmarks" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
@@ -106,6 +107,16 @@
                             </StackPanel>
                         </Border>
 
+                        <Border x:Name="InteractionGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="操作优化" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="ContextMenusEnabledBox" Header="启用网页右键菜单" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="开启后可使用 WebView2 的默认右键菜单。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ToggleSwitch x:Name="ElementDraggingEnabledBox" Header="允许拖拽图片等网页元素" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="开启后可拖动网页中的图片、链接及其他支持拖拽的元素。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                            </StackPanel>
+                        </Border>
+
                         <Border x:Name="ConnectionGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="连接" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
@@ -134,18 +145,26 @@
                                     <ComboBoxItem Content="右侧" />
                                     <ComboBoxItem Content="左侧" />
                                 </ComboBox>
+                                <TextBlock Text="侧栏宽度" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <Slider x:Name="SidebarWidthSlider" Minimum="28" Maximum="68" StepFrequency="2" ValueChanged="SidebarWidthSlider_OnValueChanged" />
+                                    <TextBlock x:Name="SidebarWidthText" Grid.Column="1" Width="52" Text="34 px" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+                                </Grid>
+                                <TextBlock Text="范围 28–68 px，侧栏按钮和聚合书签按宽度等比例缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="颜色模式" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <ComboBox x:Name="ColorModeBox" HorizontalAlignment="Stretch" SelectionChanged="ColorModeBox_OnSelectionChanged">
+                                <ComboBox x:Name="ColorModeBox" HorizontalAlignment="Stretch">
                                     <ComboBoxItem Content="亮色" />
                                     <ComboBoxItem Content="暗色" />
                                     <ComboBoxItem Content="跟随系统" />
                                 </ComboBox>
-                                <TextBlock Text="亮色模式主色" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="强调色" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="亮色、暗色及跟随系统模式均使用此强调色。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <StackPanel x:Name="AccentPresetPanel" Orientation="Horizontal" Spacing="6" />
                                     <Button x:Name="CustomAccentButton" Content="自定义…" Click="CustomAccentButton_OnClick" />
                                 </StackPanel>
-                                <TextBox x:Name="AccentColorBox" PlaceholderText="#338FC1" MaxLength="7" Visibility="Collapsed" />
+                                <TextBox x:Name="AccentColorBox" PlaceholderText="#88AEE0" MaxLength="7" Visibility="Collapsed" />
                                 <ColorPicker x:Name="AccentColorPicker" IsAlphaEnabled="False" IsColorChannelTextInputVisible="False" ColorChanged="AccentColorPicker_OnColorChanged" Visibility="Collapsed" />
                                 <TextBlock Text="窗口材质" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="SurfaceModeBox" HorizontalAlignment="Stretch" SelectionChanged="SurfaceModeBox_OnSelectionChanged">
@@ -172,6 +191,8 @@
                                 <ComboBox x:Name="BookmarkBarModeBox" HorizontalAlignment="Stretch" SelectionChanged="BookmarkOptions_OnChanged">
                                     <ComboBoxItem Content="聚合到侧边菜单" />
                                     <ComboBoxItem Content="独立悬浮栏" />
+                                    <ComboBoxItem Content="置于游戏浏览器顶部" />
+                                    <ComboBoxItem Content="置于游戏浏览器底部" />
                                 </ComboBox>
                                 <StackPanel x:Name="IntegratedBookmarkOptions" Spacing="7">
                                     <TextBlock Text="书签区与工具区顺序" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
@@ -179,6 +200,29 @@
                                         <ComboBoxItem Content="书签在上" />
                                         <ComboBoxItem Content="工具在上" />
                                     </ComboBox>
+                                </StackPanel>
+                                <StackPanel x:Name="BookmarkSizeOptions" Spacing="5">
+                                    <TextBlock Text="书签栏大小" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Slider x:Name="BookmarkBarScaleSlider" Minimum="0.75" Maximum="2" StepFrequency="0.05" ValueChanged="BookmarkBarScaleSlider_OnValueChanged" />
+                                        <TextBlock x:Name="BookmarkBarScaleText" Grid.Column="1" Width="52" Text="100%" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+                                    </Grid>
+                                    <TextBlock Text="范围 75%–200%，仅影响悬浮、顶部和底部书签栏；图标、文字、面板及间距一起缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                </StackPanel>
+                                <StackPanel x:Name="EmbeddedBookmarkOptions" Spacing="7">
+                                    <TextBlock Text="显示内容" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                    <ComboBox x:Name="BookmarkEmbeddedDisplayBox" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="仅图标" />
+                                        <ComboBoxItem Content="全部显示（图标与名称）" />
+                                    </ComboBox>
+                                    <TextBlock Text="最大显示行数" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                    <ComboBox x:Name="BookmarkEmbeddedRowsBox" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="1 行" />
+                                        <ComboBoxItem Content="2 行" />
+                                        <ComboBoxItem Content="3 行" />
+                                    </ComboBox>
+                                    <TextBlock Text="书签不足时按实际行数显示；单行使用滚轮左右滚动，多行使用滚轮上下滚动。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 </StackPanel>
                                 <StackPanel x:Name="FloatingBookmarkOptions" Spacing="7">
                                     <TextBlock Text="悬浮栏位置" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
@@ -262,7 +306,7 @@
                             <StackPanel Spacing="6">
                                 <Grid Margin="0,0,0,4">
                                     <TextBlock Text="快捷键" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center" />
-                                    <Button Content="＋ 新增" Click="AddBookmarkShortcutButton_OnClick" HorizontalAlignment="Right" />
+                                    <Button Content="＋ 新增" Click="AddShortcutBindingButton_OnClick" HorizontalAlignment="Right" />
                                 </Grid>
                                 <Grid ColumnSpacing="10" Margin="2,0,0,1">
                                     <Grid.ColumnDefinitions>
@@ -272,32 +316,19 @@
                                     <TextBlock Text="快捷键" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                     <TextBlock Grid.Column="1" Text="功能" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 </Grid>
-                                <StackPanel Spacing="5">
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="BackKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="后退" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="ForwardKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="前进" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="ReloadKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="刷新" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="HomeKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="主页" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="IncreaseOpacityKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="增加透明度（10%）" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="DecreaseOpacityKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="降低透明度（10%）" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="ToggleTransparencyKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="切换透明 / 不透明" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                    <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="185" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBox x:Name="BossKeyBox" PlaceholderText="未设置" IsReadOnly="True" /><TextBlock Grid.Column="1" Text="老板键（全局）" VerticalAlignment="Center" Foreground="{StaticResource PrimaryTextBrush}" /></Grid>
-                                </StackPanel>
-                                <StackPanel x:Name="BookmarkShortcutsPanel" Spacing="5" />
-                                <TextBlock Text="点击快捷键格后按键或鼠标侧键；Esc 清空。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <StackPanel x:Name="ShortcutBindingsPanel" Spacing="5" />
+                                <TextBlock Text="先左键点击快捷键格，再按键、右键、中键或侧键（Mouse4 / Mouse5）；支持 Ctrl、Alt、Shift 组合，Esc 清空。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="更多侧键请在鼠标驱动中映射为键盘按键，再在此录入。已绑定的鼠标键将执行快捷功能；未绑定时保留原有操作。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="同一功能可以添加多条快捷键；老板键仅支持带修饰键的键盘组合。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                             </StackPanel>
                         </Border>
                         <Border x:Name="PrivacyGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="程序数据与缓存" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
-                                <TextBlock Text="程序数据目录（设置、日志、Cookies、游戏资料和缓存）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="配置、Cookies 与缓存" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <TextBlock Text="程序设置文件" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBox x:Name="SettingsFileBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
+                                <TextBlock x:Name="ActiveProfileText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="Cookies 与账号资料目录（每个账号请选择不同目录）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -305,10 +336,17 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="ProgramDataDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
-                                    <Button Grid.Column="1" Content="选择位置…" Click="ChooseDataDirectoryButton_OnClick" />
-                                    <Button Grid.Column="2" Content="恢复默认" Click="DefaultDataDirectoryButton_OnClick" />
+                                    <Button Grid.Column="1" Content="选择位置…" Click="ChooseCookiesDirectoryButton_OnClick" />
+                                    <Button Grid.Column="2" Content="恢复默认" Click="DefaultCookiesDirectoryButton_OnClick" />
                                 </Grid>
-                                <TextBlock x:Name="DataDirectoryHint" Text="更改目录后，请关闭全部 Grancypher 窗口再启动；程序会复制现有资料，原目录保留作备份。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="共享缓存目录（不同账号可选择同一个目录）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CacheDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
+                                    <Button Grid.Column="1" Content="选择位置…" Click="ChooseCacheDirectoryButton_OnClick" />
+                                    <Button Grid.Column="2" Content="恢复默认" Click="DefaultCacheDirectoryButton_OnClick" />
+                                </Grid>
+                                <TextBlock x:Name="DataDirectoryHint" Text="目录更改将在重启后生效；已有 Cookies 和缓存不会自动移动或删除。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="LocalCacheEnabledBox" Header="本地网络缓存" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="默认关闭；关闭时绕过 HTTP 缓存，同时保留 Cookies 和登录状态。切换后重启生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="更新缓存会让当前游戏窗口绕过缓存重新加载一次；不会清除 Cookies。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
@@ -322,6 +360,17 @@
                                     <Button Content="仅清除 Cookies" Click="ClearCookiesButton_OnClick" />
                                 </StackPanel>
                                 <TextBlock x:Name="ClearDataStatus" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="备份与还原" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <TextBlock Text="程序设置和书签使用两个互不包含的备份文件。还原后请重新启动程序。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="备份程序设置…" Click="BackupSettingsButton_OnClick" />
+                                    <Button Content="还原程序设置…" Click="RestoreSettingsButton_OnClick" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="备份书签…" Click="BackupBookmarksButton_OnClick" />
+                                    <Button Content="还原书签…" Click="RestoreBookmarksButton_OnClick" />
+                                </StackPanel>
+                                <TextBlock x:Name="BackupStatus" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Button Content="重新打开初次向导" Click="ReopenWelcomeButton_OnClick" HorizontalAlignment="Left" />
                             </StackPanel>
                         </Border>
@@ -331,10 +380,12 @@
 
             <Border Grid.Row="2" Background="{StaticResource TitleBarBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,1,0,0">
                 <Grid Margin="12,0">
-                    <TextBlock x:Name="ValidationText" Visibility="Collapsed" VerticalAlignment="Center" FontSize="11" Foreground="#B64A4A" />
-                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Content="取消" Click="CancelButton_OnClick" MinWidth="64" />
-                        <Button Content="保存" Click="SaveButton_OnClick" MinWidth="64" Background="#D1E8F6" />
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ValidationText" Visibility="Collapsed" VerticalAlignment="Center" FontSize="11" Foreground="#B64A4A" Margin="0,0,12,0" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="CancelButton" Content="取消" Click="CancelButton_OnClick" MinWidth="64" />
+                        <Button x:Name="ApplyButton" Content="应用" Click="ApplyButton_OnClick" MinWidth="64" />
+                        <Button x:Name="SaveAndCloseButton" Content="保存并关闭" Click="SaveAndCloseButton_OnClick" MinWidth="96" />
                     </StackPanel>
                 </Grid>
             </Border>

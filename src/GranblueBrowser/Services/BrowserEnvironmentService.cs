@@ -12,12 +12,15 @@ public sealed class BrowserEnvironmentService
     private CoreWebView2Environment? _environment;
     private bool _initialCacheClearDone;
 
-    public BrowserEnvironmentService(string appDataDirectory, SettingsService settings)
+    public BrowserEnvironmentService(string cookiesDirectory, string cacheDirectory, SettingsService settings)
     {
         _settings = settings;
         _cacheEnabled = settings.Current.LocalCacheEnabled;
-        _userDataDirectory = Path.Combine(appDataDirectory, "WebView2");
+        _userDataDirectory = cookiesDirectory;
+        _cacheDirectory = cacheDirectory;
     }
+
+    private readonly string _cacheDirectory;
 
     public async Task<CoreWebView2Environment> GetAsync()
     {
@@ -37,7 +40,7 @@ public sealed class BrowserEnvironmentService
             Directory.CreateDirectory(_userDataDirectory);
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = CreateBrowserArguments(_settings.Current),
+                AdditionalBrowserArguments = CreateBrowserArguments(_settings.Current, _cacheDirectory),
                 AreBrowserExtensionsEnabled = true,
                 ScrollBarStyle = CoreWebView2ScrollbarStyle.FluentOverlay
             };
@@ -74,13 +77,18 @@ public sealed class BrowserEnvironmentService
         finally { _gate.Release(); }
     }
 
-    private static string CreateBrowserArguments(AppSettings settings) => settings.ProxyMode switch
+    private static string CreateBrowserArguments(AppSettings settings, string cacheDirectory)
     {
-        ProxyMode.Direct => "--no-proxy-server",
-        ProxyMode.Manual when IsValidProxy(settings.ManualProxy) => $"--proxy-server={settings.ManualProxy}",
-        ProxyMode.Pac when IsValidPacUrl(settings.PacUrl) => $"--proxy-pac-url={settings.PacUrl}",
-        _ => string.Empty
-    };
+        var arguments = new List<string> { $"--disk-cache-dir=\"{cacheDirectory}\"" };
+        arguments.Add(settings.ProxyMode switch
+        {
+            ProxyMode.Direct => "--no-proxy-server",
+            ProxyMode.Manual when IsValidProxy(settings.ManualProxy) => $"--proxy-server={settings.ManualProxy}",
+            ProxyMode.Pac when IsValidPacUrl(settings.PacUrl) => $"--proxy-pac-url={settings.PacUrl}",
+            _ => string.Empty
+        });
+        return string.Join(' ', arguments.Where(x => x.Length > 0));
+    }
 
     private static bool IsValidProxy(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&

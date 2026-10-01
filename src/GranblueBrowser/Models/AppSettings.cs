@@ -3,20 +3,28 @@ namespace GranblueBrowser.Models;
 public sealed class AppSettings
 {
     public const string DefaultHomeUrl = "https://game.granbluefantasy.jp/#mypage";
+    public const string DefaultAccentColor = "#88AEE0";
 
     public string HomeUrl { get; set; } = DefaultHomeUrl;
+    public string QuickAccessUrl { get; set; } = string.Empty;
     public ProxyMode ProxyMode { get; set; } = ProxyMode.System;
     public string ManualProxy { get; set; } = "http://127.0.0.1:7890";
     public string PacUrl { get; set; } = "http://127.0.0.1:8123/proxy.pac";
     public double WindowOpacity { get; set; } = 1.0;
     public double LastTransparentOpacity { get; set; } = 0.8;
     public bool HighDpiOptimizationEnabled { get; set; } = true;
+    public bool ContextMenusEnabled { get; set; }
+    public bool ElementDraggingEnabled { get; set; }
     public bool SidebarOnLeft { get; set; }
+    public int SidebarWidth { get; set; } = 34;
+    public double BookmarkBarScale { get; set; } = 1;
     public BookmarkBarMode BookmarkBarMode { get; set; } = BookmarkBarMode.Integrated;
     public bool BookmarksAboveTools { get; set; } = true;
     public double SidebarSectionRatio { get; set; } = 0.5;
     public BookmarkFloatSide BookmarkFloatSide { get; set; } = BookmarkFloatSide.Opposite;
     public BookmarkFloatDisplay BookmarkFloatDisplay { get; set; } = BookmarkFloatDisplay.Icons;
+    public BookmarkFloatDisplay BookmarkEmbeddedDisplay { get; set; } = BookmarkFloatDisplay.Icons;
+    public int BookmarkEmbeddedMaxRows { get; set; } = 1;
     public bool BookmarkFloatShowIcons { get; set; } = true;
     public bool BookmarkFloatDocked { get; set; } = true;
     public bool BookmarkFloatDragHandleEnabled { get; set; } = true;
@@ -31,9 +39,11 @@ public sealed class AppSettings
     public SurfaceMode SurfaceMode { get; set; } = SurfaceMode.Solid;
     public double MaterialStrength { get; set; } = 1.0;
     public TarouDockMode TarouDockMode { get; set; } = TarouDockMode.None;
-    public string AccentColor { get; set; } = "#338FC1";
+    public string AccentColor { get; set; } = DefaultAccentColor;
     public int WindowWidth { get; set; } = 850;
     public int WindowHeight { get; set; } = 1100;
+    public int? WindowX { get; set; }
+    public int? WindowY { get; set; }
     public bool WindowMaximized { get; set; }
     public bool WindowAlwaysOnTop { get; set; }
     public bool TarouFollowAlwaysOnTop { get; set; } = true;
@@ -45,12 +55,16 @@ public sealed class AppSettings
     public string IncreaseOpacityKey { get; set; } = string.Empty;
     public string DecreaseOpacityKey { get; set; } = string.Empty;
     public string ToggleTransparencyKey { get; set; } = string.Empty;
+    public List<ShortcutBindingEntry> ShortcutBindings { get; set; } = [];
     public List<BookmarkShortcutEntry> BookmarkShortcuts { get; set; } = [];
     public string BookmarkKey { get; set; } = string.Empty; // Legacy single-bookmark binding, migrated on load.
     public string ShortcutBookmarkId { get; set; } = string.Empty;
     public List<UserScriptEntry> UserScripts { get; set; } = [];
     public bool StartInSplitView { get; set; }
     public bool LocalCacheEnabled { get; set; }
+    public string CacheDirectory { get; set; } = string.Empty;
+    public string CookiesDirectory { get; set; } = string.Empty;
+    [Obsolete("Kept only to migrate settings created before storage was separated.")]
     public string ProgramDataDirectory { get; set; } = string.Empty;
     public List<string> ExtensionFolders { get; set; } = [];
     public List<BrowserExtensionEntry> Extensions { get; set; } = [];
@@ -62,6 +76,6 @@ public sealed class AppSettings
     ];
 }
 
-public enum BookmarkBarMode { Integrated, Floating }
+public enum BookmarkBarMode { Integrated, Floating, Top, Bottom }
 public enum BookmarkFloatSide { Opposite, Left, Right }
 public enum BookmarkFloatDisplay { Icons, Full }

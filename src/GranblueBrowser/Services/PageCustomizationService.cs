@@ -6,11 +6,25 @@ namespace GranblueBrowser.Services;
 
 public static class PageCustomizationService
 {
-    public static async Task DisableNativePageGesturesAsync(CoreWebView2 webView) =>
-        await webView.AddScriptToExecuteOnDocumentCreatedAsync("""
-            window.addEventListener('contextmenu', event => event.preventDefault(), true);
-            window.addEventListener('dragstart', event => event.preventDefault(), true);
+    public static async Task<string> RegisterInteractionSettingsAsync(CoreWebView2 webView,
+        bool elementDraggingEnabled) =>
+        await webView.AddScriptToExecuteOnDocumentCreatedAsync($$"""
+            window.__grancypherElementDraggingEnabled = {{elementDraggingEnabled.ToString().ToLowerInvariant()}};
+            if (!window.__grancypherDragGuardInstalled) {
+                window.__grancypherDragGuardInstalled = true;
+                window.addEventListener('dragstart', event => {
+                    if (!window.__grancypherElementDraggingEnabled) event.preventDefault();
+                }, true);
+            }
             """);
+
+    public static async Task ApplyInteractionSettingsAsync(CoreWebView2 webView,
+        bool contextMenusEnabled, bool elementDraggingEnabled)
+    {
+        webView.Settings.AreDefaultContextMenusEnabled = contextMenusEnabled;
+        await webView.ExecuteScriptAsync(
+            $"window.__grancypherElementDraggingEnabled = {elementDraggingEnabled.ToString().ToLowerInvariant()};");
+    }
 
     private const string GameViewportScript = """
         (() => {

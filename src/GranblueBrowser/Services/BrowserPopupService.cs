@@ -22,6 +22,21 @@ internal static class BrowserPopupService
     private static TarouDockMode BookmarkDockSide;
     private static int BookmarkDockWidth;
 
+    public static async Task ForwardTarouWebSocketAsync(string payload)
+    {
+        var entry = AppServices.Settings.Current.Extensions.FirstOrDefault(x =>
+            x.Enabled && x.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return;
+        var panel = OpenWindows.FirstOrDefault(x => x.IsTarouPanel &&
+            x.WebView is { } core && core.Source.StartsWith($"chrome-extension://{entry.ExtensionId}/", StringComparison.Ordinal));
+        if (panel is null) return;
+        var message = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            type = TarouCompatibilityService.MessageType, payloadData = payload
+        });
+        await panel.WebView.ExecuteScriptAsync($"chrome.runtime.sendMessage({message}).catch(error => console.error('Grancypher Tarou bridge:', error));");
+    }
+
     public static void SetBookmarkDockSpan(AppWindow? owner, TarouDockMode side, int width)
     {
         width = Math.Max(0, width);
@@ -365,8 +380,9 @@ internal static class BrowserPopupService
             webView.Profile.PreferredColorScheme = AppearanceService.ResolveTheme(AppServices.Settings.Current) == ElementTheme.Dark
                 ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
             webView.Settings.IsStatusBarEnabled = false;
-            webView.Settings.AreDefaultContextMenusEnabled = false;
-            await PageCustomizationService.DisableNativePageGesturesAsync(webView);
+            var settings = AppServices.Settings.Current;
+            webView.Settings.AreDefaultContextMenusEnabled = settings.ContextMenusEnabled;
+            await PageCustomizationService.RegisterInteractionSettingsAsync(webView, settings.ElementDraggingEnabled);
             await UserScriptService.RegisterAsync(webView, AppServices.Settings.Current.UserScripts);
             webView.NavigationCompleted += (_, args) =>
             {

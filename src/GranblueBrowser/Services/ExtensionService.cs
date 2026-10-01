@@ -23,6 +23,8 @@ public sealed class ExtensionService
                 try
                 {
                     ReadManifest(entry);
+                    try { TarouCompatibilityService.Prepare(entry); }
+                    catch (Exception ex) { AppServices.Log($"Tarou contribution compatibility unavailable: {ex.Message}"); }
                     var extension = existing.FirstOrDefault(x => x.Id == entry.ExtensionId);
                     if (extension is null)
                         extension = await profile.AddBrowserExtensionAsync(entry.FolderPath);
@@ -50,6 +52,7 @@ public sealed class ExtensionService
             throw new InvalidOperationException("该插件文件夹已添加。");
         var entry = new BrowserExtensionEntry { FolderPath = fullPath };
         ReadManifest(entry);
+        TarouCompatibilityService.Prepare(entry);
         await _gate.WaitAsync();
         try
         {
@@ -76,6 +79,7 @@ public sealed class ExtensionService
             throw new InvalidOperationException("所选文件夹不是太郎插件（manifest.json 中的名称应为 Tarou）。");
         if (!File.Exists(Path.Combine(entry.FolderPath, "src", "views", "sidePanel", "main.html")))
             throw new InvalidOperationException("所选太郎文件夹缺少侧边栏页面。请选包含完整插件文件的根目录。");
+        TarouCompatibilityService.Prepare(entry);
 
         await _gate.WaitAsync();
         try

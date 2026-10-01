@@ -22,7 +22,8 @@ public sealed partial class MainWindow : Window
 {
     private readonly nint _hwnd;
     private OverlappedPresenter? _presenter;
-    private GlobalHotkey? _bossKey;
+    private readonly List<GlobalHotkey> _bossKeys = [];
+    private readonly MouseShortcutListener _mouseShortcuts;
     private SettingsWindow? _settingsWindow;
     private WelcomeWindow? _welcomeWindow;
     private AboutWindow? _aboutWindow;
@@ -42,6 +43,7 @@ public sealed partial class MainWindow : Window
     private bool _windowVisible = true;
     private bool _isFullScreen;
     private SizeInt32 _lastNormalSize;
+    private PointInt32 _lastNormalPosition;
     private SizeInt32 _lastObservedSize;
     private PointInt32 _lastObservedPosition;
     private double _splitLeftWidthDip;
@@ -67,6 +69,21 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
+        _mouseShortcuts = new MouseShortcutListener(_hwnd, (gesture, x, y) =>
+        {
+            // Preserve the button's right-click assignment gesture even when Mouse2 is bound.
+            if (gesture == "Mouse2" && ContainsClientPoint(QuickAccessButton, x, y)) return false;
+            if (!AppServices.Settings.Current.ShortcutBindings.Any(x => x.Action != ShortcutActions.BossKey &&
+                ShortcutService.Normalize(x.Gesture).Equals(gesture, StringComparison.OrdinalIgnoreCase))) return false;
+            var pane = new[] { PrimaryBrowser, SecondaryBrowser }.FirstOrDefault(browser =>
+            {
+                if (browser.Visibility != Visibility.Visible) return false;
+                var origin = browser.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point());
+                return x >= origin.X && x < origin.X + browser.ActualWidth &&
+                    y >= origin.Y && y < origin.Y + browser.ActualHeight;
+            });
+            return DispatcherQueue.TryEnqueue(() => OnShortcutPressed(pane, gesture));
+        });
         AppServices.Log($"Main window HWND acquired: 0x{_hwnd:X}.");
         _presenter = AppWindow.Presenter as OverlappedPresenter;
         _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
@@ -74,7 +91,9 @@ public sealed partial class MainWindow : Window
         AlwaysOnTopButton.IsChecked = settings.WindowAlwaysOnTop;
         ApplyAlwaysOnTop();
         AppWindow.Resize(new SizeInt32(settings.WindowWidth, settings.WindowHeight));
+        RestoreWindowPosition(settings);
         _lastNormalSize = AppWindow.Size;
+        _lastNormalPosition = AppWindow.Position;
         _lastObservedSize = AppWindow.Size;
         _lastObservedPosition = AppWindow.Position;
         AppWindow.Changed += OnAppWindowChanged;
@@ -96,22 +115,12 @@ public sealed partial class MainWindow : Window
         RefreshExtensionButtons();
         _systemUiSettings.ColorValuesChanged += OnSystemColorsChanged;
 
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(settings.BossKey))
-            {
-                _bossKey = new GlobalHotkey(_hwnd, settings.BossKey, ToggleWindowVisibility);
-                AppServices.Log("Boss key registered.");
-            }
-        }
-        catch (InvalidOperationException ex)
-        {
-            StatusText.Text = ex.Message;
-            AppServices.Log(ex.Message);
-        }
+        RegisterBossKeys();
 
         Closed += (_, _) =>
         {
+            _mouseShortcuts.Dispose();
+            DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
             AppServices.Extensions.Changed -= OnExtensionsChanged;
             _settingsWindow?.Close();
@@ -145,11 +154,33 @@ public sealed partial class MainWindow : Window
         BackButton.Content = ColorfulIcons.Create(SidebarIconKind.Back);
         ReloadButton.Content = ColorfulIcons.Create(SidebarIconKind.Reload);
         HomeButton.Content = ColorfulIcons.Create(SidebarIconKind.Home);
-        AboutButton.Content = ColorfulIcons.Create(SidebarIconKind.About);
+        QuickAccessButton.Content = ColorfulIcons.Create(SidebarIconKind.QuickAccess);
+        EmbeddedBookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.Bookmarks);
+        EmbeddedAddBookmarkButton.Content = ColorfulIcons.Create(SidebarIconKind.Favorite);
     }
 
     private BrowserPane ActiveBrowser => _activePane?.Visibility == Visibility.Visible ? _activePane :
         PrimaryBrowser.Visibility == Visibility.Visible ? PrimaryBrowser : SecondaryBrowser;
+
+    private double SidebarScale => AppServices.Settings.Current.SidebarWidth / 34d;
+    private static double BookmarkScale => AppServices.Settings.Current.BookmarkBarScale;
+
+    private void ScaleSidebarButton(Control button, double iconSize = 16)
+    {
+        button.Width = button.Height = 24 * SidebarScale;
+        button.Margin = new Thickness(0, 0, 0, SidebarScale);
+        button.CornerRadius = new CornerRadius(5 * SidebarScale);
+        if (button is ContentControl { Content: FrameworkElement icon })
+        {
+            if (icon is not Viewbox)
+            {
+                ((ContentControl)button).Content = null;
+                icon = new Viewbox { Child = icon };
+                ((ContentControl)button).Content = icon;
+            }
+            icon.Width = icon.Height = iconSize * SidebarScale;
+        }
+    }
 
     private void ApplyAppearance()
     {
@@ -157,8 +188,15 @@ public sealed partial class MainWindow : Window
         AppearanceService.Apply(settings, RootGrid);
         LocalizationService.Apply(RootGrid, settings.Language);
         AppearanceService.ApplyBackdrop(this, settings);
-        LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(34) : new GridLength(1, GridUnitType.Star);
-        RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(34);
+        LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(settings.SidebarWidth) : new GridLength(1, GridUnitType.Star);
+        RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(settings.SidebarWidth);
+        foreach (var button in new Control[] { BookmarksButton, AddBookmarkButton, OverflowBookmarksButton,
+            SplitButton, FitGameButton, AlwaysOnTopButton, ExtensionOverflowButton, SettingsButton,
+            MoreButton, QuickAccessButton, BackButton, ReloadButton, HomeButton }) ScaleSidebarButton(button);
+        foreach (var button in ExtensionButtonsPanel.Children.OfType<Button>()) ScaleSidebarButton(button, 14);
+        BookmarkSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 3 * SidebarScale);
+        FunctionSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 0);
+        SystemSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 4 * SidebarScale);
         Grid.SetColumn(SidebarHost, settings.SidebarOnLeft ? 0 : 1);
         Grid.SetColumn(BrowserHost, settings.SidebarOnLeft ? 1 : 0);
         SidebarHost.BorderThickness = settings.SidebarOnLeft ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
@@ -177,15 +215,15 @@ public sealed partial class MainWindow : Window
     private void ApplyBookmarkSectionLayout()
     {
         var settings = AppServices.Settings.Current;
-        var floating = settings.BookmarkBarMode == BookmarkBarMode.Floating;
-        BookmarkSectionHost.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
-        BookmarkFunctionDivider.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetRow(BookmarkSectionHost, settings.BookmarksAboveTools && !floating ? 0 : 2);
-        Grid.SetRow(FunctionSectionHost, settings.BookmarksAboveTools && !floating ? 2 : 0);
-        UpperSectionRow.Height = floating ? GridLength.Auto :
+        var integrated = settings.BookmarkBarMode == BookmarkBarMode.Integrated;
+        BookmarkSectionHost.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
+        BookmarkFunctionDivider.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(BookmarkSectionHost, settings.BookmarksAboveTools && integrated ? 0 : 2);
+        Grid.SetRow(FunctionSectionHost, settings.BookmarksAboveTools && integrated ? 2 : 0);
+        UpperSectionRow.Height = !integrated ? GridLength.Auto :
             new GridLength(settings.SidebarSectionRatio, GridUnitType.Star);
-        SectionDividerRow.Height = new GridLength(floating ? 0 : 6);
-        LowerSectionRow.Height = new GridLength(floating ? 1 : 1 - settings.SidebarSectionRatio,
+        SectionDividerRow.Height = new GridLength(integrated ? 6 : 0);
+        LowerSectionRow.Height = new GridLength(!integrated ? 1 : 1 - settings.SidebarSectionRatio,
             GridUnitType.Star);
         DispatcherQueue.TryEnqueue(RefreshSidebarSections);
     }
@@ -220,10 +258,10 @@ public sealed partial class MainWindow : Window
             StopSectionDividerDrag(e.Pointer);
             return;
         }
-        if (_sectionDividerTotalHeight < 116 || RootGrid.XamlRoot is null ||
+        if (_sectionDividerTotalHeight < 116 * SidebarScale || RootGrid.XamlRoot is null ||
             !WindowInterop.TryGetCursorPosition(out var cursor)) return;
         var delta = (cursor.Y - _sectionDividerStartCursor.Y) / RootGrid.XamlRoot.RasterizationScale;
-        var upper = Math.Clamp(_sectionDividerStartUpperHeight + delta, 56, _sectionDividerTotalHeight - 56);
+        var upper = Math.Clamp(_sectionDividerStartUpperHeight + delta, 56 * SidebarScale, _sectionDividerTotalHeight - 56 * SidebarScale);
         var ratio = upper / _sectionDividerTotalHeight;
         AppServices.Settings.Current.SidebarSectionRatio = ratio;
         UpperSectionRow.Height = new GridLength(ratio, GridUnitType.Star);
@@ -249,7 +287,13 @@ public sealed partial class MainWindow : Window
     private void UpdateBookmarkBar()
     {
         ApplyBookmarkSectionLayout();
-        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        var mode = AppServices.Settings.Current.BookmarkBarMode;
+        EmbeddedBookmarkBar.Visibility = mode is BookmarkBarMode.Top or BookmarkBarMode.Bottom
+            ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(EmbeddedBookmarkBar, mode == BookmarkBarMode.Bottom ? 2 : 0);
+        EmbeddedBookmarkBar.BorderThickness = mode == BookmarkBarMode.Bottom
+            ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
+        if (mode == BookmarkBarMode.Floating)
         {
             if (_floatingBookmarks is null)
             {
@@ -265,6 +309,7 @@ public sealed partial class MainWindow : Window
             _floatingBookmarks.Close();
             _floatingBookmarks = null;
         }
+        RefreshEmbeddedBookmarks();
         RefreshPinnedBookmarks();
     }
 
@@ -385,22 +430,48 @@ public sealed partial class MainWindow : Window
         }
         var settings = AppServices.Settings.Current;
         var pressed = ShortcutService.Normalize(gesture);
-        bool Is(string configured) => configured.Length > 0 &&
-            pressed.Equals(ShortcutService.Normalize(configured), StringComparison.OrdinalIgnoreCase);
+        var binding = settings.ShortcutBindings.FirstOrDefault(x =>
+            pressed.Equals(ShortcutService.Normalize(x.Gesture), StringComparison.OrdinalIgnoreCase));
+        if (binding is null) return;
         var pane = ActiveBrowser;
-        if (Is(settings.BackKey)) await pane.GoBackAsync();
-        else if (Is(settings.ForwardKey)) pane.GoForward();
-        else if (Is(settings.ReloadKey)) pane.Reload();
-        else if (Is(settings.HomeKey)) pane.Navigate(settings.HomeUrl);
-        else if (Is(settings.IncreaseOpacityKey))
-            await SetBrowserOpacityAsync(settings.WindowOpacity - 0.1);
-        else if (Is(settings.DecreaseOpacityKey))
-            await SetBrowserOpacityAsync(settings.WindowOpacity + 0.1);
-        else if (Is(settings.ToggleTransparencyKey))
-            await SetBrowserOpacityAsync(settings.WindowOpacity < 1 ? 1 : settings.LastTransparentOpacity);
-        else if (settings.BookmarkShortcuts.FirstOrDefault(x => Is(x.Gesture)) is { } binding &&
-            settings.Bookmarks.FirstOrDefault(b => b.Id == binding.BookmarkId && !b.IsFolder) is { } bookmark)
-            pane.Navigate(bookmark.Url);
+        switch (binding.Action)
+        {
+            case ShortcutActions.Back: await pane.GoBackAsync(); break;
+            case ShortcutActions.Forward: pane.GoForward(); break;
+            case ShortcutActions.Reload: pane.Reload(); break;
+            case ShortcutActions.Home: pane.Navigate(settings.HomeUrl); break;
+            case ShortcutActions.QuickAccess: OpenQuickAccess(); break;
+            case ShortcutActions.IncreaseOpacity:
+                await SetBrowserOpacityAsync(settings.WindowOpacity - 0.1); break;
+            case ShortcutActions.DecreaseOpacity:
+                await SetBrowserOpacityAsync(settings.WindowOpacity + 0.1); break;
+            case ShortcutActions.ToggleTransparency:
+                await SetBrowserOpacityAsync(settings.WindowOpacity < 1 ? 1 : settings.LastTransparentOpacity); break;
+            case ShortcutActions.Bookmark when settings.Bookmarks.FirstOrDefault(
+                b => b.Id == binding.BookmarkId && !b.IsFolder) is { } bookmark:
+                pane.Navigate(bookmark.Url); break;
+        }
+    }
+
+    private void RegisterBossKeys()
+    {
+        DisposeBossKeys();
+        foreach (var gesture in AppServices.Settings.Current.ShortcutBindings
+                     .Where(x => x.Action == ShortcutActions.BossKey).Select(x => x.Gesture))
+        {
+            try { _bossKeys.Add(new GlobalHotkey(_hwnd, gesture, ToggleWindowVisibility)); }
+            catch (InvalidOperationException ex)
+            {
+                StatusText.Text = ex.Message;
+                AppServices.Log(ex.Message);
+            }
+        }
+    }
+
+    private void DisposeBossKeys()
+    {
+        foreach (var hotkey in _bossKeys) hotkey.Dispose();
+        _bossKeys.Clear();
     }
 
     private async Task SetBrowserOpacityAsync(double opacity)
@@ -421,11 +492,65 @@ public sealed partial class MainWindow : Window
     private async void BackButton_OnClick(object sender, RoutedEventArgs e) => await ActiveBrowser.GoBackAsync();
     private void ReloadButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.Reload();
     private void HomeButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.Navigate(AppServices.Settings.Current.HomeUrl);
+    private void QuickAccessButton_OnClick(object sender, RoutedEventArgs e) => OpenQuickAccess();
+
+    private void OpenQuickAccess()
+    {
+        var url = AppServices.Settings.Current.QuickAccessUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            ShowQuickAccessStatus("请先右键点击速达按钮，将当前网址设为速达网址。");
+            return;
+        }
+        ActiveBrowser.Navigate(url);
+    }
+
+    private async void QuickAccessButton_OnRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        var uri = ActiveBrowser.CurrentUri;
+        if (uri is null || uri.Scheme is not ("http" or "https"))
+        {
+            ShowQuickAccessStatus("当前页面没有可保存的 HTTP 或 HTTPS 网址。");
+            return;
+        }
+        var settings = AppServices.Settings.Current;
+        var previous = settings.QuickAccessUrl;
+        settings.QuickAccessUrl = uri.AbsoluteUri;
+        try
+        {
+            await AppServices.Settings.SaveAsync();
+            ShowQuickAccessStatus(LocalizationService.Translate("速达网址已保存：", settings.Language) + uri.AbsoluteUri);
+        }
+        catch (Exception ex)
+        {
+            settings.QuickAccessUrl = previous;
+            ShowQuickAccessStatus(LocalizationService.Translate("保存速达网址失败：", settings.Language) + ex.Message);
+        }
+    }
+
+    private void ShowQuickAccessStatus(string message)
+    {
+        message = LocalizationService.Translate(message, AppServices.Settings.Current.Language);
+        StatusText.Text = message;
+        // The compact sidebar intentionally hides StatusText, so show actionable feedback here.
+        new Flyout
+        {
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 }
+        }.ShowAt(QuickAccessButton);
+    }
+
+    private bool ContainsClientPoint(FrameworkElement control, double x, double y)
+    {
+        var origin = control.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point());
+        return x >= origin.X && x < origin.X + control.ActualWidth &&
+            y >= origin.Y && y < origin.Y + control.ActualHeight;
+    }
     private void DevToolsButton_OnClick(object sender, RoutedEventArgs e) => ActiveBrowser.OpenDevTools();
 
     private void MoreFlyout_OnOpening(object sender, object e)
     {
-        while (MoreFlyout.Items.Count > 1) MoreFlyout.Items.RemoveAt(1);
+        while (MoreFlyout.Items.Count > 2) MoreFlyout.Items.RemoveAt(2);
         var hiddenActions = new List<MenuFlyoutItemBase>();
         if (FitGameButton.Visibility != Visibility.Visible)
         {
@@ -589,7 +714,20 @@ public sealed partial class MainWindow : Window
         if (!_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
         {
             _lastNormalSize = AppWindow.Size;
+            _lastNormalPosition = AppWindow.Position;
         }
+    }
+
+    private void RestoreWindowPosition(AppSettings settings)
+    {
+        if (settings.WindowX is not { } x || settings.WindowY is not { } y) return;
+        var area = DisplayArea.GetFromRect(new RectInt32(x, y, settings.WindowWidth, settings.WindowHeight),
+            DisplayAreaFallback.Nearest).WorkArea;
+        var width = Math.Min(AppWindow.Size.Width, area.Width);
+        var height = Math.Min(AppWindow.Size.Height, area.Height);
+        AppWindow.MoveAndResize(new RectInt32(
+            Math.Clamp(x, area.X, area.X + area.Width - width),
+            Math.Clamp(y, area.Y, area.Y + area.Height - height), width, height));
     }
 
     private async void FitWindowToGameContent(object? sender, EventArgs e)
@@ -728,6 +866,8 @@ public sealed partial class MainWindow : Window
             var settings = AppServices.Settings.Current;
             settings.WindowWidth = _lastNormalSize.Width;
             settings.WindowHeight = _lastNormalSize.Height;
+            settings.WindowX = _lastNormalPosition.X;
+            settings.WindowY = _lastNormalPosition.Y;
             settings.WindowMaximized = _presenter?.State == OverlappedPresenterState.Maximized;
             AppServices.Settings.Save();
         }
@@ -738,7 +878,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             AppWindow.Changed -= OnAppWindowChanged;
-            _bossKey?.Dispose();
+            DisposeBossKeys();
         }
     }
 
@@ -929,8 +1069,9 @@ public sealed partial class MainWindow : Window
     private void RefreshPinnedBookmarks()
     {
         _floatingBookmarks?.RefreshBookmarks();
+        RefreshEmbeddedBookmarks();
         var pinned = SidebarBookmarks();
-        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated)
         {
             _visiblePinnedCount = 0;
             PinnedBookmarksPanel.Children.Clear();
@@ -952,12 +1093,12 @@ public sealed partial class MainWindow : Window
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
                 CanDrag = true
             };
-            content.Children.Add(BookmarkVisuals.Create(bookmark));
+            content.Children.Add(BookmarkVisuals.Create(bookmark, (int)Math.Round(16 * SidebarScale)));
             var button = new Border
             {
-                Width = 24, Height = 24, Margin = new Thickness(0, 0, 0, 1),
+                Width = 24 * SidebarScale, Height = 24 * SidebarScale, Margin = new Thickness(0, 0, 0, SidebarScale),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                CornerRadius = new CornerRadius(5),
+                CornerRadius = new CornerRadius(5 * SidebarScale),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
                 BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
                 BorderThickness = new Thickness(1),
@@ -1021,15 +1162,167 @@ public sealed partial class MainWindow : Window
 
     private List<Bookmark> SidebarBookmarks() => AppServices.Settings.Current.Bookmarks.Where(x => x.ShowInSidebar).ToList();
 
+    private static double EmbeddedBookmarkRowHeight => 24 * BookmarkScale;
+
+    private FlyoutPlacementMode EmbeddedBookmarkFlyoutPlacement =>
+        AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Top
+            ? FlyoutPlacementMode.Bottom : FlyoutPlacementMode.Top;
+
+    private void EmbeddedBookmarksButton_OnClick(object sender, RoutedEventArgs e) =>
+        ShowFloatingBookmarkMenu(EmbeddedBookmarksButton, EmbeddedBookmarkFlyoutPlacement);
+
+    private static string CompactBookmarkTitle(string title)
+    {
+        // Measure text elements so Latin titles use their real width and emoji/combining
+        // sequences are never split. Reserve the sixth full-width cell for the ellipsis.
+        var probe = new TextBlock { FontSize = 12 * BookmarkScale, FontWeight = Microsoft.UI.Text.FontWeights.Normal };
+        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(title);
+        var visible = string.Empty;
+        while (elements.MoveNext())
+        {
+            var next = visible + elements.GetTextElement();
+            probe.Text = next;
+            probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (probe.DesiredSize.Width > 60 * BookmarkScale) return visible + "…";
+            visible = next;
+        }
+        return visible;
+    }
+
+    private void RefreshEmbeddedBookmarks()
+    {
+        var settings = AppServices.Settings.Current;
+        if (settings.BookmarkBarMode is not (BookmarkBarMode.Top or BookmarkBarMode.Bottom))
+        {
+            EmbeddedBookmarkBar.Visibility = Visibility.Collapsed;
+            EmbeddedBookmarksPanel.Children.Clear();
+            return;
+        }
+
+        var bookmarks = SidebarBookmarks();
+        EmbeddedBookmarkBar.Visibility = Visibility.Visible;
+        EmbeddedBookmarksPanel.Children.Clear();
+
+        var full = settings.BookmarkEmbeddedDisplay == BookmarkFloatDisplay.Full;
+        var availableWidth = EmbeddedBookmarkScroll.ActualWidth > 1
+            ? EmbeddedBookmarkScroll.ActualWidth : Math.Max(24, BrowserHost.ActualWidth);
+        var maxRows = Math.Clamp(settings.BookmarkEmbeddedMaxRows, 1, 3);
+
+        EmbeddedBookmarkScroll.HorizontalScrollMode = maxRows == 1 ? ScrollMode.Enabled : ScrollMode.Disabled;
+        EmbeddedBookmarkScroll.VerticalScrollMode = maxRows == 1 ? ScrollMode.Disabled : ScrollMode.Enabled;
+        var row = 0;
+        var x = 0d;
+        foreach (var tool in new[] { EmbeddedBookmarksButton, EmbeddedAddBookmarkButton })
+        {
+            tool.Width = tool.Height = 22 * BookmarkScale;
+            tool.Margin = new Thickness(BookmarkScale);
+            tool.CornerRadius = new CornerRadius(5 * BookmarkScale);
+            if (tool.Content is FrameworkElement icon) icon.Width = icon.Height = 16 * BookmarkScale;
+        }
+        AppendEmbeddedBookmarkButton(EmbeddedBookmarksButton, availableWidth, maxRows, ref x, ref row);
+        AppendEmbeddedBookmarkButton(EmbeddedAddBookmarkButton, availableWidth, maxRows, ref x, ref row);
+
+        for (var index = 0; index < bookmarks.Count; index++)
+        {
+            var bookmark = bookmarks[index];
+            var content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4 * BookmarkScale,
+                Margin = full ? new Thickness(4 * BookmarkScale, 0, 4 * BookmarkScale, 0) : new Thickness(0),
+                HorizontalAlignment = full ? HorizontalAlignment.Left : HorizontalAlignment.Center
+            };
+            content.Children.Add(BookmarkVisuals.Create(bookmark, (int)Math.Round(16 * BookmarkScale)));
+            if (full) content.Children.Add(new TextBlock
+            {
+                Text = CompactBookmarkTitle(bookmark.Title), FontSize = 12 * BookmarkScale,
+                FontWeight = Microsoft.UI.Text.FontWeights.Normal,
+                Foreground = (Brush)Application.Current.Resources["PrimaryTextBrush"],
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 72 * BookmarkScale
+            });
+            var button = new Button
+            {
+                Style = (Style)Application.Current.Resources["SidebarButtonStyle"],
+                Content = content, Width = full ? double.NaN : 22 * BookmarkScale, Height = 22 * BookmarkScale,
+                MinWidth = 22 * BookmarkScale, MaxWidth = full ? Math.Max(22 * BookmarkScale,
+                    Math.Min(102 * BookmarkScale, availableWidth - 4 * BookmarkScale)) : 22 * BookmarkScale,
+                CornerRadius = new CornerRadius(5 * BookmarkScale),
+                Margin = new Thickness((full ? 2 : 1) * BookmarkScale, BookmarkScale, (full ? 2 : 1) * BookmarkScale, BookmarkScale),
+                HorizontalContentAlignment = full ? HorizontalAlignment.Left : HorizontalAlignment.Center
+            };
+            ToolTipService.SetToolTip(button, bookmark.Title);
+            if (bookmark.IsFolder)
+            {
+                var flyout = new MenuFlyout
+                {
+                    Placement = EmbeddedBookmarkFlyoutPlacement
+                };
+                PopulateBookmarkMenu(flyout.Items, bookmark.Id);
+                button.Click += (_, _) => flyout.ShowAt(button);
+            }
+            else button.Click += (_, _) => ActiveBrowser.Navigate(bookmark.Url);
+            button.RightTapped += (_, args) => ShowBookmarkContextMenu(button, bookmark, args,
+                EmbeddedBookmarkFlyoutPlacement);
+            AppendEmbeddedBookmarkButton(button, availableWidth, maxRows, ref x, ref row);
+        }
+        var totalRows = row + 1;
+        EmbeddedBookmarkBar.Height = Math.Min(maxRows, totalRows) * EmbeddedBookmarkRowHeight;
+        EmbeddedBookmarksPanel.Width = maxRows == 1 ? x : availableWidth;
+        // The border uses one pixel inside the bar; exclude it from the scroll extent.
+        EmbeddedBookmarksPanel.Height = totalRows * EmbeddedBookmarkRowHeight - 1;
+    }
+
+    private void AppendEmbeddedBookmarkButton(Button button, double availableWidth, int maxRows, ref double x, ref int row)
+    {
+        EmbeddedBookmarksPanel.Children.Add(button);
+        button.ApplyTemplate();
+        button.Measure(new Windows.Foundation.Size(double.PositiveInfinity, EmbeddedBookmarkRowHeight));
+        var itemWidth = button.DesiredSize.Width;
+        if (maxRows > 1 && x > 0 && x + itemWidth > availableWidth)
+        {
+            row++;
+            x = 0;
+        }
+        Canvas.SetLeft(button, x);
+        Canvas.SetTop(button, row * EmbeddedBookmarkRowHeight);
+        x += itemWidth;
+    }
+
+    private void EmbeddedBookmarkScroll_OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1)
+            DispatcherQueue.TryEnqueue(RefreshEmbeddedBookmarks);
+    }
+
+    private void EmbeddedBookmarkScroll_OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        var delta = e.GetCurrentPoint(EmbeddedBookmarkScroll).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        var direction = Math.Sign(delta);
+        if (AppServices.Settings.Current.BookmarkEmbeddedMaxRows == 1)
+        {
+            var step = (AppServices.Settings.Current.BookmarkEmbeddedDisplay == BookmarkFloatDisplay.Full ? 106 : 24) * BookmarkScale;
+            EmbeddedBookmarkScroll.ChangeView(
+                Math.Max(0, EmbeddedBookmarkScroll.HorizontalOffset - direction * step), null, null, true);
+        }
+        else
+            EmbeddedBookmarkScroll.ChangeView(null,
+                Math.Max(0, EmbeddedBookmarkScroll.VerticalOffset - direction * EmbeddedBookmarkRowHeight), null, true);
+        e.Handled = true;
+    }
+
     private int AvailableBookmarkSlots()
     {
         if (BookmarkSectionHost.ActualHeight <= 0) return int.MaxValue;
-        return Math.Max(2, (int)Math.Floor((BookmarkSectionHost.ActualHeight - 6) / 25));
+        return Math.Max(2, (int)Math.Floor((BookmarkSectionHost.ActualHeight - 6 * SidebarScale) / (25 * SidebarScale)));
     }
 
     private void BodyGrid_OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating) return;
+        if (AppServices.Settings.Current.BookmarkBarMode is BookmarkBarMode.Top or BookmarkBarMode.Bottom)
+            DispatcherQueue.TryEnqueue(RefreshEmbeddedBookmarks);
+        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated) return;
         DispatcherQueue.TryEnqueue(RefreshSidebarSections);
     }
 
@@ -1043,9 +1336,9 @@ public sealed partial class MainWindow : Window
         flyout.ShowAt(anchor);
     }
 
-    internal void ShowFloatingBookmarkMenu(FrameworkElement anchor)
+    internal void ShowFloatingBookmarkMenu(FrameworkElement anchor, FlyoutPlacementMode? placement = null)
     {
-        var flyout = new MenuFlyout { Placement = FloatingBookmarkFlyoutPlacement };
+        var flyout = new MenuFlyout { Placement = placement ?? FloatingBookmarkFlyoutPlacement };
         PopulateBookmarkMenu(flyout.Items, null);
         flyout.Items.Add(new MenuFlyoutSeparator());
         var manager = new MenuFlyoutItem { Text = LocalizationService.Translate("管理书签…", AppServices.Settings.Current.Language) };
@@ -1240,6 +1533,7 @@ public sealed partial class MainWindow : Window
             button.Click += async (_, _) => await OpenExtensionActionAsync(entry);
             button.RightTapped += (_, args) => ShowExtensionMenu(button, entry, args);
             ExtensionButtonsPanel.Children.Add(button);
+            ScaleSidebarButton(button, 14);
         }
         ExtensionOverflowButton.Visibility = enabled.Count > 4 ? Visibility.Visible : Visibility.Collapsed;
         RefreshFunctionButtons();
@@ -1248,7 +1542,7 @@ public sealed partial class MainWindow : Window
 
     private void RefreshFunctionButtons()
     {
-        if (AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated)
         {
             FitGameButton.Visibility = Visibility.Visible;
             AlwaysOnTopButton.Visibility = Visibility.Visible;
@@ -1260,7 +1554,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         var capacity = FunctionSectionHost.ActualHeight <= 0 ? int.MaxValue :
-            Math.Max(2, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3) / 25));
+            Math.Max(2, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3 * SidebarScale) / (25 * SidebarScale)));
         var remaining = capacity - 2; // Split and More are always available.
         FitGameButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (remaining > 0) remaining--;
@@ -1439,14 +1733,9 @@ public sealed partial class MainWindow : Window
             await SecondaryBrowser.RefreshUserScriptsAsync();
             await PrimaryBrowser.RefreshShortcutsAsync();
             await SecondaryBrowser.RefreshShortcutsAsync();
-            _bossKey?.Dispose();
-            _bossKey = null;
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(AppServices.Settings.Current.BossKey))
-                    _bossKey = new GlobalHotkey(_hwnd, AppServices.Settings.Current.BossKey, ToggleWindowVisibility);
-            }
-            catch (InvalidOperationException ex) { StatusText.Text = ex.Message; }
+            await PrimaryBrowser.RefreshInteractionSettingsAsync();
+            await SecondaryBrowser.RefreshInteractionSettingsAsync();
+            RegisterBossKeys();
             WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
             ApplyAppearance();
             UpdateBookmarkBar();

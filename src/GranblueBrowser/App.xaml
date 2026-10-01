@@ -13,7 +13,7 @@
             <SolidColorBrush x:Key="SidebarBrush" Color="#F1F8FD" />
             <SolidColorBrush x:Key="CardBrush" Color="White" />
             <SolidColorBrush x:Key="HairlineBrush" Color="#C8DEEB" />
-            <SolidColorBrush x:Key="GranblueAccentBrush" Color="#338FC1" />
+            <SolidColorBrush x:Key="GranblueAccentBrush" Color="#88AEE0" />
             <SolidColorBrush x:Key="PrimaryTextBrush" Color="#24465B" />
             <SolidColorBrush x:Key="SecondaryTextBrush" Color="#7291A6" />
             <SolidColorBrush x:Key="ButtonHoverBrush" Color="#D8EAF6" />

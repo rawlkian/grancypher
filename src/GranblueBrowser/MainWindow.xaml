@@ -202,6 +202,7 @@
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="MoreFlyout" Opening="MoreFlyout_OnOpening">
                                         <MenuFlyoutItem Text="开发者工具" Click="DevToolsButton_OnClick" />
+                                        <MenuFlyoutItem Text="关于 Grancypher" Click="AboutButton_OnClick" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                                 <FontIcon Glyph="&#xE10C;" FontSize="12" />
@@ -212,6 +213,11 @@
                         <Border Grid.Row="3" Height="1" Background="{StaticResource HairlineBrush}" />
 
                         <StackPanel x:Name="SystemSection" Grid.Row="4" Margin="0,3,0,4">
+                            <Button x:Name="QuickAccessButton"
+                                Style="{StaticResource SidebarButtonStyle}"
+                                Click="QuickAccessButton_OnClick"
+                                RightTapped="QuickAccessButton_OnRightTapped"
+                                ToolTipService.ToolTip="速达（左键打开，右键设为当前网址）" />
                             <Button
                                 x:Name="BackButton"
                                 Style="{StaticResource SidebarButtonStyle}"
@@ -233,13 +239,6 @@
                                 ToolTipService.ToolTip="打开主页">
                                 <FontIcon Glyph="&#xE80F;" FontSize="12" />
                             </Button>
-                            <Button
-                                x:Name="AboutButton"
-                                Style="{StaticResource SidebarButtonStyle}"
-                                Click="AboutButton_OnClick"
-                                ToolTipService.ToolTip="关于 Grancypher">
-                                <FontIcon Glyph="&#xE946;" FontSize="12" />
-                            </Button>
                             <TextBlock
                                 x:Name="StatusText"
                                 Text="就绪"
@@ -251,10 +250,33 @@
                 <Border
                     x:Name="BrowserHost"
                     Grid.Column="0"
-                    Background="White"
+                    Background="Transparent"
                     BorderBrush="{StaticResource HairlineBrush}"
                     BorderThickness="0">
                     <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border x:Name="EmbeddedBookmarkBar" Grid.Row="0" Visibility="Collapsed"
+                            Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource HairlineBrush}"
+                            BorderThickness="0,0,0,1" Padding="0">
+                            <ScrollViewer x:Name="EmbeddedBookmarkScroll"
+                                HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                                PointerWheelChanged="EmbeddedBookmarkScroll_OnPointerWheelChanged"
+                                SizeChanged="EmbeddedBookmarkScroll_OnSizeChanged">
+                                <Canvas x:Name="EmbeddedBookmarksPanel" HorizontalAlignment="Left">
+                                    <Button x:Name="EmbeddedBookmarksButton"
+                                        Style="{StaticResource SidebarButtonStyle}" Width="22" Height="22" Margin="1"
+                                        Click="EmbeddedBookmarksButton_OnClick" ToolTipService.ToolTip="打开书签" />
+                                    <Button x:Name="EmbeddedAddBookmarkButton"
+                                        Style="{StaticResource SidebarButtonStyle}" Width="22" Height="22" Margin="1"
+                                        Click="AddBookmarkButton_OnClick" ToolTipService.ToolTip="收藏当前页面" />
+                                </Canvas>
+                            </ScrollViewer>
+                        </Border>
+                        <Grid x:Name="BrowserPaneHost" Grid.Row="1" Background="White">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition x:Name="PrimaryColumn" Width="*" />
                             <ColumnDefinition x:Name="DividerColumn" Width="0" />
@@ -282,6 +304,7 @@
                             Grid.Column="2"
                             AutoInitialize="False"
                             Visibility="Collapsed" />
+                        </Grid>
                     </Grid>
                 </Border>
             </Grid>

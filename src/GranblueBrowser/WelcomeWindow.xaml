@@ -85,8 +85,8 @@
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="9">
-                                <TextBlock Text="01  程序数据目录" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock Text="设置、登录资料、日志和网页缓存都会保存在这里。"
+                                <TextBlock Text="01  Cookies 与账号资料" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="每个游戏账号请选择不同的目录；程序设置固定保存在程序目录。"
                                     Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                                 <TextBox x:Name="DataDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -97,8 +97,20 @@
                         </Border>
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
+                            <StackPanel Spacing="9">
+                                <TextBlock Text="02  共享缓存目录" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="不同账号可选择同一个缓存目录，避免重复保存游戏资源。" Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
+                                <TextBox x:Name="CacheDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="选择位置…" Click="ChooseCacheDirectoryButton_OnClick" />
+                                    <Button Content="默认位置" Click="UseDefaultCacheButton_OnClick" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
+                            CornerRadius="9" Padding="16">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="02  本地网络缓存" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="03  本地网络缓存" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
                                 <ToggleSwitch x:Name="CacheSwitch" Header="启用本地缓存" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="默认关闭。开启后可能加快重复加载；更新资源时可在设置中强制刷新。"
                                     Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
@@ -107,7 +119,7 @@
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="03  高分辨率优化" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="04  高分辨率优化" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
                                 <ToggleSwitch x:Name="HighDpiSwitch" Header="优化高缩放比例下的窗口尺寸"
                                     OffContent="关闭" OnContent="开启" />
                             </StackPanel>

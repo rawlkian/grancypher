@@ -1,5 +1,5 @@
 #define AppName "Grancypher"
-#define AppVersion "0.1.1"
+#define AppVersion "0.2.0"
 #define Publisher "Grancypher"
 #ifndef PublishDirectory
   #define PublishDirectory "..\artifacts\release\Grancypher-portable"
@@ -16,6 +16,9 @@ AppPublisher={#Publisher}
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
 OutputDir=..\artifacts\release
 OutputBaseFilename={#InstallerBaseFilename}
 SetupIconFile=..\src\GranblueBrowser\Assets\GranblueLogo.ico

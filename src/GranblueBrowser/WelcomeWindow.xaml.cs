@@ -53,10 +53,10 @@ public sealed partial class WelcomeWindow : Window
             WelcomeSteps.Spacing = 8;
         }
         RootGrid.RequestedTheme = ElementTheme.Light;
-        DataDirectoryBox.Text = reopenedFromSettings
-            ? string.IsNullOrWhiteSpace(AppServices.Settings.Current.ProgramDataDirectory)
-                ? AppServices.DefaultDataDirectory : AppServices.Settings.Current.ProgramDataDirectory
-            : AppServices.DefaultDataDirectory;
+        DataDirectoryBox.Text = reopenedFromSettings && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CookiesDirectory)
+            ? AppServices.Settings.Current.CookiesDirectory : AppServices.DefaultCookiesDirectory;
+        CacheDirectoryBox.Text = reopenedFromSettings && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CacheDirectory)
+            ? AppServices.Settings.Current.CacheDirectory : AppServices.DefaultCacheDirectory;
         CacheSwitch.IsOn = reopenedFromSettings && AppServices.Settings.Current.LocalCacheEnabled;
         HighDpiSwitch.IsOn = AppServices.Settings.Current.HighDpiOptimizationEnabled;
         LanguageBox.SelectedIndex = (int)AppServices.Settings.Current.Language;
@@ -89,32 +89,45 @@ public sealed partial class WelcomeWindow : Window
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
-        DataDirectoryBox.Text = Path.GetFileName(folder.Path.TrimEnd(Path.DirectorySeparatorChar))
-            .Equals("Grancypher Data", StringComparison.OrdinalIgnoreCase)
-            ? folder.Path : Path.Combine(folder.Path, "Grancypher Data");
+        DataDirectoryBox.Text = folder.Path;
     }
 
     private void UseDefaultButton_OnClick(object sender, RoutedEventArgs e) =>
-        DataDirectoryBox.Text = AppServices.DefaultDataDirectory;
+        DataDirectoryBox.Text = AppServices.DefaultCookiesDirectory;
+
+    private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is not null) CacheDirectoryBox.Text = folder.Path;
+    }
+
+    private void UseDefaultCacheButton_OnClick(object sender, RoutedEventArgs e) =>
+        CacheDirectoryBox.Text = AppServices.DefaultCacheDirectory;
 
     private async void StartButton_OnClick(object sender, RoutedEventArgs e)
     {
         StartButton.IsEnabled = false;
         try
         {
-            var directory = AppServices.ValidateDataDirectory(DataDirectoryBox.Text.Trim());
-            AppServices.Settings.Current.ProgramDataDirectory = directory.Equals(
-                AppServices.DefaultDataDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : directory;
+            var directory = AppServices.ValidateStorageDirectory(DataDirectoryBox.Text.Trim());
+            var cacheDirectory = AppServices.ValidateStorageDirectory(CacheDirectoryBox.Text.Trim());
+            var cookiesPrefix = directory + Path.DirectorySeparatorChar;
+            var cachePrefix = cacheDirectory + Path.DirectorySeparatorChar;
+            if (directory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase) ||
+                directory.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) ||
+                cacheDirectory.StartsWith(cookiesPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Cookies 目录与缓存目录必须彼此独立，不能相同或互相包含。");
+            AppServices.Settings.Current.CookiesDirectory = directory.Equals(
+                AppServices.DefaultCookiesDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : directory;
+            AppServices.Settings.Current.CacheDirectory = cacheDirectory.Equals(
+                AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : cacheDirectory;
             AppServices.Settings.Current.LocalCacheEnabled = CacheSwitch.IsOn;
             AppServices.Settings.Current.HighDpiOptimizationEnabled = HighDpiSwitch.IsOn;
             AppServices.Settings.Current.Language = (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex);
             await AppServices.Settings.SaveAsync();
-            if (!_reopenedFromSettings &&
-                !directory.Equals(AppServices.CurrentDataDirectory, StringComparison.OrdinalIgnoreCase))
-            {
-                StatusText.Text = "正在安放程序资料…";
-                await AppServices.ChangeDataDirectoryAsync(directory);
-            }
             if (Completed is { } completed) await completed();
             if (!_reopenedFromSettings) AppServices.MarkWelcomeComplete();
             Close();

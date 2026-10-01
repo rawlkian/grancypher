@@ -24,13 +24,17 @@ public sealed partial class SettingsWindow : Window
     private PointInt32 _dragStartWindow;
     private static readonly (string Name, string Hex)[] AccentPresets =
     [
-        ("海蓝", "#338FC1"), ("薄荷蓝", "#62B3C7"), ("青绿", "#60B69E"),
-        ("晴空", "#779ED3"), ("淡紫", "#A18BCB"), ("樱粉", "#D995AC")
+        ("珊瑚红", "#E58E9C"), ("蜜桃橙", "#E8AD7C"), ("柠檬黄", "#D8C66A"),
+        ("薄荷绿", "#8DBE9B"), ("晴海青", "#7FBFC4"), ("晴空蓝", AppSettings.DefaultAccentColor),
+        ("薰衣草紫", "#B29BD6")
     ];
     private bool _settingAccent;
     private bool _changingExtensions;
+    private bool _applyingSettings;
+    private bool _restartPending;
     private readonly List<UserScriptEntry> _userScripts = [];
-    private readonly List<BookmarkShortcutEntry> _bookmarkShortcuts = [];
+    private readonly List<ShortcutBindingEntry> _shortcutBindings = [];
+    private readonly MouseShortcutListener _mouseShortcuts;
     private readonly Func<CoreWebView2Profile?> _getExtensionProfile;
     private string T(string source) => LocalizationService.Translate(source, _settings.Language);
 
@@ -40,6 +44,14 @@ public sealed partial class SettingsWindow : Window
     {
         InitializeComponent();
         _settings = settings;
+        _mouseShortcuts = new MouseShortcutListener(WindowNative.GetWindowHandle(this), (gesture, _, _) =>
+        {
+            if (FocusManager.GetFocusedElement(Content.XamlRoot) is not TextBox { Tag: ShortcutBindingEntry } box)
+                return false;
+            // A plain left click selects the cell; modified left clicks can be recorded.
+            if (gesture == "Mouse1") return false;
+            return DispatcherQueue.TryEnqueue(() => box.Text = gesture);
+        });
         _clearBrowserData = clearBrowserData;
         _reloadIgnoringCache = reloadIgnoringCache;
         _getExtensionProfile = getExtensionProfile;
@@ -67,11 +79,19 @@ public sealed partial class SettingsWindow : Window
         PacUrlBox.Text = settings.PacUrl;
         OpacitySlider.Value = settings.WindowOpacity;
         HighDpiOptimizationBox.IsChecked = settings.HighDpiOptimizationEnabled;
+        ContextMenusEnabledBox.IsOn = settings.ContextMenusEnabled;
+        ElementDraggingEnabledBox.IsOn = settings.ElementDraggingEnabled;
         SidebarSideBox.SelectedIndex = settings.SidebarOnLeft ? 1 : 0;
+        SidebarWidthSlider.Value = settings.SidebarWidth;
+        SidebarWidthText.Text = $"{settings.SidebarWidth} px";
+        BookmarkBarScaleSlider.Value = settings.BookmarkBarScale;
+        BookmarkBarScaleText.Text = $"{settings.BookmarkBarScale:P0}";
         BookmarkBarModeBox.SelectedIndex = (int)settings.BookmarkBarMode;
         BookmarkOrderBox.SelectedIndex = settings.BookmarksAboveTools ? 0 : 1;
         BookmarkFloatSideBox.SelectedIndex = (int)settings.BookmarkFloatSide;
         BookmarkFloatDisplayBox.SelectedIndex = (int)settings.BookmarkFloatDisplay;
+        BookmarkEmbeddedDisplayBox.SelectedIndex = (int)settings.BookmarkEmbeddedDisplay;
+        BookmarkEmbeddedRowsBox.SelectedIndex = Math.Clamp(settings.BookmarkEmbeddedMaxRows, 1, 3) - 1;
         BookmarkFloatShowIconsBox.IsChecked = settings.BookmarkFloatShowIcons;
         BookmarkFloatSurfaceTransparencySlider.Value = Math.Clamp(settings.BookmarkFloatSurfaceTransparency, 0, 1);
         BookmarkFloatSurfaceTransparencyText.Text = $"{BookmarkFloatSurfaceTransparencySlider.Value:P0}";
@@ -91,7 +111,11 @@ public sealed partial class SettingsWindow : Window
         ShowCustomAccent(!AccentPresets.Any(x => x.Hex.Equals(settings.AccentColor, StringComparison.OrdinalIgnoreCase)));
         RefreshTarouSettings();
         AppServices.Extensions.Changed += OnExtensionsChanged;
-        Closed += (_, _) => AppServices.Extensions.Changed -= OnExtensionsChanged;
+        Closed += (_, _) =>
+        {
+            _mouseShortcuts.Dispose();
+            AppServices.Extensions.Changed -= OnExtensionsChanged;
+        };
         _userScripts.AddRange(settings.UserScripts.Select(s => new UserScriptEntry
         {
             Id = s.Id, Name = s.Name, Version = s.Version, Enabled = s.Enabled,
@@ -101,31 +125,22 @@ public sealed partial class SettingsWindow : Window
             { Name = x.Name, Address = x.Address, ContentType = x.ContentType, Base64 = x.Base64 }).ToList()
         }));
         RefreshUserScripts();
-        BackKeyBox.Text = settings.BackKey;
-        ForwardKeyBox.Text = settings.ForwardKey;
-        ReloadKeyBox.Text = settings.ReloadKey;
-        HomeKeyBox.Text = settings.HomeKey;
-        IncreaseOpacityKeyBox.Text = settings.IncreaseOpacityKey;
-        DecreaseOpacityKeyBox.Text = settings.DecreaseOpacityKey;
-        ToggleTransparencyKeyBox.Text = settings.ToggleTransparencyKey;
-        BossKeyBox.Text = settings.BossKey;
-        _bookmarkShortcuts.AddRange(settings.BookmarkShortcuts.Select(x => new BookmarkShortcutEntry
+        _shortcutBindings.AddRange(settings.ShortcutBindings.Select(x => new ShortcutBindingEntry
         {
-            Id = x.Id, Gesture = x.Gesture, BookmarkId = x.BookmarkId
+            Id = x.Id, Gesture = x.Gesture, Action = x.Action, BookmarkId = x.BookmarkId
         }));
-        RefreshBookmarkShortcutRows();
-        foreach (var box in ShortcutBoxes())
-        {
-            box.KeyDown += ShortcutBox_OnKeyDown;
-            box.PointerPressed += ShortcutBox_OnPointerPressed;
-        }
+        RefreshShortcutBindingRows();
         LocalCacheEnabledBox.IsOn = settings.LocalCacheEnabled;
-        ProgramDataDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.ProgramDataDirectory)
-            ? AppServices.DefaultDataDirectory : settings.ProgramDataDirectory;
+        SettingsFileBox.Text = AppServices.Settings.SettingsPath;
+        ActiveProfileText.Text = $"当前配置：{AppServices.ProfileName}。可用 --profile 名称 启动多个独立配置；不同配置可共享缓存目录。";
+        ProgramDataDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CookiesDirectory)
+            ? AppServices.DefaultCookiesDirectory : settings.CookiesDirectory;
+        CacheDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CacheDirectory)
+            ? AppServices.DefaultCacheDirectory : settings.CacheDirectory;
         if (AppServices.DataMigrationError is { } migrationError)
             DataDirectoryHint.Text = "上次迁移未完成：" + migrationError;
         else if (!ProgramDataDirectoryBox.Text.Equals(AppServices.CurrentDataDirectory, StringComparison.OrdinalIgnoreCase))
-            DataDirectoryHint.Text = "当前仍使用 " + AppServices.CurrentDataDirectory + "；关闭全部 Grancypher 窗口并重启后迁移。";
+            DataDirectoryHint.Text = "当前仍使用 " + AppServices.CurrentDataDirectory + "；新目录将在重启后生效，原目录不会被移动或删除。";
         UpdateProxyBox();
         AppearanceService.ApplyBackdrop(this, settings);
         AppearanceService.Apply(settings, RootGrid);
@@ -247,6 +262,7 @@ public sealed partial class SettingsWindow : Window
         var target = section switch
         {
             "General" => GeneralGroup,
+            "Interaction" => InteractionGroup,
             "Connection" => ConnectionGroup,
             "Appearance" => AppearanceGroup,
             "Bookmarks" => BookmarksGroup,
@@ -263,24 +279,28 @@ public sealed partial class SettingsWindow : Window
 
     private void UpdateBookmarkOptions()
     {
-        if (IntegratedBookmarkOptions is null || FloatingBookmarkOptions is null ||
+        if (IntegratedBookmarkOptions is null || FloatingBookmarkOptions is null || EmbeddedBookmarkOptions is null ||
             BookmarkFloatShowIconsBox is null) return;
         var floating = BookmarkBarModeBox.SelectedIndex == 1;
-        IntegratedBookmarkOptions.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
+        var integrated = BookmarkBarModeBox.SelectedIndex == 0;
+        var embedded = BookmarkBarModeBox.SelectedIndex is 2 or 3;
+        IntegratedBookmarkOptions.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
+        BookmarkSizeOptions.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
         FloatingBookmarkOptions.Visibility = floating ? Visibility.Visible : Visibility.Collapsed;
+        EmbeddedBookmarkOptions.Visibility = embedded ? Visibility.Visible : Visibility.Collapsed;
         BookmarkFloatShowIconsBox.IsEnabled = BookmarkFloatDisplayBox.SelectedIndex == 1;
     }
 
     private void ProxyModeBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateProxyBox();
-    private void ColorModeBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void SidebarWidthSlider_OnValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (AccentColorBox is not null) AccentColorBox.IsEnabled = ColorModeBox.SelectedIndex == 0;
-        if (AccentColorPicker is not null) AccentColorPicker.IsEnabled = ColorModeBox.SelectedIndex == 0;
-        if (AccentPresetPanel is not null)
-            foreach (var button in AccentPresetPanel.Children.OfType<Button>()) button.IsEnabled = ColorModeBox.SelectedIndex == 0;
-        if (CustomAccentButton is not null) CustomAccentButton.IsEnabled = ColorModeBox.SelectedIndex == 0;
+        if (SidebarWidthText is not null) SidebarWidthText.Text = $"{e.NewValue:0} px";
     }
 
+    private void BookmarkBarScaleSlider_OnValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (BookmarkBarScaleText is not null) BookmarkBarScaleText.Text = $"{e.NewValue:P0}";
+    }
     private void BuildAccentPresets()
     {
         AccentPresetPanel.Children.Clear();
@@ -293,10 +313,9 @@ public sealed partial class SettingsWindow : Window
                 Background = new SolidColorBrush(ParseColor(hex)),
                 BorderBrush = new SolidColorBrush(hex.Equals(AccentColorBox.Text, StringComparison.OrdinalIgnoreCase)
                     ? Color.FromArgb(255, 28, 61, 79) : Color.FromArgb(255, 225, 234, 239)),
-                BorderThickness = new Thickness(2), Tag = hex,
-                IsEnabled = ColorModeBox.SelectedIndex == 0
+                BorderThickness = new Thickness(2), Tag = hex
             };
-            ToolTipService.SetToolTip(button, name);
+            ToolTipService.SetToolTip(button, T(name));
             button.Click += (_, _) =>
             {
                 _settingAccent = true;
@@ -411,20 +430,72 @@ public sealed partial class SettingsWindow : Window
         catch (Exception ex) { ClearDataStatus.Text = $"强制刷新失败：{ex.Message}"; }
     }
 
-    private async void ChooseDataDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    private async void ChooseCookiesDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var path = await PickFolderAsync();
+        if (path is not null) ProgramDataDirectoryBox.Text = path;
+    }
+
+    private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var path = await PickFolderAsync();
+        if (path is not null) CacheDirectoryBox.Text = path;
+    }
+
+    private async Task<string?> PickFolderAsync()
     {
         var picker = new FolderPicker();
         picker.FileTypeFilter.Add("*");
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is null) return;
-        ProgramDataDirectoryBox.Text = Path.GetFileName(folder.Path.TrimEnd(Path.DirectorySeparatorChar))
-            .Equals("Grancypher Data", StringComparison.OrdinalIgnoreCase)
-            ? folder.Path : Path.Combine(folder.Path, "Grancypher Data");
+        return (await picker.PickSingleFolderAsync())?.Path;
     }
 
-    private void DefaultDataDirectoryButton_OnClick(object sender, RoutedEventArgs e) =>
-        ProgramDataDirectoryBox.Text = AppServices.DefaultDataDirectory;
+    private void DefaultCookiesDirectoryButton_OnClick(object sender, RoutedEventArgs e) =>
+        ProgramDataDirectoryBox.Text = AppServices.DefaultCookiesDirectory;
+
+    private void DefaultCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e) =>
+        CacheDirectoryBox.Text = AppServices.DefaultCacheDirectory;
+
+    private async void BackupSettingsButton_OnClick(object sender, RoutedEventArgs e) =>
+        await BackupAsync(bookmarks: false);
+    private async void BackupBookmarksButton_OnClick(object sender, RoutedEventArgs e) =>
+        await BackupAsync(bookmarks: true);
+    private async void RestoreSettingsButton_OnClick(object sender, RoutedEventArgs e) =>
+        await RestoreAsync(bookmarks: false);
+    private async void RestoreBookmarksButton_OnClick(object sender, RoutedEventArgs e) =>
+        await RestoreAsync(bookmarks: true);
+
+    private async Task BackupAsync(bool bookmarks)
+    {
+        var picker = new FileSavePicker { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Settings" };
+        picker.FileTypeChoices.Add("JSON 备份", [".json"]);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSaveFileAsync();
+        if (file is null) return;
+        try
+        {
+            if (bookmarks) await AppServices.Settings.ExportBookmarksAsync(file.Path);
+            else await AppServices.Settings.ExportSettingsAsync(file.Path);
+            BackupStatus.Text = bookmarks ? "书签备份完成。" : "程序设置备份完成（不含书签）。";
+        }
+        catch (Exception ex) { BackupStatus.Text = $"备份失败：{ex.Message}"; }
+    }
+
+    private async Task RestoreAsync(bool bookmarks)
+    {
+        var picker = new FileOpenPicker();
+        picker.FileTypeFilter.Add(".json");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        try
+        {
+            if (bookmarks) await AppServices.Settings.ImportBookmarksAsync(file.Path);
+            else await AppServices.Settings.ImportSettingsAsync(file.Path);
+            BackupStatus.Text = bookmarks ? "书签已还原，重启后完整生效。" : "程序设置已还原（现有书签已保留），请重启程序。";
+        }
+        catch (Exception ex) { BackupStatus.Text = $"还原失败：{ex.Message}"; }
+    }
 
     private async Task ClearDataAsync(CoreWebView2BrowsingDataKinds? kinds)
     {
@@ -464,66 +535,85 @@ public sealed partial class SettingsWindow : Window
             PacUrlBox.IsEnabled = ProxyModeBox.SelectedIndex == (int)ProxyMode.Pac;
     }
 
-    private IEnumerable<TextBox> ShortcutBoxes() =>
-        [BackKeyBox, ForwardKeyBox, ReloadKeyBox, HomeKeyBox, IncreaseOpacityKeyBox,
-            DecreaseOpacityKeyBox, ToggleTransparencyKeyBox, BossKeyBox];
-
-    private void AddBookmarkShortcutButton_OnClick(object sender, RoutedEventArgs e)
+    private void AddShortcutBindingButton_OnClick(object sender, RoutedEventArgs e)
     {
-        _bookmarkShortcuts.Add(new BookmarkShortcutEntry());
-        RefreshBookmarkShortcutRows();
+        _shortcutBindings.Add(new ShortcutBindingEntry());
+        RefreshShortcutBindingRows();
     }
 
-    private void RefreshBookmarkShortcutRows()
+    private void RefreshShortcutBindingRows()
     {
-        BookmarkShortcutsPanel.Children.Clear();
+        ShortcutBindingsPanel.Children.Clear();
         var bookmarks = _settings.Bookmarks.Where(x => !x.IsFolder && !string.IsNullOrWhiteSpace(x.Url)).ToList();
-        foreach (var binding in _bookmarkShortcuts.ToArray())
+        var actions = new List<ShortcutActionOption>
+        {
+            new(ShortcutActions.Back, T("后退")),
+            new(ShortcutActions.Forward, T("前进")),
+            new(ShortcutActions.Reload, T("刷新")),
+            new(ShortcutActions.Home, T("主页")),
+            new(ShortcutActions.QuickAccess, T("速达键")),
+            new(ShortcutActions.IncreaseOpacity, T("增加透明度（10%）")),
+            new(ShortcutActions.DecreaseOpacity, T("降低透明度（10%）")),
+            new(ShortcutActions.ToggleTransparency, T("切换透明 / 不透明")),
+            new(ShortcutActions.BossKey, T("老板键（全局）")),
+            new(ShortcutActions.Bookmark, T("打开书签"))
+        };
+        foreach (var binding in _shortcutBindings.ToArray())
         {
             var row = new Grid { ColumnSpacing = 10 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(185) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var keyBox = new TextBox { Text = binding.Gesture, PlaceholderText = "未设置", IsReadOnly = true };
+            var keyBox = new TextBox { Text = binding.Gesture, PlaceholderText = "未设置", IsReadOnly = true, Tag = binding };
             keyBox.KeyDown += ShortcutBox_OnKeyDown;
-            keyBox.PointerPressed += ShortcutBox_OnPointerPressed;
             keyBox.TextChanged += (_, _) => binding.Gesture = keyBox.Text;
             row.Children.Add(keyBox);
 
             var target = new Grid { ColumnSpacing = 6 };
-            target.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            target.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             target.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            target.Children.Add(new TextBlock
+            target.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var actionBox = new ComboBox
             {
-                Text = "打开书签", VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)Application.Current.Resources["PrimaryTextBrush"]
-            });
+                ItemsSource = actions, DisplayMemberPath = nameof(ShortcutActionOption.Label),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                SelectedItem = actions.FirstOrDefault(x => x.Code == binding.Action) ?? actions[0]
+            };
+            target.Children.Add(actionBox);
             var bookmarkBox = new ComboBox
             {
                 ItemsSource = bookmarks, DisplayMemberPath = "Title", PlaceholderText = "选择书签",
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                SelectedItem = bookmarks.FirstOrDefault(x => x.Id == binding.BookmarkId)
+                SelectedItem = bookmarks.FirstOrDefault(x => x.Id == binding.BookmarkId),
+                Visibility = binding.Action == ShortcutActions.Bookmark ? Visibility.Visible : Visibility.Collapsed
+            };
+            actionBox.SelectionChanged += (_, _) =>
+            {
+                binding.Action = (actionBox.SelectedItem as ShortcutActionOption)?.Code ?? ShortcutActions.Back;
+                bookmarkBox.Visibility = binding.Action == ShortcutActions.Bookmark
+                    ? Visibility.Visible : Visibility.Collapsed;
             };
             bookmarkBox.SelectionChanged += (_, _) =>
                 binding.BookmarkId = (bookmarkBox.SelectedItem as Bookmark)?.Id ?? string.Empty;
             Grid.SetColumn(bookmarkBox, 1);
             target.Children.Add(bookmarkBox);
-            Grid.SetColumn(target, 1);
-            row.Children.Add(target);
 
             var remove = new Button { Content = "删除", MinWidth = 48 };
             remove.Click += (_, _) =>
             {
-                _bookmarkShortcuts.Remove(binding);
-                RefreshBookmarkShortcutRows();
+                _shortcutBindings.Remove(binding);
+                RefreshShortcutBindingRows();
             };
             Grid.SetColumn(remove, 2);
-            row.Children.Add(remove);
-            BookmarkShortcutsPanel.Children.Add(row);
+            target.Children.Add(remove);
+            Grid.SetColumn(target, 1);
+            row.Children.Add(target);
+            ShortcutBindingsPanel.Children.Add(row);
         }
-        LocalizationService.Apply(BookmarkShortcutsPanel, _settings.Language);
+        LocalizationService.Apply(ShortcutBindingsPanel, _settings.Language);
     }
+
+    private sealed record ShortcutActionOption(string Code, string Label);
 
     private void ShortcutBox_OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -531,16 +621,6 @@ public sealed partial class SettingsWindow : Window
         if (e.Key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or VirtualKey.LeftWindows or VirtualKey.RightWindows)
             return;
         box.Text = e.Key == VirtualKey.Escape ? string.Empty : ShortcutService.FromKey(e.Key);
-        e.Handled = true;
-    }
-
-    private void ShortcutBox_OnPointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is not TextBox box) return;
-        var properties = e.GetCurrentPoint(box).Properties;
-        if (properties.IsXButton1Pressed) box.Text = ShortcutService.WithModifiers("Mouse4");
-        else if (properties.IsXButton2Pressed) box.Text = ShortcutService.WithModifiers("Mouse5");
-        else return;
         e.Handled = true;
     }
 
@@ -655,8 +735,13 @@ public sealed partial class SettingsWindow : Window
         DispatcherQueue.TryEnqueue(() => SettingsScrollViewer.ChangeView(null, offset, null, disableAnimation: true));
     }
 
-    private async void SaveButton_OnClick(object sender, RoutedEventArgs e)
+    private async void ApplyButton_OnClick(object sender, RoutedEventArgs e) => await ApplySettingsAsync(false);
+    private async void SaveAndCloseButton_OnClick(object sender, RoutedEventArgs e) => await ApplySettingsAsync(true);
+
+    private async Task ApplySettingsAsync(bool closeAfterApplying)
     {
+        if (_applyingSettings) return;
+        ValidationText.Visibility = Visibility.Collapsed;
         if (!Uri.TryCreate(HomeUrlBox.Text.Trim(), UriKind.Absolute, out var homeUri) ||
             homeUri.Scheme is not ("http" or "https"))
         {
@@ -682,7 +767,7 @@ public sealed partial class SettingsWindow : Window
 
         if (!System.Text.RegularExpressions.Regex.IsMatch(AccentColorBox.Text.Trim(), "^#[0-9a-fA-F]{6}$"))
         {
-            ShowValidation("主色请输入 #RRGGBB 格式。", AccentColorBox);
+            ShowValidation("强调色请输入 #RRGGBB 格式。", AccentColorBox);
             return;
         }
 
@@ -693,33 +778,49 @@ public sealed partial class SettingsWindow : Window
                            !string.Equals(_settings.ManualProxy, newProxy, StringComparison.OrdinalIgnoreCase) ||
                            !string.Equals(_settings.PacUrl, newPacUrl, StringComparison.OrdinalIgnoreCase);
         var cacheChanged = _settings.LocalCacheEnabled != LocalCacheEnabledBox.IsOn;
-        string dataDirectory;
-        try { dataDirectory = AppServices.ValidateDataDirectory(ProgramDataDirectoryBox.Text.Trim()); }
+        string cookiesDirectory, cacheDirectory;
+        try
+        {
+            cookiesDirectory = AppServices.ValidateStorageDirectory(ProgramDataDirectoryBox.Text.Trim());
+            cacheDirectory = AppServices.ValidateStorageDirectory(CacheDirectoryBox.Text.Trim());
+            var cookiesPrefix = cookiesDirectory + Path.DirectorySeparatorChar;
+            var cachePrefix = cacheDirectory + Path.DirectorySeparatorChar;
+            if (cookiesDirectory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase) ||
+                cookiesDirectory.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) ||
+                cacheDirectory.StartsWith(cookiesPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Cookies 目录与缓存目录必须彼此独立，不能相同或互相包含。");
+        }
         catch (Exception ex)
         {
             ShowValidation(ex.Message, ProgramDataDirectoryBox);
             return;
         }
-        var directoryChanged = !AppServices.CurrentDataDirectory.Equals(dataDirectory, StringComparison.OrdinalIgnoreCase);
-        var configuredKeys = new[] { BackKeyBox.Text, ForwardKeyBox.Text, ReloadKeyBox.Text,
-            HomeKeyBox.Text, IncreaseOpacityKeyBox.Text, DecreaseOpacityKeyBox.Text,
-            ToggleTransparencyKeyBox.Text }.Concat(_bookmarkShortcuts.Select(x => x.Gesture))
-            .Append(BossKeyBox.Text).ToArray();
-        if (!ShortcutService.TryValidate(configuredKeys, out var shortcutError))
+        var directoryChanged = !AppServices.CurrentCookiesDirectory.Equals(cookiesDirectory, StringComparison.OrdinalIgnoreCase) ||
+                               !AppServices.CurrentCacheDirectory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase);
+        if (_shortcutBindings.Any(x => string.IsNullOrWhiteSpace(x.Gesture)))
         {
-            ShowValidation(shortcutError, BackKeyBox);
+            ShowValidation("请设置每条快捷键，或删除未完成的条目。", ShortcutBindingsPanel);
             return;
         }
-        if (_bookmarkShortcuts.Any(x => !_settings.Bookmarks.Any(b => b.Id == x.BookmarkId && !b.IsFolder)))
+        if (!ShortcutService.TryValidate(_shortcutBindings, out var shortcutError))
         {
-            ShowValidation("请为每条自定义快捷键选择目标书签，或删除未完成的条目。", BackKeyBox);
+            ShowValidation(shortcutError, ShortcutBindingsPanel);
             return;
         }
-        foreach (var key in configuredKeys.Where(k => !string.IsNullOrWhiteSpace(k)))
+        if (_shortcutBindings.Any(x => x.Action == ShortcutActions.Bookmark &&
+            !_settings.Bookmarks.Any(b => b.Id == x.BookmarkId && !b.IsFolder)))
         {
-            if (ShortcutService.Normalize(key) == ShortcutService.Normalize(_settings.BossKey)) continue;
+            ShowValidation("请为每条书签快捷键选择目标书签，或删除未完成的条目。", ShortcutBindingsPanel);
+            return;
+        }
+        var registeredBossKeys = _settings.ShortcutBindings.Where(x => x.Action == ShortcutActions.BossKey)
+            .Select(x => ShortcutService.Normalize(x.Gesture)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _shortcutBindings.Where(x => x.Action == ShortcutActions.BossKey)
+                     .Select(x => x.Gesture))
+        {
+            if (registeredBossKeys.Contains(ShortcutService.Normalize(key))) continue;
             if (GlobalHotkey.IsAvailable(key)) continue;
-            ShowValidation($"{key} 已被系统或其他程序占用。", BackKeyBox);
+            ShowValidation($"{key} 已被系统或其他程序占用。", ShortcutBindingsPanel);
             return;
         }
         _settings.HomeUrl = homeUri.AbsoluteUri;
@@ -729,12 +830,18 @@ public sealed partial class SettingsWindow : Window
         _settings.PacUrl = newPacUrl;
         _settings.WindowOpacity = OpacitySlider.Value;
         _settings.HighDpiOptimizationEnabled = HighDpiOptimizationBox.IsChecked == true;
+        _settings.ContextMenusEnabled = ContextMenusEnabledBox.IsOn;
+        _settings.ElementDraggingEnabled = ElementDraggingEnabledBox.IsOn;
         if (_settings.WindowOpacity < 1) _settings.LastTransparentOpacity = _settings.WindowOpacity;
         _settings.SidebarOnLeft = SidebarSideBox.SelectedIndex == 1;
+        _settings.SidebarWidth = (int)Math.Round(SidebarWidthSlider.Value);
+        _settings.BookmarkBarScale = BookmarkBarScaleSlider.Value;
         _settings.BookmarkBarMode = (BookmarkBarMode)Math.Max(0, BookmarkBarModeBox.SelectedIndex);
         _settings.BookmarksAboveTools = BookmarkOrderBox.SelectedIndex != 1;
         _settings.BookmarkFloatSide = (BookmarkFloatSide)Math.Max(0, BookmarkFloatSideBox.SelectedIndex);
         _settings.BookmarkFloatDisplay = (BookmarkFloatDisplay)Math.Max(0, BookmarkFloatDisplayBox.SelectedIndex);
+        _settings.BookmarkEmbeddedDisplay = (BookmarkFloatDisplay)Math.Max(0, BookmarkEmbeddedDisplayBox.SelectedIndex);
+        _settings.BookmarkEmbeddedMaxRows = Math.Clamp(BookmarkEmbeddedRowsBox.SelectedIndex + 1, 1, 3);
         _settings.BookmarkFloatShowIcons = BookmarkFloatShowIconsBox.IsChecked == true;
         _settings.BookmarkFloatSurfaceTransparency = BookmarkFloatSurfaceTransparencySlider.Value;
         _settings.BookmarkFloatDocked = BookmarkFloatDockedBox.IsOn;
@@ -744,36 +851,71 @@ public sealed partial class SettingsWindow : Window
         _settings.SurfaceMode = SelectedSurfaceMode();
         _settings.MaterialStrength = MaterialStrengthSlider.Value;
         _settings.AccentColor = AccentColorBox.Text.Trim().ToUpperInvariant();
-        _settings.BackKey = ShortcutService.Normalize(BackKeyBox.Text);
-        _settings.ForwardKey = ShortcutService.Normalize(ForwardKeyBox.Text);
-        _settings.ReloadKey = ShortcutService.Normalize(ReloadKeyBox.Text);
-        _settings.HomeKey = ShortcutService.Normalize(HomeKeyBox.Text);
-        _settings.IncreaseOpacityKey = ShortcutService.Normalize(IncreaseOpacityKeyBox.Text);
-        _settings.DecreaseOpacityKey = ShortcutService.Normalize(DecreaseOpacityKeyBox.Text);
-        _settings.ToggleTransparencyKey = ShortcutService.Normalize(ToggleTransparencyKeyBox.Text);
-        _settings.BossKey = ShortcutService.Normalize(BossKeyBox.Text);
-        _settings.BookmarkShortcuts = _bookmarkShortcuts.Select(x => new BookmarkShortcutEntry
+        _settings.ShortcutBindings = _shortcutBindings.Select(x => new ShortcutBindingEntry
         {
-            Id = x.Id, Gesture = ShortcutService.Normalize(x.Gesture), BookmarkId = x.BookmarkId
+            Id = x.Id, Gesture = ShortcutService.Normalize(x.Gesture), Action = x.Action,
+            BookmarkId = x.BookmarkId
         }).ToList();
-        _settings.UserScripts = _userScripts.ToList();
+        _settings.BackKey = _settings.ForwardKey = _settings.ReloadKey = _settings.HomeKey = string.Empty;
+        _settings.IncreaseOpacityKey = _settings.DecreaseOpacityKey = _settings.ToggleTransparencyKey =
+            _settings.BossKey = string.Empty;
+        _settings.BookmarkShortcuts = [];
+        // Keep the editor's draft separate so further edits after Apply remain unapplied.
+        _settings.UserScripts = _userScripts.Select(s => new UserScriptEntry
+        {
+            Id = s.Id, Name = s.Name, Version = s.Version, Enabled = s.Enabled,
+            Address = s.Address, Source = s.Source,
+            Requires = (s.Requires ?? []).Select(x => new UserScriptRequire { Address = x.Address, Source = x.Source }).ToList(),
+            Resources = (s.Resources ?? []).Select(x => new UserScriptResource
+            { Name = x.Name, Address = x.Address, ContentType = x.ContentType, Base64 = x.Base64 }).ToList()
+        }).ToList();
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
-        _settings.ProgramDataDirectory = dataDirectory.Equals(AppServices.DefaultDataDirectory, StringComparison.OrdinalIgnoreCase)
-            ? string.Empty : dataDirectory;
+        _settings.CookiesDirectory = cookiesDirectory.Equals(AppServices.DefaultCookiesDirectory, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty : cookiesDirectory;
+        _settings.CacheDirectory = cacheDirectory.Equals(AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty : cacheDirectory;
+        _applyingSettings = true;
+        ApplyButton.IsEnabled = SaveAndCloseButton.IsEnabled = CancelButton.IsEnabled = false;
         try
         {
-            if (SettingsSaved is { } save) await save(proxyChanged || cacheChanged || directoryChanged);
-            Close();
+            _restartPending |= proxyChanged || cacheChanged || directoryChanged;
+            var restartRequired = _restartPending;
+            if (SettingsSaved is { } save) await save(restartRequired);
+            else await AppServices.Settings.SaveAsync();
+            _restartPending = restartRequired;
+            if (closeAfterApplying)
+            {
+                Close();
+                return;
+            }
+            AppearanceService.Apply(_settings, RootGrid);
+            AppearanceService.ApplyBackdrop(this, _settings);
+            UpdateMaterialPreview();
+            LocalizationService.Apply(RootGrid, _settings.Language);
+            RefreshShortcutBindingRows();
+            BuildAccentPresets();
+            SetAlwaysOnTop(_settings.WindowAlwaysOnTop);
+            ValidationText.Text = T(restartRequired
+                ? "设置已应用；部分更改将在重启程序后生效。"
+                : "设置已应用。");
+            ValidationText.Foreground = (Brush)Application.Current.Resources["SecondaryTextBrush"];
+            ValidationText.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
         {
             ShowValidation($"保存失败：{ex.Message}", HomeUrlBox);
         }
+        finally
+        {
+            _applyingSettings = false;
+            ApplyButton.IsEnabled = SaveAndCloseButton.IsEnabled = CancelButton.IsEnabled = true;
+        }
     }
 
-    private void ShowValidation(string message, Control _)
+    private void ShowValidation(string message, FrameworkElement _)
     {
         ValidationText.Text = message;
+        ValidationText.Foreground = new SolidColorBrush(Color.FromArgb(255, 182, 74, 74));
         ValidationText.Visibility = Visibility.Visible;
     }
 

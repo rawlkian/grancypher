@@ -44,7 +44,7 @@ public sealed class BookmarkManagerWindow : Window
     public BookmarkManagerWindow(AppSettings settings, AppWindow owner, Bookmark? draft)
     {
         _settings = settings;
-        Title = "Grancypher · 书签管理器";
+        Title = LocalizationService.Translate("Grancypher · 书签管理器", AppServices.Settings.Current.Language);
         WindowInterop.SetOpacity(WindowNative.GetWindowHandle(this), settings.WindowOpacity);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _presenter = AppWindow.Presenter as OverlappedPresenter;
@@ -194,6 +194,7 @@ public sealed class BookmarkManagerWindow : Window
 
     public void RefreshAppearance()
     {
+        Title = LocalizationService.Translate("Grancypher · 书签管理器", _settings.Language);
         WindowInterop.SetOpacity(WindowNative.GetWindowHandle(this), _settings.WindowOpacity);
         AppearanceService.Apply(_settings, _root);
         LocalizationService.Apply(_root, _settings.Language);
@@ -316,6 +317,7 @@ public sealed class BookmarkManagerWindow : Window
             down.Click += async (_, _) => await MoveBookmarkAsync(bookmark.Id, siblings[index + 1], 32, 32);
             menu.Items.Add(up);
             menu.Items.Add(down);
+            LocalizationService.ApplyMenu(menu, _settings.Language);
             menu.ShowAt(row);
             args.Handled = true;
         };
@@ -467,13 +469,13 @@ public sealed class BookmarkManagerWindow : Window
     {
         if (_selected is null) return;
         var title = _title.Text.Trim();
-        if (title.Length == 0) { _hint.Text = "名称不能为空。"; return; }
+        if (title.Length == 0) { _hint.Text = LocalizationService.Translate("名称不能为空。", _settings.Language); return; }
         var url = _url.Text.Trim();
         if (!_selected.IsFolder && (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
-        { _hint.Text = "请输入有效的 HTTP 或 HTTPS 网址。"; return; }
+        { _hint.Text = LocalizationService.Translate("请输入有效的 HTTP 或 HTTPS 网址。", _settings.Language); return; }
         var icon = _icon.Text.Trim();
         if (icon.Length > 0 && !File.Exists(icon) && (!Uri.TryCreate(icon, UriKind.Absolute, out var iconUri) || iconUri.Scheme is not ("http" or "https" or "file")))
-        { _hint.Text = "图标应为网址或存在的本地文件。"; return; }
+        { _hint.Text = LocalizationService.Translate("图标应为网址或存在的本地文件。", _settings.Language); return; }
         _selected.Title = title;
         _selected.Url = _selected.IsFolder ? "" : url;
         _selected.IconSource = File.Exists(icon) ? new Uri(Path.GetFullPath(icon)).AbsoluteUri : icon;
@@ -481,7 +483,7 @@ public sealed class BookmarkManagerWindow : Window
         var parentId = (_folder.SelectedItem as ComboBoxItem)?.Tag as string;
         var parent = _settings.Bookmarks.FirstOrDefault(x => x.Id == parentId);
         if (parent == _selected || (parent is not null && IsDescendantOf(parent, _selected)))
-        { _hint.Text = "不能将文件夹移入自身或下级文件夹。"; return; }
+        { _hint.Text = LocalizationService.Translate("不能将文件夹移入自身或下级文件夹。", _settings.Language); return; }
         _selected.ParentId = parentId;
         _drafts.Remove(_selected);
         if (!_settings.Bookmarks.Contains(_selected)) _settings.Bookmarks.Add(_selected);
@@ -505,6 +507,7 @@ public sealed class BookmarkManagerWindow : Window
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
         };
+        LocalizationService.Apply(dialog, _settings.Language);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         if (_drafts.Remove(target))
         {

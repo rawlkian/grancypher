@@ -149,6 +149,12 @@
                         <ScrollViewer x:Name="FunctionSectionHost" Grid.Row="2" VerticalScrollMode="Disabled"
                             VerticalScrollBarVisibility="Hidden" SizeChanged="SidebarSectionHost_OnSizeChanged">
                         <StackPanel x:Name="FunctionSection" Margin="0,3,0,0" VerticalAlignment="Top">
+                            <Button x:Name="AccountsButton" Style="{StaticResource SidebarButtonStyle}"
+                                ToolTipService.ToolTip="账户切换与管理">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AccountsFlyout" Opening="AccountsFlyout_OnOpening" />
+                                </Button.Flyout>
+                            </Button>
                             <ToggleButton
                                 x:Name="SplitButton"
                                 Style="{StaticResource SidebarToggleButtonStyle}"

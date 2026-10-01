@@ -23,7 +23,7 @@ public sealed partial class WelcomeWindow : Window
     {
         InitializeComponent();
         _reopenedFromSettings = reopenedFromSettings;
-        Title = "Grancypher · 欢迎";
+        Title = LocalizationService.Translate("Grancypher · 欢迎", AppServices.Settings.Current.Language);
         WindowInterop.SetOpacity(WindowNative.GetWindowHandle(this), AppServices.Settings.Current.WindowOpacity);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _presenter = AppWindow.Presenter as OverlappedPresenter;
@@ -73,6 +73,7 @@ public sealed partial class WelcomeWindow : Window
 
     private void LanguageBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        Title = LocalizationService.Translate("Grancypher · 欢迎", (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex));
         if (RootGrid is not null)
             LocalizationService.Apply(RootGrid, (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex));
     }
@@ -134,7 +135,7 @@ public sealed partial class WelcomeWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = ex.Message;
+            StatusText.Text = LocalizationService.Translate(ex.Message, AppServices.Settings.Current.Language);
             AppServices.Log($"Welcome setup failed: {ex}");
             StartButton.IsEnabled = true;
         }

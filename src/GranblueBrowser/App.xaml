@@ -8,6 +8,11 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <FontFamily x:Key="ContentControlThemeFontFamily">Microsoft YaHei</FontFamily>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei" />
+            </Style>
+
             <SolidColorBrush x:Key="AppSurfaceBrush" Color="#F4F9FD" />
             <SolidColorBrush x:Key="TitleBarBrush" Color="#EAF4FB" />
             <SolidColorBrush x:Key="SidebarBrush" Color="#F1F8FD" />

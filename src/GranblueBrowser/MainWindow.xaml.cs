@@ -142,6 +142,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplyColorfulSidebarIcons()
     {
+        AccountsButton.Content = ColorfulIcons.Create(SidebarIconKind.Accounts);
         BookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.Bookmarks);
         AddBookmarkButton.Content = ColorfulIcons.Create(SidebarIconKind.Favorite);
         OverflowBookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
@@ -191,7 +192,7 @@ public sealed partial class MainWindow : Window
         LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(settings.SidebarWidth) : new GridLength(1, GridUnitType.Star);
         RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(settings.SidebarWidth);
         foreach (var button in new Control[] { BookmarksButton, AddBookmarkButton, OverflowBookmarksButton,
-            SplitButton, FitGameButton, AlwaysOnTopButton, ExtensionOverflowButton, SettingsButton,
+            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, ExtensionOverflowButton, SettingsButton,
             MoreButton, QuickAccessButton, BackButton, ReloadButton, HomeButton }) ScaleSidebarButton(button);
         foreach (var button in ExtensionButtonsPanel.Children.OfType<Button>()) ScaleSidebarButton(button, 14);
         BookmarkSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 3 * SidebarScale);
@@ -205,6 +206,7 @@ public sealed partial class MainWindow : Window
         BookmarksFlyout.Placement = placement;
         OverflowBookmarksFlyout.Placement = placement;
         MoreFlyout.Placement = placement;
+        AccountsFlyout.Placement = placement;
         ExtensionOverflowFlyout.Placement = placement;
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
@@ -415,6 +417,7 @@ public sealed partial class MainWindow : Window
             }
         };
         menu.Items.Add(follow);
+        LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(AlwaysOnTopButton);
         e.Handled = true;
     }
@@ -1035,6 +1038,7 @@ public sealed partial class MainWindow : Window
             };
             menu.Items.Add(item);
         }
+        LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(SplitButton);
         e.Handled = true;
     }
@@ -1333,6 +1337,7 @@ public sealed partial class MainWindow : Window
         var flyout = new MenuFlyout { Placement = FloatingBookmarkFlyoutPlacement };
         PopulateBookmarkMenu(flyout.Items, folder.Id);
         _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        LocalizationService.ApplyMenu(flyout, AppServices.Settings.Current.Language);
         flyout.ShowAt(anchor);
     }
 
@@ -1345,6 +1350,7 @@ public sealed partial class MainWindow : Window
         manager.Click += (_, _) => OpenBookmarkManager();
         flyout.Items.Add(manager);
         _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        LocalizationService.ApplyMenu(flyout, AppServices.Settings.Current.Language);
         flyout.ShowAt(anchor);
     }
 
@@ -1358,6 +1364,7 @@ public sealed partial class MainWindow : Window
         manager.Click += (_, _) => OpenBookmarkManager();
         flyout.Items.Add(manager);
         _floatingBookmarks?.HoldExpandedForMenu(flyout);
+        LocalizationService.ApplyMenu(flyout, AppServices.Settings.Current.Language);
         flyout.ShowAt(anchor);
     }
 
@@ -1449,6 +1456,7 @@ public sealed partial class MainWindow : Window
         menu.Items.Add(delete);
         if (placement == FloatingBookmarkFlyoutPlacement)
             _floatingBookmarks?.HoldExpandedForMenu(menu);
+        LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(button);
         args.Handled = true;
     }
@@ -1464,6 +1472,7 @@ public sealed partial class MainWindow : Window
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
         };
+        LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var removeIds = new HashSet<string> { bookmark.Id };
         var previousCount = -1;
@@ -1554,8 +1563,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         var capacity = FunctionSectionHost.ActualHeight <= 0 ? int.MaxValue :
-            Math.Max(2, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3 * SidebarScale) / (25 * SidebarScale)));
-        var remaining = capacity - 2; // Split and More are always available.
+            Math.Max(3, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3 * SidebarScale) / (25 * SidebarScale)));
+        var remaining = capacity - 3; // Accounts, Split and More are always available.
         FitGameButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (remaining > 0) remaining--;
         AlwaysOnTopButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1605,6 +1614,7 @@ public sealed partial class MainWindow : Window
                     Content = "这个插件没有定义弹出页或选项页。WebView2 不提供触发 Chrome 工具栏按钮点击事件的接口，但插件的网页脚本仍可正常运行。",
                     CloseButtonText = "知道了"
                 };
+                LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
                 await dialog.ShowAsync();
             }
         }
@@ -1701,6 +1711,7 @@ public sealed partial class MainWindow : Window
         var manage = new MenuFlyoutItem { Text = "管理插件…" };
         manage.Click += (_, _) => SettingsButton_OnClick(this, new RoutedEventArgs());
         menu.Items.Add(manage);
+        LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(button);
         args.Handled = true;
     }

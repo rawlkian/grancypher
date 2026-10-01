@@ -45,6 +45,7 @@ public sealed partial class AboutWindow : Window
     public void RefreshAppearance()
     {
         var settings = AppServices.Settings.Current;
+        Title = LocalizationService.Translate("Grancypher · 关于", settings.Language);
         AppearanceService.Apply(settings, RootGrid);
         LocalizationService.Apply(RootGrid, settings.Language);
         AppearanceService.ApplyBackdrop(this, settings);

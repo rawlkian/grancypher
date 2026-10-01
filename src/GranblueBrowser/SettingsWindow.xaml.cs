@@ -132,15 +132,15 @@ public sealed partial class SettingsWindow : Window
         RefreshShortcutBindingRows();
         LocalCacheEnabledBox.IsOn = settings.LocalCacheEnabled;
         SettingsFileBox.Text = AppServices.Settings.SettingsPath;
-        ActiveProfileText.Text = $"当前配置：{AppServices.ProfileName}。可用 --profile 名称 启动多个独立配置；不同配置可共享缓存目录。";
+        LocalizationService.SetText(ActiveProfileText, $"当前配置：{AppServices.ProfileName}。可用 --profile 名称 启动多个独立配置；不同配置可共享缓存目录。", _settings.Language);
         ProgramDataDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CookiesDirectory)
             ? AppServices.DefaultCookiesDirectory : settings.CookiesDirectory;
         CacheDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CacheDirectory)
             ? AppServices.DefaultCacheDirectory : settings.CacheDirectory;
         if (AppServices.DataMigrationError is { } migrationError)
-            DataDirectoryHint.Text = "上次迁移未完成：" + migrationError;
+            LocalizationService.SetText(DataDirectoryHint, "上次迁移未完成：" + migrationError, _settings.Language);
         else if (!ProgramDataDirectoryBox.Text.Equals(AppServices.CurrentDataDirectory, StringComparison.OrdinalIgnoreCase))
-            DataDirectoryHint.Text = "当前仍使用 " + AppServices.CurrentDataDirectory + "；新目录将在重启后生效，原目录不会被移动或删除。";
+            LocalizationService.SetText(DataDirectoryHint, "当前仍使用 " + AppServices.CurrentDataDirectory + "；新目录将在重启后生效，原目录不会被移动或删除。", _settings.Language);
         UpdateProxyBox();
         AppearanceService.ApplyBackdrop(this, settings);
         AppearanceService.Apply(settings, RootGrid);
@@ -177,9 +177,9 @@ public sealed partial class SettingsWindow : Window
         _changingExtensions = wasChanging;
         TarouEnabledBox.IsEnabled = folderReady;
         RemoveTarouButton.IsEnabled = entry is not null;
-        TarouVersionText.Text = entry is null ? "未安装" : $"版本 {entry.Version}";
-        TarouFolderText.Text = entry is null ? "尚未选择太郎文件夹" :
-            folderReady ? entry.FolderPath : "太郎文件夹不可用，请重新选择";
+        LocalizationService.SetText(TarouVersionText, entry is null ? "未安装" : $"版本 {entry.Version}", _settings.Language);
+        LocalizationService.SetText(TarouFolderText, entry is null ? "尚未选择太郎文件夹" :
+            folderReady ? entry.FolderPath : "太郎文件夹不可用，请重新选择", _settings.Language);
         RestoreScrollOffset(scrollOffset);
     }
 
@@ -203,12 +203,12 @@ public sealed partial class SettingsWindow : Window
         try
         {
             await AppServices.Extensions.SetEnabledAsync(_getExtensionProfile(), entry, enabled);
-            ExtensionStatusText.Text = enabled ? $"已启用 {entry.Name}" : $"已禁用 {entry.Name}";
+            LocalizationService.SetText(ExtensionStatusText, enabled ? $"已启用 {entry.Name}" : $"已禁用 {entry.Name}", _settings.Language);
         }
         catch (Exception ex)
         {
             box.IsChecked = entry.Enabled;
-            ExtensionStatusText.Text = $"切换失败：{ex.Message}";
+            LocalizationService.SetText(ExtensionStatusText, $"切换失败：{ex.Message}", _settings.Language);
         }
         finally
         {
@@ -229,9 +229,9 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var entry = await AppServices.Extensions.SetTarouFolderAsync(_getExtensionProfile(), folder.Path);
-            ExtensionStatusText.Text = $"太郎 {entry.Version} 已就绪";
+            LocalizationService.SetText(ExtensionStatusText, $"太郎 {entry.Version} 已就绪", _settings.Language);
         }
-        catch (Exception ex) { ExtensionStatusText.Text = $"选择失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(ExtensionStatusText, $"选择失败：{ex.Message}", _settings.Language); }
     }
 
     private async void RemoveTarouButton_OnClick(object sender, RoutedEventArgs e)
@@ -244,16 +244,16 @@ public sealed partial class SettingsWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot, Title = T("移除插件？"),
-            Content = $"将从浏览器配置和当前 WebView2 资料中移除“{entry.Name}”。原插件文件夹不会删除。",
+            Content = T($"将从浏览器配置和当前 WebView2 资料中移除“{entry.Name}”。原插件文件夹不会删除。"),
             PrimaryButtonText = T("移除"), CloseButtonText = T("取消"), DefaultButton = ContentDialogButton.Close
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
             await AppServices.Extensions.RemoveAsync(_getExtensionProfile(), entry);
-            ExtensionStatusText.Text = "插件已移除，原文件夹未删除。";
+            LocalizationService.SetText(ExtensionStatusText, "插件已移除，原文件夹未删除。", _settings.Language);
         }
-        catch (Exception ex) { ExtensionStatusText.Text = $"移除失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(ExtensionStatusText, $"移除失败：{ex.Message}", _settings.Language); }
     }
 
     private void NavigationButton_OnClick(object sender, RoutedEventArgs e)
@@ -421,13 +421,13 @@ public sealed partial class SettingsWindow : Window
     {
         try
         {
-            ClearDataStatus.Text = "正在绕过缓存重新加载当前游戏窗口…";
+            LocalizationService.SetText(ClearDataStatus, "正在绕过缓存重新加载当前游戏窗口…", _settings.Language);
             await _reloadIgnoringCache();
-            ClearDataStatus.Text = _settings.LocalCacheEnabled
+            LocalizationService.SetText(ClearDataStatus, _settings.LocalCacheEnabled
                 ? "已强制刷新；新资源会按网站缓存规则保存。"
-                : "已强制刷新；缓存关闭时不会保存 HTTP 缓存。";
+                : "已强制刷新；缓存关闭时不会保存 HTTP 缓存。", _settings.Language);
         }
-        catch (Exception ex) { ClearDataStatus.Text = $"强制刷新失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(ClearDataStatus, $"强制刷新失败：{ex.Message}", _settings.Language); }
     }
 
     private async void ChooseCookiesDirectoryButton_OnClick(object sender, RoutedEventArgs e)
@@ -468,7 +468,7 @@ public sealed partial class SettingsWindow : Window
     private async Task BackupAsync(bool bookmarks)
     {
         var picker = new FileSavePicker { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Settings" };
-        picker.FileTypeChoices.Add("JSON 备份", [".json"]);
+        picker.FileTypeChoices.Add(T("JSON 备份"), [".json"]);
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
@@ -476,9 +476,9 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ExportBookmarksAsync(file.Path);
             else await AppServices.Settings.ExportSettingsAsync(file.Path);
-            BackupStatus.Text = bookmarks ? "书签备份完成。" : "程序设置备份完成（不含书签）。";
+            LocalizationService.SetText(BackupStatus, bookmarks ? "书签备份完成。" : "程序设置备份完成（不含书签）。", _settings.Language);
         }
-        catch (Exception ex) { BackupStatus.Text = $"备份失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"备份失败：{ex.Message}", _settings.Language); }
     }
 
     private async Task RestoreAsync(bool bookmarks)
@@ -492,9 +492,9 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ImportBookmarksAsync(file.Path);
             else await AppServices.Settings.ImportSettingsAsync(file.Path);
-            BackupStatus.Text = bookmarks ? "书签已还原，重启后完整生效。" : "程序设置已还原（现有书签已保留），请重启程序。";
+            LocalizationService.SetText(BackupStatus, bookmarks ? "书签已还原，重启后完整生效。" : "程序设置已还原（现有书签已保留），请重启程序。", _settings.Language);
         }
-        catch (Exception ex) { BackupStatus.Text = $"还原失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"还原失败：{ex.Message}", _settings.Language); }
     }
 
     private async Task ClearDataAsync(CoreWebView2BrowsingDataKinds? kinds)
@@ -515,13 +515,13 @@ public sealed partial class SettingsWindow : Window
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            ClearDataStatus.Text = "正在清除…";
+            LocalizationService.SetText(ClearDataStatus, "正在清除…", _settings.Language);
             await _clearBrowserData(kinds);
-            ClearDataStatus.Text = all ? "全部浏览器数据已清除。" : cacheOnly ? "本地缓存已清除。" : "Cookies 已清除。";
+            LocalizationService.SetText(ClearDataStatus, all ? "全部浏览器数据已清除。" : cacheOnly ? "本地缓存已清除。" : "Cookies 已清除。", _settings.Language);
         }
         catch (Exception ex)
         {
-            ClearDataStatus.Text = $"清除失败：{ex.Message}";
+            LocalizationService.SetText(ClearDataStatus, $"清除失败：{ex.Message}", _settings.Language);
         }
     }
 
@@ -650,11 +650,11 @@ public sealed partial class SettingsWindow : Window
                 active = existing;
             }
             RefreshUserScripts();
-            UserScriptStatus.Text = UserScriptService.HasUnsupportedPrivilege(active.Source)
+            LocalizationService.SetText(UserScriptStatus, UserScriptService.HasUnsupportedPrivilege(active.Source)
                 ? "已添加并缓存依赖；脚本使用了尚未实现的 GM 接口，可能无法完整运行。"
-                : "已添加；保存后新页面生效。";
+                : "已添加；保存后新页面生效。", _settings.Language);
         }
-        catch (Exception ex) { UserScriptStatus.Text = $"添加失败：{ex.Message}"; }
+        catch (Exception ex) { LocalizationService.SetText(UserScriptStatus, $"添加失败：{ex.Message}", _settings.Language); }
         finally { AddUserScriptButton.IsEnabled = true; }
     }
 
@@ -696,9 +696,9 @@ public sealed partial class SettingsWindow : Window
                 {
                     await UserScriptService.PrepareAsync(script, refreshAssets: true);
                     RefreshUserScripts();
-                    UserScriptStatus.Text = "已重新读取本地文件及依赖；保存后新页面生效。";
+                    LocalizationService.SetText(UserScriptStatus, "已重新读取本地文件及依赖；保存后新页面生效。", _settings.Language);
                 }
-                catch (Exception ex) { UserScriptStatus.Text = $"更新失败：{ex.Message}"; update.IsEnabled = true; }
+                catch (Exception ex) { LocalizationService.SetText(UserScriptStatus, $"更新失败：{ex.Message}", _settings.Language); update.IsEnabled = true; }
             };
             var remove = new Button { Content = "×", Padding = new Thickness(7, 3, 7, 3) };
             ToolTipService.SetToolTip(remove, "删除脚本");
@@ -895,9 +895,9 @@ public sealed partial class SettingsWindow : Window
             RefreshShortcutBindingRows();
             BuildAccentPresets();
             SetAlwaysOnTop(_settings.WindowAlwaysOnTop);
-            ValidationText.Text = T(restartRequired
+            LocalizationService.SetText(ValidationText, restartRequired
                 ? "设置已应用；部分更改将在重启程序后生效。"
-                : "设置已应用。");
+                : "设置已应用。", _settings.Language);
             ValidationText.Foreground = (Brush)Application.Current.Resources["SecondaryTextBrush"];
             ValidationText.Visibility = Visibility.Visible;
         }
@@ -914,7 +914,7 @@ public sealed partial class SettingsWindow : Window
 
     private void ShowValidation(string message, FrameworkElement _)
     {
-        ValidationText.Text = message;
+        LocalizationService.SetText(ValidationText, message, _settings.Language);
         ValidationText.Foreground = new SolidColorBrush(Color.FromArgb(255, 182, 74, 74));
         ValidationText.Visibility = Visibility.Visible;
     }

@@ -2,15 +2,15 @@ namespace GranblueBrowser.Services;
 
 public static class AppServices
 {
+    private static FileStream? _profileLease;
+    public static ProfileService Profiles { get; } = new(AppContext.BaseDirectory);
     public static string ProfileName { get; } = ReadProfileName();
-    private static string SettingsFileName { get; } = ProfileName.Equals("Default", StringComparison.OrdinalIgnoreCase)
-        ? "settings.json" : $"settings.{ProfileName}.json";
-    public static string ConfigurationDirectory { get; } = AppContext.BaseDirectory.TrimEnd(
-        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    private static string SettingsFileName => "settings.json";
+    public static string ConfigurationDirectory { get; } = Profiles.ProfileDirectory(ProfileName);
     public static string DefaultDataDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser");
     public static string DefaultCacheDirectory { get; } = Path.Combine(DefaultDataDirectory, "Cache");
-    public static string DefaultCookiesDirectory { get; } = Path.Combine(DefaultDataDirectory, "Profiles", ProfileName);
+    public static string DefaultCookiesDirectory { get; } = Path.Combine(ConfigurationDirectory, "WebView2");
 
     public static string CurrentCacheDirectory { get; private set; } = DefaultCacheDirectory;
     public static string CurrentCookiesDirectory { get; private set; } = DefaultCookiesDirectory;
@@ -25,6 +25,9 @@ public static class AppServices
 
     public static async Task InitializeAsync()
     {
+        Profiles.MigrateLegacyProfile(ProfileName);
+        _profileLease ??= Profiles.AcquireLease(ProfileName);
+        Directory.CreateDirectory(ConfigurationDirectory);
         var settingsPath = Path.Combine(ConfigurationDirectory, SettingsFileName);
         var welcomePending = Path.Combine(ConfigurationDirectory, $"welcome-pending.{ProfileName}.flag");
         var settingsExist = File.Exists(settingsPath);
@@ -50,8 +53,7 @@ public static class AppServices
         {
             if (!arguments[index].Equals("--profile", StringComparison.OrdinalIgnoreCase)) continue;
             var name = arguments[index + 1].Trim();
-            if (name.Length is > 0 and <= 48 && name.All(character =>
-                    char.IsLetterOrDigit(character) || character is '-' or '_')) return name;
+            if (ProfileService.IsValidName(name)) return Profiles.ResolveName(name);
         }
         return "Default";
     }

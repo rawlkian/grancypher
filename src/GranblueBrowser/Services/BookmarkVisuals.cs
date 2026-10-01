@@ -53,7 +53,7 @@ public static class BookmarkVisuals
         return new FontIcon
         {
             Glyph = Initials(bookmark.Title),
-            FontFamily = new FontFamily("Segoe UI"),
+            FontFamily = new FontFamily("Microsoft YaHei"),
             FontSize = 11,
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["PrimaryTextBrush"]
         };

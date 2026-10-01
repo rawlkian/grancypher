@@ -71,7 +71,7 @@ internal sealed class FloatingBookmarkWindow : Window
         _lastDocked = AppServices.Settings.Current.BookmarkFloatDocked;
         _hwnd = WindowNative.GetWindowHandle(this);
         WindowInterop.SetOwner(_hwnd, WindowNative.GetWindowHandle(owner));
-        Title = "Grancypher · 书签栏";
+        Title = LocalizationService.Translate("Grancypher · 书签栏", AppServices.Settings.Current.Language);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _presenter = AppWindow.Presenter as OverlappedPresenter;
         _presenter?.SetBorderAndTitleBar(false, false);

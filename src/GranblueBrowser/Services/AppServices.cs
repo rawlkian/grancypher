@@ -6,11 +6,13 @@ public static class AppServices
     public static ProfileService Profiles { get; } = new(AppContext.BaseDirectory);
     public static string ProfileName { get; } = ReadProfileName();
     private static string SettingsFileName => "settings.json";
-    public static string ConfigurationDirectory { get; } = Profiles.ProfileDirectory(ProfileName);
+    public static string ConfigurationDirectory => Profiles.ProfileDirectory(ProfileName);
     public static string DefaultDataDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser");
     public static string DefaultCacheDirectory { get; } = Path.Combine(DefaultDataDirectory, "Cache");
-    public static string DefaultCookiesDirectory { get; } = Path.Combine(ConfigurationDirectory, "WebView2");
+    public static string DefaultCookiesDirectory => Path.Combine(ConfigurationDirectory, "WebView2");
+    public static bool DebugEnabled => DebugLogService.IsEnabled(ConfigurationDirectory);
+    public static string DebugLogPath => DebugLogService.FilePath(ConfigurationDirectory);
 
     public static string CurrentCacheDirectory { get; private set; } = DefaultCacheDirectory;
     public static string CurrentCookiesDirectory { get; private set; } = DefaultCookiesDirectory;
@@ -26,6 +28,12 @@ public static class AppServices
     public static async Task InitializeAsync()
     {
         Profiles.MigrateLegacyProfile(ProfileName);
+        try
+        {
+            ProfileRelocationCompleted = Profiles.TryCompletePendingRelocation(ProfileName);
+            CacheCopyCompleted = Profiles.TryCompletePendingCacheCopy(ProfileName);
+        }
+        catch (IOException ex) { DataMigrationError = ex.Message; Log($"Profile relocation delayed: {ex}"); }
         _profileLease ??= Profiles.AcquireLease(ProfileName);
         Directory.CreateDirectory(ConfigurationDirectory);
         var settingsPath = Path.Combine(ConfigurationDirectory, SettingsFileName);
@@ -38,6 +46,8 @@ public static class AppServices
         Settings = new SettingsService(ConfigurationDirectory, SettingsFileName);
         await Settings.LoadAsync();
         MigrateLegacyStorageSetting(Settings.Current);
+        if (Profiles.UsesCoLocatedCookies(ProfileName))
+            Settings.Current.CookiesDirectory = DefaultCookiesDirectory;
         CurrentCacheDirectory = ResolveStorageDirectory(Settings.Current.CacheDirectory, DefaultCacheDirectory);
         CurrentCookiesDirectory = ResolveStorageDirectory(Settings.Current.CookiesDirectory, DefaultCookiesDirectory);
         Directory.CreateDirectory(CurrentCacheDirectory);
@@ -45,6 +55,9 @@ public static class AppServices
         BrowserEnvironment = new BrowserEnvironmentService(CurrentCookiesDirectory, CurrentCacheDirectory, Settings);
         if (!IsFirstRun) await Settings.SaveAsync();
     }
+
+    public static bool CacheCopyCompleted { get; private set; }
+    public static bool ProfileRelocationCompleted { get; private set; }
 
     private static string ReadProfileName()
     {
@@ -138,5 +151,12 @@ public static class AppServices
             File.AppendAllText(Path.Combine(logDirectory, $"app-{DateTime.Now:yyyyMMdd}.log"), line);
         }
         catch { }
+        Debug(message);
+    }
+
+    public static void Debug(string message)
+    {
+        try { DebugLogService.Write(ConfigurationDirectory, message); }
+        catch { /* Diagnostics must never prevent the browser from running. */ }
     }
 }

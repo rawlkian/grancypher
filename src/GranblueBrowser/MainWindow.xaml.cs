@@ -40,6 +40,10 @@ public sealed partial class MainWindow : Window
     private readonly UISettings _systemUiSettings = new();
     private int _fitRevision;
     private bool _fittingOnDemand;
+    private readonly HashSet<BrowserPane> _identityDialogPanes = [];
+    private SizeInt32? _identityOriginalSize;
+    private PointInt32? _identityOriginalPosition;
+    private int _identityExpandedWidth;
     private bool _windowVisible = true;
     private bool _isFullScreen;
     private SizeInt32 _lastNormalSize;
@@ -119,6 +123,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            AppServices.Debug("Main window closing.");
             _mouseShortcuts.Dispose();
             DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
@@ -134,6 +139,8 @@ public sealed partial class MainWindow : Window
         SecondaryBrowser.StatusChanged += (_, status) => StatusText.Text = $"副窗口：{status}";
         PrimaryBrowser.GameSizeChanged += FitWindowToGameContent;
         SecondaryBrowser.GameSizeChanged += FitWindowToGameContent;
+        PrimaryBrowser.IdentityDialogVisibilityChanged += OnIdentityDialogVisibilityChanged;
+        SecondaryBrowser.IdentityDialogVisibilityChanged += OnIdentityDialogVisibilityChanged;
         PrimaryBrowser.Activated += (_, _) => _activePane = PrimaryBrowser;
         SecondaryBrowser.Activated += (_, _) => _activePane = SecondaryBrowser;
         PrimaryBrowser.ShortcutPressed += OnShortcutPressed;
@@ -554,6 +561,13 @@ public sealed partial class MainWindow : Window
     private void MoreFlyout_OnOpening(object sender, object e)
     {
         while (MoreFlyout.Items.Count > 2) MoreFlyout.Items.RemoveAt(2);
+        var debugToggle = new MenuFlyoutItem
+        {
+            Text = LocalizationService.Translate(AppServices.DebugEnabled ? "关闭 Debug 模式" : "开启 Debug 模式",
+                AppServices.Settings.Current.Language)
+        };
+        debugToggle.Click += DebugToggle_OnClick;
+        MoreFlyout.Items.Add(debugToggle);
         var hiddenActions = new List<MenuFlyoutItemBase>();
         if (FitGameButton.Visibility != Visibility.Visible)
         {
@@ -607,6 +621,43 @@ public sealed partial class MainWindow : Window
             scripts.Items.Add(item);
         }
         MoreFlyout.Items.Add(scripts);
+    }
+
+    private async void DebugToggle_OnClick(object sender, RoutedEventArgs e)
+    {
+        var language = AppServices.Settings.Current.Language;
+        try
+        {
+            if (!AppServices.DebugEnabled)
+            {
+                DebugLogService.Enable(AppServices.ConfigurationDirectory);
+                AppServices.Debug($"Debug mode enabled; profile={AppServices.ProfileName}; OS={Environment.OSVersion}; runtime={Environment.Version}.");
+                StatusText.Text = LocalizationService.Translate("Debug 模式已开启，将持续记录到手动关闭。", language);
+                return;
+            }
+
+            var path = DebugLogService.Disable(AppServices.ConfigurationDirectory);
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = "Debug 模式已关闭",
+                Content = $"{LocalizationService.Translate("Debug 日志已保存于：", language)}\n{path}",
+                PrimaryButtonText = "打开文件",
+                SecondaryButtonText = "打开所在文件夹",
+                CloseButtonText = "关闭"
+            };
+            LocalizationService.Apply(dialog, language);
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            else if (result == ContentDialogResult.Secondary)
+                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(path)!) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"Debug mode toggle failed: {ex}");
+            StatusText.Text = LocalizationService.Translate("Debug 操作失败：", language) + ex.Message;
+        }
     }
 
     private async void FitGameButton_OnClick(object sender, RoutedEventArgs e)
@@ -714,11 +765,47 @@ public sealed partial class MainWindow : Window
 
     private void RememberNormalSize()
     {
-        if (!_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
+        if (_identityDialogPanes.Count == 0 && !_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
         {
             _lastNormalSize = AppWindow.Size;
             _lastNormalPosition = AppWindow.Position;
         }
+    }
+
+    private void OnIdentityDialogVisibilityChanged(object? sender, bool visible)
+    {
+        if (sender is not BrowserPane pane) return;
+        if (visible)
+        {
+            if (!_identityDialogPanes.Add(pane) || _identityDialogPanes.Count != 1) return;
+            ++_fitRevision;
+            if (_isFullScreen || _presenter?.State != OverlappedPresenterState.Restored) return;
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1;
+            var minimumWidth = Math.Min(work.Width, (int)Math.Ceiling(1000 * scale));
+            if (AppWindow.Size.Width >= minimumWidth) return;
+            _identityOriginalSize = AppWindow.Size;
+            _identityOriginalPosition = AppWindow.Position;
+            _identityExpandedWidth = minimumWidth;
+            var x = Math.Clamp(AppWindow.Position.X, work.X, work.X + work.Width - minimumWidth);
+            AppWindow.MoveAndResize(new RectInt32(x, AppWindow.Position.Y, minimumWidth, AppWindow.Size.Height));
+            return;
+        }
+        if (!_identityDialogPanes.Remove(pane) || _identityDialogPanes.Count != 0) return;
+        if (_identityOriginalSize is not { } original) return;
+        var originalPosition = _identityOriginalPosition;
+        _identityOriginalSize = null;
+        _identityOriginalPosition = null;
+        // Keep a size the user changed manually while the account prompt was visible.
+        if (AppWindow.Size.Width != _identityExpandedWidth)
+        {
+            RememberNormalSize();
+            return;
+        }
+        if (originalPosition is { } position)
+            AppWindow.MoveAndResize(new RectInt32(position.X, position.Y, original.Width, original.Height));
+        else AppWindow.Resize(original);
+        RememberNormalSize();
     }
 
     private void RestoreWindowPosition(AppSettings settings)
@@ -735,7 +822,7 @@ public sealed partial class MainWindow : Window
 
     private async void FitWindowToGameContent(object? sender, EventArgs e)
     {
-        if (_fittingOnDemand) return;
+        if (_fittingOnDemand || _identityDialogPanes.Count != 0) return;
         var revision = ++_fitRevision;
         await Task.Delay(650);
         if (revision != _fitRevision || _fittingOnDemand) return;
@@ -776,6 +863,7 @@ public sealed partial class MainWindow : Window
 
     private void ResizeToKnownGameWidths(bool requireBothInSplit, bool explicitRequest = false)
     {
+        if (_identityDialogPanes.Count != 0) return;
         if (RootGrid.XamlRoot is null) return;
         // The WebViews were measured at this size. In full screen or maximized mode,
         // restoring first would mix their old viewport widths with the smaller

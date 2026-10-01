@@ -24,7 +24,7 @@ public sealed class ExtensionService
                 {
                     ReadManifest(entry);
                     try { TarouCompatibilityService.Prepare(entry); }
-                    catch (Exception ex) { AppServices.Log($"Tarou contribution compatibility unavailable: {ex.Message}"); }
+                    catch (Exception ex) { AppServices.Log($"Tarou realtime compatibility unavailable: {ex.Message}"); }
                     var extension = existing.FirstOrDefault(x => x.Id == entry.ExtensionId);
                     if (extension is null)
                         extension = await profile.AddBrowserExtensionAsync(entry.FolderPath);

@@ -100,6 +100,13 @@ public sealed class SettingsService
         settings.LastTransparentOpacity = Math.Clamp(settings.LastTransparentOpacity, 0.35, 0.99);
         settings.WindowWidth = Math.Clamp(settings.WindowWidth, 360, 4096);
         settings.WindowHeight = Math.Clamp(settings.WindowHeight, 480, 4096);
+        settings.TarouWindowSizes ??= [];
+        foreach (var size in settings.TarouWindowSizes.Values)
+        {
+            if (size is null) continue;
+            size.Width = Math.Clamp(size.Width, 200, 4096);
+            size.Height = Math.Clamp(size.Height, 200, 4096);
+        }
         settings.ManualProxy = settings.ManualProxy.Trim();
         settings.PacUrl = settings.PacUrl?.Trim() ?? string.Empty;
         settings.SidebarSectionRatio = Math.Clamp(settings.SidebarSectionRatio, 0.15, 0.85);
@@ -199,6 +206,8 @@ public sealed class SettingsService
         Normalize(Current);
         var document = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Current, JsonOptions))!.AsObject();
         document.Remove(nameof(AppSettings.Bookmarks));
+        document.Remove(nameof(AppSettings.CookiesDirectory));
+        document.Remove("ProgramDataDirectory");
         document.Insert(0, "BackupType", "Grancypher.Settings");
         await WriteJsonAsync(path, document);
     }
@@ -215,6 +224,10 @@ public sealed class SettingsService
             ?? throw new InvalidDataException("备份文件中没有有效的程序设置。");
         Normalize(imported);
         imported.Bookmarks = Current.Bookmarks;
+        imported.CookiesDirectory = Current.CookiesDirectory;
+#pragma warning disable CS0618
+        imported.ProgramDataDirectory = string.Empty;
+#pragma warning restore CS0618
         Current = imported;
         await SaveAsync();
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GranblueBrowser.Interop;
 using GranblueBrowser.Models;
 using GranblueBrowser.Services;
@@ -32,6 +33,7 @@ public sealed partial class SettingsWindow : Window
     private bool _changingExtensions;
     private bool _applyingSettings;
     private bool _restartPending;
+    private string _selectedProfileDirectory = AppServices.ConfigurationDirectory;
     private readonly List<UserScriptEntry> _userScripts = [];
     private readonly List<ShortcutBindingEntry> _shortcutBindings = [];
     private readonly MouseShortcutListener _mouseShortcuts;
@@ -131,16 +133,12 @@ public sealed partial class SettingsWindow : Window
         }));
         RefreshShortcutBindingRows();
         LocalCacheEnabledBox.IsOn = settings.LocalCacheEnabled;
-        SettingsFileBox.Text = AppServices.Settings.SettingsPath;
+        SettingsFileBox.Text = _selectedProfileDirectory;
         LocalizationService.SetText(ActiveProfileText, $"当前配置：{AppServices.ProfileName}。可用 --profile 名称 启动多个独立配置；不同配置可共享缓存目录。", _settings.Language);
-        ProgramDataDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CookiesDirectory)
-            ? AppServices.DefaultCookiesDirectory : settings.CookiesDirectory;
         CacheDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CacheDirectory)
             ? AppServices.DefaultCacheDirectory : settings.CacheDirectory;
         if (AppServices.DataMigrationError is { } migrationError)
             LocalizationService.SetText(DataDirectoryHint, "上次迁移未完成：" + migrationError, _settings.Language);
-        else if (!ProgramDataDirectoryBox.Text.Equals(AppServices.CurrentDataDirectory, StringComparison.OrdinalIgnoreCase))
-            LocalizationService.SetText(DataDirectoryHint, "当前仍使用 " + AppServices.CurrentDataDirectory + "；新目录将在重启后生效，原目录不会被移动或删除。", _settings.Language);
         UpdateProxyBox();
         AppearanceService.ApplyBackdrop(this, settings);
         AppearanceService.Apply(settings, RootGrid);
@@ -430,16 +428,47 @@ public sealed partial class SettingsWindow : Window
         catch (Exception ex) { LocalizationService.SetText(ClearDataStatus, $"强制刷新失败：{ex.Message}", _settings.Language); }
     }
 
-    private async void ChooseCookiesDirectoryButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        var path = await PickFolderAsync();
-        if (path is not null) ProgramDataDirectoryBox.Text = path;
-    }
-
     private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
     {
         var path = await PickFolderAsync();
-        if (path is not null) CacheDirectoryBox.Text = path;
+        if (path is null) return;
+        CacheDirectoryBox.Text = path;
+    }
+
+    private async void ChooseProfileDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var path = await PickFolderAsync();
+        if (path is null) return;
+        if (path.Equals(AppServices.ConfigurationDirectory, StringComparison.OrdinalIgnoreCase)) return;
+        var mode = ProfileRelocationMode.Existing;
+        if (!File.Exists(Path.Combine(path, "settings.json")))
+        {
+            var choice = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = T("所选目录没有用户配置文件"),
+                Content = T("是否将当前用户配置和 Cookies 迁移到所选目录？选择新建则创建空白配置，不带入现有 Cookies。"),
+                PrimaryButtonText = T("迁移当前配置"),
+                SecondaryButtonText = T("新建配置"),
+                CloseButtonText = T("取消")
+            };
+            var result = await choice.ShowAsync();
+            if (result == ContentDialogResult.None) return;
+            mode = result == ContentDialogResult.Primary ? ProfileRelocationMode.Move : ProfileRelocationMode.New;
+        }
+        try
+        {
+            AppServices.Profiles.ScheduleRelocation(AppServices.ProfileName, path, mode);
+            var launchMigration = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Grancypher.exe")) { UseShellExecute = true };
+            launchMigration.ArgumentList.Add("--profile");
+            launchMigration.ArgumentList.Add(AppServices.ProfileName);
+            launchMigration.ArgumentList.Add("--migrate-data");
+            launchMigration.ArgumentList.Add("--wait-for-pid");
+            launchMigration.ArgumentList.Add(Environment.ProcessId.ToString());
+            Process.Start(launchMigration);
+            Application.Current.Exit();
+        }
+        catch (Exception ex) { ShowValidation(ex.Message, SettingsFileBox); }
     }
 
     private async Task<string?> PickFolderAsync()
@@ -450,11 +479,10 @@ public sealed partial class SettingsWindow : Window
         return (await picker.PickSingleFolderAsync())?.Path;
     }
 
-    private void DefaultCookiesDirectoryButton_OnClick(object sender, RoutedEventArgs e) =>
-        ProgramDataDirectoryBox.Text = AppServices.DefaultCookiesDirectory;
-
-    private void DefaultCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e) =>
+    private void DefaultCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
         CacheDirectoryBox.Text = AppServices.DefaultCacheDirectory;
+    }
 
     private async void BackupSettingsButton_OnClick(object sender, RoutedEventArgs e) =>
         await BackupAsync(bookmarks: false);
@@ -467,7 +495,7 @@ public sealed partial class SettingsWindow : Window
 
     private async Task BackupAsync(bool bookmarks)
     {
-        var picker = new FileSavePicker { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Settings" };
+        var picker = new FileSavePicker { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Profile" };
         picker.FileTypeChoices.Add(T("JSON 备份"), [".json"]);
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
@@ -476,7 +504,7 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ExportBookmarksAsync(file.Path);
             else await AppServices.Settings.ExportSettingsAsync(file.Path);
-            LocalizationService.SetText(BackupStatus, bookmarks ? "书签备份完成。" : "程序设置备份完成（不含书签）。", _settings.Language);
+            LocalizationService.SetText(BackupStatus, bookmarks ? "书签备份完成。" : "用户配置备份完成（不含书签和 Cookies）。", _settings.Language);
         }
         catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"备份失败：{ex.Message}", _settings.Language); }
     }
@@ -492,7 +520,7 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ImportBookmarksAsync(file.Path);
             else await AppServices.Settings.ImportSettingsAsync(file.Path);
-            LocalizationService.SetText(BackupStatus, bookmarks ? "书签已还原，重启后完整生效。" : "程序设置已还原（现有书签已保留），请重启程序。", _settings.Language);
+            LocalizationService.SetText(BackupStatus, bookmarks ? "书签已还原，重启后完整生效。" : "用户配置已还原；当前目录、书签和 Cookies 已保留，请重启程序。", _settings.Language);
         }
         catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"还原失败：{ex.Message}", _settings.Language); }
     }
@@ -781,7 +809,9 @@ public sealed partial class SettingsWindow : Window
         string cookiesDirectory, cacheDirectory;
         try
         {
-            cookiesDirectory = AppServices.ValidateStorageDirectory(ProgramDataDirectoryBox.Text.Trim());
+            // Preserve legacy login directories; removing the picker must not relocate cookies.
+            cookiesDirectory = AppServices.ValidateStorageDirectory(string.IsNullOrWhiteSpace(_settings.CookiesDirectory)
+                ? AppServices.DefaultCookiesDirectory : _settings.CookiesDirectory);
             cacheDirectory = AppServices.ValidateStorageDirectory(CacheDirectoryBox.Text.Trim());
             var cookiesPrefix = cookiesDirectory + Path.DirectorySeparatorChar;
             var cachePrefix = cacheDirectory + Path.DirectorySeparatorChar;
@@ -789,14 +819,38 @@ public sealed partial class SettingsWindow : Window
                 cookiesDirectory.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) ||
                 cacheDirectory.StartsWith(cookiesPrefix, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Cookies 目录与缓存目录必须彼此独立，不能相同或互相包含。");
+            var profileDirectory = Path.GetFullPath(_selectedProfileDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            var profilePrefix = profileDirectory + Path.DirectorySeparatorChar;
+            if (profileDirectory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase) ||
+                profileDirectory.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) ||
+                cacheDirectory.StartsWith(profilePrefix, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("用户配置目录与缓存目录不能重叠。");
         }
         catch (Exception ex)
         {
-            ShowValidation(ex.Message, ProgramDataDirectoryBox);
+            ShowValidation(ex.Message, CacheDirectoryBox);
             return;
         }
+        var cacheLocationChanged = !AppServices.CurrentCacheDirectory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase);
+        var profileLocationChanged = !AppServices.ConfigurationDirectory.Equals(_selectedProfileDirectory, StringComparison.OrdinalIgnoreCase);
         var directoryChanged = !AppServices.CurrentCookiesDirectory.Equals(cookiesDirectory, StringComparison.OrdinalIgnoreCase) ||
-                               !AppServices.CurrentCacheDirectory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase);
+                               cacheLocationChanged || profileLocationChanged;
+        var migrateCache = false;
+        if (cacheLocationChanged)
+        {
+            var choice = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = T("是否迁移原有缓存？"),
+                Content = T("复制旧缓存到新目录可能需要一些时间；选择不迁移则从空缓存开始。"),
+                PrimaryButtonText = T("迁移缓存"),
+                SecondaryButtonText = T("不迁移"),
+                CloseButtonText = T("取消")
+            };
+            var result = await choice.ShowAsync();
+            if (result == ContentDialogResult.None) return;
+            migrateCache = result == ContentDialogResult.Primary;
+        }
         if (_shortcutBindings.Any(x => string.IsNullOrWhiteSpace(x.Gesture)))
         {
             ShowValidation("请设置每条快捷键，或删除未完成的条目。", ShortcutBindingsPanel);
@@ -872,17 +926,61 @@ public sealed partial class SettingsWindow : Window
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
         _settings.CookiesDirectory = cookiesDirectory.Equals(AppServices.DefaultCookiesDirectory, StringComparison.OrdinalIgnoreCase)
             ? string.Empty : cookiesDirectory;
-        _settings.CacheDirectory = cacheDirectory.Equals(AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase)
-            ? string.Empty : cacheDirectory;
+        if (!cacheLocationChanged || !migrateCache)
+            _settings.CacheDirectory = cacheDirectory.Equals(AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty : cacheDirectory;
         _applyingSettings = true;
         ApplyButton.IsEnabled = SaveAndCloseButton.IsEnabled = CancelButton.IsEnabled = false;
         try
         {
+            if (profileLocationChanged)
+                AppServices.Profiles.ScheduleRelocation(AppServices.ProfileName, _selectedProfileDirectory);
+            if (cacheLocationChanged && migrateCache)
+                AppServices.Profiles.ScheduleCacheCopy(AppServices.ProfileName, AppServices.CurrentCacheDirectory, cacheDirectory);
+            else if (cacheLocationChanged)
+                AppServices.Profiles.CancelCacheCopy(AppServices.ProfileName);
             _restartPending |= proxyChanged || cacheChanged || directoryChanged;
             var restartRequired = _restartPending;
             if (SettingsSaved is { } save) await save(restartRequired);
             else await AppServices.Settings.SaveAsync();
+            AppServices.Debug($"Settings applied; restartRequired={restartRequired}; proxyMode={_settings.ProxyMode}; cacheEnabled={_settings.LocalCacheEnabled}.");
             _restartPending = restartRequired;
+            if (cacheLocationChanged && migrateCache || profileLocationChanged)
+            {
+                var launchMigration = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Grancypher.exe")) { UseShellExecute = true };
+                launchMigration.ArgumentList.Add("--profile");
+                launchMigration.ArgumentList.Add(AppServices.ProfileName);
+                launchMigration.ArgumentList.Add("--migrate-data");
+                launchMigration.ArgumentList.Add("--wait-for-pid");
+                launchMigration.ArgumentList.Add(Environment.ProcessId.ToString());
+                Process.Start(launchMigration);
+                Application.Current.Exit();
+                return;
+            }
+            if (cacheLocationChanged || proxyChanged)
+            {
+                var confirmation = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    Title = T("需要重启程序"),
+                    Content = T(cacheLocationChanged
+                            ? "新缓存目录将在重启后生效。点击确定后程序将自动重启。"
+                            : "代理设置将在重启后生效。点击确定后程序将自动重启。"),
+                    PrimaryButtonText = T("确定"),
+                    CloseButtonText = T("稍后重启")
+                };
+                if (await confirmation.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    var launch = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Grancypher.exe")) { UseShellExecute = true };
+                    launch.ArgumentList.Add("--profile");
+                    launch.ArgumentList.Add(AppServices.ProfileName);
+                    launch.ArgumentList.Add("--wait-for-pid");
+                    launch.ArgumentList.Add(Environment.ProcessId.ToString());
+                    Process.Start(launch);
+                    Application.Current.Exit();
+                    return;
+                }
+            }
             if (closeAfterApplying)
             {
                 Close();

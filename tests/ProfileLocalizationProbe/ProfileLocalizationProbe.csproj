@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../../src/GranblueBrowser/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
     <Compile Include="../../src/GranblueBrowser/Services/ProfileService.cs" Link="ProfileService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/DebugLogService.cs" Link="DebugLogService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/SettingsService.cs" Link="SettingsService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/LocalizationCatalog.cs" Link="LocalizationCatalog.cs" />
   </ItemGroup>
 </Project>

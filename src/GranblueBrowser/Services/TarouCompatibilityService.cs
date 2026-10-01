@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Runtime.CompilerServices;
 using GranblueBrowser.Models;
 using Microsoft.Web.WebView2.Core;
 
@@ -9,6 +10,7 @@ internal static class TarouCompatibilityService
 {
     private const string Marker = "\n/* Grancypher WebSocket bridge v1 */";
     public const string MessageType = "grancypher:tarou:websocket";
+    private static readonly ConditionalWeakTable<CoreWebView2, object> Registered = new();
 
     // Keep the same extension path/id so existing extension storage is retained.
     // The extra listener is inert in Chrome unless this application sends a message.
@@ -48,8 +50,11 @@ internal static class TarouCompatibilityService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
+        if (Registered.TryGetValue(webView, out _)) return;
+        Registered.Add(webView, new object());
+        webView.ContextMenuRequested += (_, args) => RemoveTarouWindowMenus(args.MenuItems);
         var receiver = webView.GetDevToolsProtocolEventReceiver("Network.webSocketFrameReceived");
-        receiver.DevToolsProtocolEventReceived += async (_, args) =>
+        async void OnFrameReceived(object? sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
         {
             try
             {
@@ -59,24 +64,68 @@ internal static class TarouCompatibilityService
                 var response = document.RootElement.GetProperty("response");
                 if (response.GetProperty("opcode").GetInt32() != 1) return;
                 var payload = response.GetProperty("payloadData").GetString();
-                if (payload is null || !payload.StartsWith("42", StringComparison.Ordinal)) return;
-                using var packet = JsonDocument.Parse(payload[2..]);
-                if (packet.RootElement.ValueKind != JsonValueKind.Array || packet.RootElement.GetArrayLength() < 2 ||
-                    packet.RootElement[1].ValueKind != JsonValueKind.Object) return;
-                var battleEvent = packet.RootElement[1];
-                // Only forward contribution snapshots. Other events (chat etc.) may already
-                // arrive through the extension debugger and must not be processed twice.
-                JsonElement contribution;
-                if (battleEvent.TryGetProperty("mvpUpdate", out contribution))
-                    await BrowserPopupService.ForwardTarouWebSocketAsync(
-                        "42" + JsonSerializer.Serialize(new object[] { "raid", new { mvpUpdate = contribution } }));
-                else if (battleEvent.TryGetProperty("memberJoin", out contribution) &&
-                    contribution.TryGetProperty("mvpList", out var members))
-                    await BrowserPopupService.ForwardTarouWebSocketAsync(
-                        "42" + JsonSerializer.Serialize(new object[] { "raid", new { mvpUpdate = new { mvpList = members } } }));
+                var snapshot = ProjectBattleSnapshots(payload);
+                if (snapshot is not null) await BrowserPopupService.ForwardTarouWebSocketAsync(snapshot);
             }
             catch (Exception ex) { AppServices.Log($"Tarou WebSocket forwarding failed: {ex.Message}"); }
-        };
-        await webView.CallDevToolsProtocolMethodAsync("Network.enable", "{}");
+        }
+        receiver.DevToolsProtocolEventReceived += OnFrameReceived;
+        try { await webView.CallDevToolsProtocolMethodAsync("Network.enable", "{}"); }
+        catch
+        {
+            receiver.DevToolsProtocolEventReceived -= OnFrameReceived;
+            Registered.Remove(webView);
+            throw;
+        }
+    }
+
+    internal static void RemoveTarouWindowMenus(IList<CoreWebView2ContextMenuItem> items)
+    {
+        // Filter the host menu only: do not modify the extension's Chrome behavior.
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            var item = items[index];
+            if (item.Kind != CoreWebView2ContextMenuItemKind.Submenu) continue;
+            if (item.Name == "extension" && item.Label.Equals("Tarou", StringComparison.OrdinalIgnoreCase))
+            {
+                for (var i = item.Children.Count - 1; i >= 0; i--)
+                    if (item.Children[i].Label is "开启侧边栏" or "开启窗口栏") item.Children.RemoveAt(i);
+                if (item.Children.Count == 0) items.RemoveAt(index);
+            }
+            else RemoveTarouWindowMenus(item.Children);
+        }
+    }
+
+    internal static string? ProjectBattleSnapshots(string? payload)
+    {
+        if (payload is null || !payload.StartsWith("42", StringComparison.Ordinal)) return null;
+        try
+        {
+            using var packet = JsonDocument.Parse(payload[2..]);
+            if (packet.RootElement.ValueKind != JsonValueKind.Array || packet.RootElement.GetArrayLength() < 2 ||
+                packet.RootElement[1].ValueKind != JsonValueKind.Object) return null;
+            var battleEvent = packet.RootElement[1];
+            var snapshots = new Dictionary<string, object>();
+            // These overwrite current state and are safe even if Chrome's debugger also
+            // delivers them. Never replay append-only chat or participant events here.
+            foreach (var key in new[] { "bossUpdate", "uniqueGaugeUp" })
+                if (battleEvent.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Object &&
+                    value.TryGetProperty("param", out var parameters) && parameters.ValueKind == JsonValueKind.Object)
+                    snapshots[key] = value;
+            if (battleEvent.TryGetProperty("battleFinish", out var finish) &&
+                finish.ValueKind is JsonValueKind.True or JsonValueKind.Object)
+                snapshots["battleFinish"] = finish;
+            if (battleEvent.TryGetProperty("mvpUpdate", out var contribution) &&
+                contribution.ValueKind == JsonValueKind.Object &&
+                contribution.TryGetProperty("mvpList", out var list) && list.ValueKind == JsonValueKind.Array)
+                snapshots["mvpUpdate"] = contribution;
+            else if (battleEvent.TryGetProperty("memberJoin", out var members) &&
+                members.ValueKind == JsonValueKind.Object && members.TryGetProperty("mvpList", out list) &&
+                list.ValueKind == JsonValueKind.Array)
+                snapshots["mvpUpdate"] = new { mvpList = list };
+            return snapshots.Count == 0 ? null : "42" + JsonSerializer.Serialize(
+                new object[] { packet.RootElement[0], snapshots });
+        }
+        catch (JsonException) { return null; }
     }
 }

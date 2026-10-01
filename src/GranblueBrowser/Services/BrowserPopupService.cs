@@ -62,7 +62,7 @@ internal static class BrowserPopupService
         }
 
         var environment = await AppServices.BrowserEnvironment.GetAsync();
-        var popup = new BrowserPopupWindow(title, compact, tarouPanel);
+        var popup = new BrowserPopupWindow(title, compact, tarouPanel, tarouPanel ? new Uri(url).AbsolutePath : null);
         popup.SetDock(anchor, dockMode, anchorHwnd);
         OpenWindows.Add(popup);
         if (reuse) ReusableWindows[url] = popup;
@@ -120,7 +120,12 @@ internal static class BrowserPopupService
         try
         {
             var environment = await AppServices.BrowserEnvironment.GetAsync();
-            popup = new BrowserPopupWindow();
+            var tarou = AppServices.Settings.Current.Extensions.FirstOrDefault(entry => entry.Enabled &&
+                entry.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase) &&
+                args.Uri.StartsWith($"chrome-extension://{entry.ExtensionId}/", StringComparison.Ordinal));
+            popup = new BrowserPopupWindow(tarou is null ? "Grancypher · 弹出窗口" : "Grancypher · Tarou",
+                compact: tarou is not null, tarouPanel: tarou is not null,
+                sizeKey: tarou is null ? null : new Uri(args.Uri).AbsolutePath);
             OpenWindows.Add(popup);
             popup.Closed += (_, _) => OpenWindows.Remove(popup);
             popup.Activate();
@@ -151,12 +156,15 @@ internal static class BrowserPopupService
         private nint _dockOwnerHwnd;
         private TarouDockMode _dockMode;
         private bool _positioning;
+        private readonly string? _sizeKey;
+        private PopupWindowSize? _lastNormalSize;
         public bool IsTarouPanel { get; }
 
         public BrowserPopupWindow(string title = "Grancypher · 弹出窗口", bool compact = false,
-            bool tarouPanel = false)
+            bool tarouPanel = false, string? sizeKey = null)
         {
             IsTarouPanel = tarouPanel;
+            _sizeKey = sizeKey;
             Title = title;
             _hwnd = WindowNative.GetWindowHandle(this);
             WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
@@ -170,6 +178,12 @@ internal static class BrowserPopupService
             var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
             var desiredWidth = compact ? 440 : 820;
             var desiredHeight = compact ? 600 : 740;
+            if (sizeKey is not null && AppServices.Settings.Current.TarouWindowSizes.TryGetValue(sizeKey, out var saved) && saved is not null)
+            {
+                desiredWidth = Math.Clamp(saved.Width, 200, 4096);
+                desiredHeight = Math.Clamp(saved.Height, 200, 4096);
+            }
+            _lastNormalSize = new PopupWindowSize { Width = desiredWidth, Height = desiredHeight };
             AppWindow.Resize(new SizeInt32(
                 Math.Min((int)Math.Ceiling(desiredWidth * scale), Math.Max(1, workArea.Width - 24)),
                 Math.Min((int)Math.Ceiling(desiredHeight * scale), Math.Max(1, workArea.Height - 24))));
@@ -221,7 +235,23 @@ internal static class BrowserPopupService
                 BorderThickness = new Thickness(1), Child = _root
             };
             RefreshAppearance();
-            Closed += (_, _) => SetDock(null, TarouDockMode.None);
+            AppWindow.Changed += (_, args) =>
+            {
+                if (!args.DidSizeChange || _sizeKey is null || _presenter?.State != OverlappedPresenterState.Restored) return;
+                var dpi = AppServices.Settings.Current.HighDpiOptimizationEnabled ? WindowInterop.GetDpiScale(_hwnd) : 1;
+                _lastNormalSize!.Width = Math.Clamp((int)Math.Round(AppWindow.Size.Width / dpi), 200, 4096);
+                _lastNormalSize.Height = Math.Clamp((int)Math.Round(AppWindow.Size.Height / dpi), 200, 4096);
+            };
+            Closed += (_, _) =>
+            {
+                if (_sizeKey is not null && _lastNormalSize is not null)
+                {
+                    AppServices.Settings.Current.TarouWindowSizes[_sizeKey] = _lastNormalSize;
+                    try { AppServices.Settings.Save(); }
+                    catch (Exception ex) { AppServices.Log($"Could not save Tarou window size: {ex.Message}"); }
+                }
+                SetDock(null, TarouDockMode.None);
+            };
         }
 
         public CoreWebView2 WebView => _browser.CoreWebView2;
@@ -274,8 +304,7 @@ internal static class BrowserPopupService
                 var owner = _dockOwner;
                 var work = DisplayArea.GetFromWindowId(owner.Id, DisplayAreaFallback.Nearest).WorkArea;
                 var width = AppWindow.Size.Width;
-                var height = Math.Min(Math.Max(600, owner.Size.Height), work.Height);
-                if (AppWindow.Size.Height != height) AppWindow.Resize(new SizeInt32(width, height));
+                var height = AppWindow.Size.Height;
                 var ownerLeft = owner.Position.X;
                 var ownerRight = ownerLeft + owner.Size.Width;
                 if (_dockOwnerHwnd != default && WindowInterop.TryGetVisibleBounds(_dockOwnerHwnd, out var ownerVisible))
@@ -382,6 +411,7 @@ internal static class BrowserPopupService
             webView.Settings.IsStatusBarEnabled = false;
             var settings = AppServices.Settings.Current;
             webView.Settings.AreDefaultContextMenusEnabled = settings.ContextMenusEnabled;
+            webView.ContextMenuRequested += (_, args) => TarouCompatibilityService.RemoveTarouWindowMenus(args.MenuItems);
             await PageCustomizationService.RegisterInteractionSettingsAsync(webView, settings.ElementDraggingEnabled);
             await UserScriptService.RegisterAsync(webView, AppServices.Settings.Current.UserScripts);
             webView.NavigationCompleted += (_, args) =>

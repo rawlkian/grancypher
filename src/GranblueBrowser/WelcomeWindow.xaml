@@ -86,19 +86,15 @@
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="9">
                                 <TextBlock Text="01  Cookies 与账号资料" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock Text="每个游戏账号请选择不同的目录；程序设置固定保存在程序目录。"
+                                <TextBlock Text="账号资料目录由配置自动管理，新账号的 Cookies 保存在其配置文件夹内。"
                                     Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                                 <TextBox x:Name="DataDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="选择位置…" Click="ChooseDirectoryButton_OnClick" />
-                                    <Button Content="默认位置" Click="UseDefaultButton_OnClick" />
-                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="9">
-                                <TextBlock Text="02  共享缓存目录" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="02  缓存目录" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
                                 <TextBlock Text="不同账号可选择同一个缓存目录，避免重复保存游戏资源。" Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                                 <TextBox x:Name="CacheDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">

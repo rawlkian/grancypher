@@ -15,6 +15,7 @@ public sealed partial class BrowserPane : UserControl
     private DateTimeOffset _lastHostResize;
     private int _navigationToken;
     private bool _waitingForGameCrop;
+    private bool _identityDialogVisible;
     private readonly List<string> _userScriptRegistrations = [];
     private readonly List<UserScriptMenuCommand> _userScriptMenuCommands = [];
     private string? _shortcutRegistration;
@@ -32,6 +33,7 @@ public sealed partial class BrowserPane : UserControl
     public event EventHandler? GameSizeChanged;
     public event EventHandler? Activated;
     public event EventHandler<string>? ShortcutPressed;
+    public event EventHandler<bool>? IdentityDialogVisibilityChanged;
 
     public bool AutoInitialize { get; set; } = true;
     public Uri? CurrentUri => GameView.Source;
@@ -85,7 +87,11 @@ public sealed partial class BrowserPane : UserControl
             GameView.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
             GameView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             GameView.CoreWebView2.ProcessFailed += (_, args) =>
+            {
+                AppServices.Log($"WebView2 process failed: {args.ProcessFailedKind}");
                 ShowStatus($"浏览器进程异常：{args.ProcessFailedKind}", keepVisible: true);
+            };
+            AppServices.Debug($"WebView2 initialized; version={environment.BrowserVersionString}.");
 
             await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
             _interactionRegistration = await PageCustomizationService.RegisterInteractionSettingsAsync(
@@ -95,6 +101,15 @@ public sealed partial class BrowserPane : UserControl
             await RefreshUserScriptsAsync();
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
             await TarouCompatibilityService.RegisterAsync(GameView.CoreWebView2);
+            try
+            {
+                var shown = GameView.CoreWebView2.GetDevToolsProtocolEventReceiver("FedCm.dialogShown");
+                var closed = GameView.CoreWebView2.GetDevToolsProtocolEventReceiver("FedCm.dialogClosed");
+                shown.DevToolsProtocolEventReceived += (_, _) => SetIdentityDialogVisible(true);
+                closed.DevToolsProtocolEventReceived += (_, _) => SetIdentityDialogVisible(false);
+                await GameView.CoreWebView2.CallDevToolsProtocolMethodAsync("FedCm.enable", "{}");
+            }
+            catch (Exception ex) { AppServices.Log($"FedCM dialog observation unavailable: {ex.Message}"); }
 
             var destination = _pendingUri ?? new Uri(AppServices.Settings.Current.HomeUrl);
             _pendingUri = null;
@@ -215,6 +230,11 @@ public sealed partial class BrowserPane : UserControl
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        if (AppServices.DebugEnabled)
+            AppServices.Debug($"Navigation starting; host={(Uri.TryCreate(args.Uri, UriKind.Absolute, out var logUri) ? logUri.Host : "unknown")}; userInitiated={args.IsUserInitiated}.");
+        if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var identityDestination) &&
+            identityDestination.Host is not ("game.granbluefantasy.jp" or "gbf.game.mbga.jp"))
+            SetIdentityDialogVisible(false);
         var resizeReload = DateTimeOffset.UtcNow - _lastHostResize < TimeSpan.FromSeconds(2) &&
                            !args.IsUserInitiated &&
                            string.Equals(args.Uri, sender.Source, StringComparison.OrdinalIgnoreCase);
@@ -241,8 +261,17 @@ public sealed partial class BrowserPane : UserControl
         ShowStatus("Loading...");
     }
 
+    private void SetIdentityDialogVisible(bool visible)
+    {
+        if (_identityDialogVisible == visible) return;
+        _identityDialogVisible = visible;
+        AppServices.Debug($"Identity dialog {(visible ? "shown" : "closed")}.");
+        IdentityDialogVisibilityChanged?.Invoke(this, visible);
+    }
+
     private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
+        AppServices.Debug($"Navigation completed; host={CurrentUri?.Host ?? "unknown"}; success={args.IsSuccess}; status={args.WebErrorStatus}.");
         if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
         {
             return;

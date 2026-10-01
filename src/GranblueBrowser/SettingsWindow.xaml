@@ -325,28 +325,22 @@
                         <Border x:Name="PrivacyGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="配置、Cookies 与缓存" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
-                                <TextBlock Text="程序设置文件" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <TextBox x:Name="SettingsFileBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
-                                <TextBlock x:Name="ActiveProfileText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <TextBlock Text="Cookies 与账号资料目录（每个账号请选择不同目录）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="用户配置目录" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="ProgramDataDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
-                                    <Button Grid.Column="1" Content="选择位置…" Click="ChooseCookiesDirectoryButton_OnClick" />
-                                    <Button Grid.Column="2" Content="恢复默认" Click="DefaultCookiesDirectoryButton_OnClick" />
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SettingsFileBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
+                                    <Button Grid.Column="1" Content="选择位置…" Click="ChooseProfileDirectoryButton_OnClick" />
                                 </Grid>
-                                <TextBlock Text="共享缓存目录（不同账号可选择同一个目录）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="配置文件与 Cookies 保存在此目录；更改位置后重启生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock x:Name="ActiveProfileText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="缓存目录（不同账号可选择同一个目录）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <TextBox x:Name="CacheDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
                                     <Button Grid.Column="1" Content="选择位置…" Click="ChooseCacheDirectoryButton_OnClick" />
                                     <Button Grid.Column="2" Content="恢复默认" Click="DefaultCacheDirectoryButton_OnClick" />
                                 </Grid>
-                                <TextBlock x:Name="DataDirectoryHint" Text="目录更改将在重启后生效；已有 Cookies 和缓存不会自动移动或删除。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock x:Name="DataDirectoryHint" Text="缓存目录更改将在重启后生效；已有缓存不会自动移动或删除。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="LocalCacheEnabledBox" Header="本地网络缓存" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="默认关闭；关闭时绕过 HTTP 缓存，同时保留 Cookies 和登录状态。切换后重启生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="更新缓存会让当前游戏窗口绕过缓存重新加载一次；不会清除 Cookies。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
@@ -361,10 +355,10 @@
                                 </StackPanel>
                                 <TextBlock x:Name="ClearDataStatus" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="备份与还原" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
-                                <TextBlock Text="程序设置和书签使用两个互不包含的备份文件。还原后请重新启动程序。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="用户配置与书签分别备份；不包含 Cookies，还原时保留当前配置目录和登录资料。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="备份程序设置…" Click="BackupSettingsButton_OnClick" />
-                                    <Button Content="还原程序设置…" Click="RestoreSettingsButton_OnClick" />
+                                    <Button Content="备份用户配置…" Click="BackupSettingsButton_OnClick" />
+                                    <Button Content="还原用户配置…" Click="RestoreSettingsButton_OnClick" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="备份书签…" Click="BackupBookmarksButton_OnClick" />

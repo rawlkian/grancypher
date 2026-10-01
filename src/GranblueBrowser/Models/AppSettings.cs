@@ -47,6 +47,7 @@ public sealed class AppSettings
     public bool WindowMaximized { get; set; }
     public bool WindowAlwaysOnTop { get; set; }
     public bool TarouFollowAlwaysOnTop { get; set; } = true;
+    public Dictionary<string, PopupWindowSize> TarouWindowSizes { get; set; } = [];
     public string BossKey { get; set; } = string.Empty;
     public string BackKey { get; set; } = string.Empty;
     public string ForwardKey { get; set; } = string.Empty;
@@ -79,3 +80,9 @@ public sealed class AppSettings
 public enum BookmarkBarMode { Integrated, Floating, Top, Bottom }
 public enum BookmarkFloatSide { Opposite, Left, Right }
 public enum BookmarkFloatDisplay { Icons, Full }
+
+public sealed class PopupWindowSize
+{
+    public int Width { get; set; } = 440;
+    public int Height { get; set; } = 600;
+}

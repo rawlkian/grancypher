@@ -53,7 +53,7 @@ public sealed partial class WelcomeWindow : Window
             WelcomeSteps.Spacing = 8;
         }
         RootGrid.RequestedTheme = ElementTheme.Light;
-        DataDirectoryBox.Text = reopenedFromSettings && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CookiesDirectory)
+        DataDirectoryBox.Text = !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CookiesDirectory)
             ? AppServices.Settings.Current.CookiesDirectory : AppServices.DefaultCookiesDirectory;
         CacheDirectoryBox.Text = reopenedFromSettings && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CacheDirectory)
             ? AppServices.Settings.Current.CacheDirectory : AppServices.DefaultCacheDirectory;
@@ -82,19 +82,6 @@ public sealed partial class WelcomeWindow : Window
     {
         if (_presenter is not null) _presenter.IsAlwaysOnTop = enabled;
     }
-
-    private async void ChooseDirectoryButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is null) return;
-        DataDirectoryBox.Text = folder.Path;
-    }
-
-    private void UseDefaultButton_OnClick(object sender, RoutedEventArgs e) =>
-        DataDirectoryBox.Text = AppServices.DefaultCookiesDirectory;
 
     private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
     {

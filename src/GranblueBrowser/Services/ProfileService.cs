@@ -4,8 +4,20 @@ using GranblueBrowser.Models;
 
 namespace GranblueBrowser.Services;
 
+public enum ProfileRelocationMode { Move, New, Existing }
+
 public sealed class ProfileService(string directory, string? dataDirectory = null)
 {
+    private sealed class ProfileLocation
+    {
+        public string? Directory { get; set; }
+        public string? PendingDirectory { get; set; }
+        public ProfileRelocationMode PendingMode { get; set; }
+        public bool CookiesCoLocated { get; set; }
+        public string? PendingCacheSource { get; set; }
+        public string? PendingCacheTarget { get; set; }
+    }
+
     private readonly string _dataDirectory = dataDirectory ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser");
     public const string DefaultProfile = "Default";
@@ -32,12 +44,21 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
             }
             var profileRoot = Path.Combine(directory, "Profiles");
             if (Directory.Exists(profileRoot))
+            {
                 foreach (var path in Directory.EnumerateDirectories(profileRoot))
                 {
                     var name = Path.GetFileName(path);
                     if (IsValidName(name) && File.Exists(Path.Combine(path, "settings.json")) &&
                         !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
                 }
+                foreach (var locationFile in Directory.EnumerateFiles(profileRoot, "*.location.json"))
+                {
+                    var profileName = Path.GetFileName(locationFile)[..^".location.json".Length];
+                    if (IsValidName(profileName) && ReadLocation(profileName).Directory is { } externalDirectory &&
+                        File.Exists(Path.Combine(externalDirectory, "settings.json")) &&
+                        !names.Contains(profileName, StringComparer.OrdinalIgnoreCase)) names.Add(profileName);
+                }
+            }
         }
         return names.OrderBy(x => x == DefaultProfile ? 0 : 1).ThenBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
     }
@@ -50,7 +71,280 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         return !File.Exists(path) && File.Exists(legacy) ? legacy : path;
     }
 
-    public string ProfileDirectory(string name) => Path.Combine(directory, "Profiles", ResolveName(name));
+    public string ProfileDirectory(string name)
+    {
+        name = ResolveName(name);
+        var location = ReadLocation(name);
+        return string.IsNullOrWhiteSpace(location.Directory)
+            ? Path.Combine(directory, "Profiles", name) : Path.GetFullPath(location.Directory);
+    }
+
+    private string LocationPath(string name) => Path.Combine(directory, "Profiles", name + ".location.json");
+
+    private ProfileLocation ReadLocation(string name)
+    {
+        var path = LocationPath(name);
+        return File.Exists(path)
+            ? JsonSerializer.Deserialize<ProfileLocation>(File.ReadAllText(path)) ?? new ProfileLocation()
+            : new ProfileLocation();
+    }
+
+    private void WriteLocation(string name, ProfileLocation location)
+    {
+        var path = LocationPath(name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(location));
+        File.Move(temporary, path, true);
+    }
+
+    public void ScheduleRelocation(string name, string selectedDirectory, ProfileRelocationMode mode = ProfileRelocationMode.Move)
+    {
+        name = ResolveName(name);
+        var source = Path.GetFullPath(ProfileDirectory(name));
+        var target = Path.GetFullPath(selectedDirectory);
+        if (mode == ProfileRelocationMode.Move && ContainsPath(source, GetCacheDirectory(name)))
+            throw new ArgumentException("当前缓存位于配置目录内，请先将缓存改到独立目录。");
+        if (source.Equals(target, StringComparison.OrdinalIgnoreCase))
+        {
+            var existing = ReadLocation(name);
+            if (existing.PendingDirectory is not null) { existing.PendingDirectory = null; WriteLocation(name, existing); }
+            return;
+        }
+        if (!Path.IsPathFullyQualified(target) || target.StartsWith(@"\\", StringComparison.Ordinal) ||
+            ContainsPath(source, target) || ContainsPath(target, source) ||
+            ContainsPath(target, directory) || ContainsPath(directory, target) ||
+            ContainsPath(target, _dataDirectory))
+            throw new ArgumentException("请选择独立的本机空文件夹，不能包含程序、其他账户或缓存目录。");
+        foreach (var other in List().Where(other => !other.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            var otherDirectory = ProfileDirectory(other);
+            if (ContainsPath(target, otherDirectory) || ContainsPath(otherDirectory, target) ||
+                ContainsPath(target, GetCookiesDirectory(other)) || ContainsPath(GetCookiesDirectory(other), target) ||
+                ContainsPath(target, GetCacheDirectory(other)) || ContainsPath(GetCacheDirectory(other), target))
+                throw new ArgumentException("目标文件夹与其他账户或缓存目录重叠。");
+        }
+        var targetSettings = Path.Combine(target, "settings.json");
+        if (mode == ProfileRelocationMode.Existing)
+        {
+            if (!File.Exists(targetSettings)) throw new ArgumentException("所选目录中没有用户配置文件。", nameof(selectedDirectory));
+            using var document = JsonDocument.Parse(File.ReadAllText(targetSettings));
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("所选目录的用户配置文件无效。", nameof(selectedDirectory));
+        }
+        else if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+            throw new ArgumentException("请选择空文件夹，避免覆盖已有资料。");
+        try { EnsureNoLinkedAncestor(target); }
+        catch (IOException) { throw new ArgumentException("不能使用链接或重定向的文件夹。"); }
+        var location = ReadLocation(name);
+        location.PendingDirectory = target;
+        location.PendingMode = mode;
+        WriteLocation(name, location);
+    }
+
+    public string? PendingRelocation(string name) => ReadLocation(ResolveName(name)).PendingDirectory;
+    public ProfileRelocationMode? PendingRelocationMode(string name)
+    {
+        var location = ReadLocation(ResolveName(name));
+        return location.PendingDirectory is null ? null : location.PendingMode;
+    }
+    public bool UsesCoLocatedCookies(string name) => ReadLocation(ResolveName(name)).CookiesCoLocated;
+
+    public void ScheduleCacheCopy(string name, string source, string target)
+    {
+        name = ResolveName(name);
+        source = Path.GetFullPath(source);
+        target = Path.GetFullPath(target);
+        var location = ReadLocation(name);
+        if (location.PendingDirectory is { } futureProfile &&
+            (ContainsPath(futureProfile, target) || ContainsPath(target, futureProfile)))
+            throw new ArgumentException("用户配置目录与缓存目录不能重叠。");
+        if (source.Equals(target, StringComparison.OrdinalIgnoreCase))
+        {
+            location.PendingCacheSource = location.PendingCacheTarget = null;
+            WriteLocation(name, location);
+            return;
+        }
+        if (ContainsPath(source, target) || ContainsPath(target, source) ||
+            ContainsPath(ProfileDirectory(name), target) || ContainsPath(target, ProfileDirectory(name)) ||
+            target.StartsWith(@"\\", StringComparison.Ordinal))
+            throw new ArgumentException("缓存目录不能与原缓存或当前配置目录重叠。");
+        EnsureNoLinkedAncestor(target);
+        foreach (var profile in List())
+        {
+            var profileDirectory = ProfileDirectory(profile);
+            if (!profile.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                (ContainsPath(target, profileDirectory) || ContainsPath(profileDirectory, target)))
+                throw new ArgumentException("目标文件夹与其他账户或缓存目录重叠。");
+            var cookies = GetCookiesDirectory(profile);
+            if (ContainsPath(target, cookies) || ContainsPath(cookies, target))
+                throw new ArgumentException("缓存目录不能与 Cookies 目录重叠。");
+        }
+        location.PendingCacheSource = source;
+        location.PendingCacheTarget = target;
+        WriteLocation(name, location);
+    }
+
+    public void CancelCacheCopy(string name)
+    {
+        name = ResolveName(name);
+        var location = ReadLocation(name);
+        if (location.PendingCacheSource is null && location.PendingCacheTarget is null) return;
+        location.PendingCacheSource = location.PendingCacheTarget = null;
+        WriteLocation(name, location);
+    }
+
+    public bool TryCompletePendingCacheCopy(string name, Action<int, int>? progress = null)
+    {
+        name = ResolveName(name);
+        var location = ReadLocation(name);
+        if (location.PendingCacheSource is null || location.PendingCacheTarget is null) return false;
+        using var lease = AcquireLease(name, exclusive: true);
+        foreach (var other in List().Where(other => !other.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            if (GetCacheDirectory(other).Equals(location.PendingCacheSource, StringComparison.OrdinalIgnoreCase) && IsInUse(other))
+                throw new IOException("共享缓存仍被其他账户使用，稍后重启将继续复制。");
+        if (Directory.Exists(location.PendingCacheSource))
+            CopyDirectory(location.PendingCacheSource, location.PendingCacheTarget, overwrite: false, progress: progress);
+        else
+        {
+            EnsureNoLinkedAncestor(location.PendingCacheTarget);
+            Directory.CreateDirectory(location.PendingCacheTarget);
+        }
+        var settingsPath = SettingsPath(name);
+        var settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+        settings["CacheDirectory"] = location.PendingCacheTarget;
+        var temporary = settingsPath + ".cache-migration.tmp";
+        File.WriteAllText(temporary, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, settingsPath, true);
+        location.PendingCacheSource = location.PendingCacheTarget = null;
+        WriteLocation(name, location);
+        return true;
+    }
+
+    public bool TryCompletePendingRelocation(string name)
+    {
+        name = ResolveName(name);
+        var location = ReadLocation(name);
+        if (string.IsNullOrWhiteSpace(location.PendingDirectory)) return false;
+        // An active instance must keep using the original profile until every instance exits.
+        using var lease = AcquireLease(name, exclusive: true);
+        var source = ProfileDirectory(name);
+        var target = location.PendingDirectory;
+        EnsureNoLinkedAncestor(source);
+        EnsureNoLinkedAncestor(target);
+        if (location.PendingMode == ProfileRelocationMode.Existing)
+        {
+            var existingSettings = Path.Combine(target, "settings.json");
+            if (!File.Exists(existingSettings)) throw new IOException("所选目录中没有用户配置文件。");
+            using var document = JsonDocument.Parse(File.ReadAllText(existingSettings));
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new IOException("所选目录的用户配置文件无效。");
+            location.Directory = target;
+            location.PendingDirectory = null;
+            location.CookiesCoLocated = true;
+            WriteLocation(name, location);
+            return true;
+        }
+        if (location.PendingMode == ProfileRelocationMode.New)
+        {
+            if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+                throw new IOException("目标配置文件夹不再为空，请重新选择位置。");
+            var language = AppLanguage.SimplifiedChinese;
+            if (File.Exists(SettingsPath(name)))
+            {
+                using var oldSettings = JsonDocument.Parse(File.ReadAllText(SettingsPath(name)));
+                if (oldSettings.RootElement.TryGetProperty("Language", out var value) &&
+                    Enum.TryParse<AppLanguage>(value.ToString(), out var savedLanguage)) language = savedLanguage;
+            }
+            Directory.CreateDirectory(target);
+            var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+            using (var stream = new FileStream(Path.Combine(target, "settings.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                JsonSerializer.Serialize(stream, new AppSettings
+                { Language = language, CookiesDirectory = Path.Combine(target, "WebView2") }, options);
+            location.Directory = target;
+            location.PendingDirectory = null;
+            location.CookiesCoLocated = true;
+            WriteLocation(name, location);
+            return true;
+        }
+        const string markerName = ".grancypher-relocation-in-progress";
+        var marker = Path.Combine(target, markerName);
+        if (!Directory.Exists(source) && File.Exists(marker) && File.Exists(Path.Combine(target, "settings.json")))
+        {
+            location.Directory = target;
+            location.PendingDirectory = null;
+            location.CookiesCoLocated = true;
+            WriteLocation(name, location);
+            File.Delete(marker);
+            return true;
+        }
+        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any() && !File.Exists(marker))
+            throw new IOException("目标配置文件夹不再为空，请重新选择位置。");
+        var sourceCookies = GetCookiesDirectory(name);
+        var targetCookies = Path.Combine(target, "WebView2");
+        var sourceCache = GetCacheDirectory(name);
+        if (ContainsPath(source, sourceCache))
+            throw new IOException("当前缓存位于配置目录内，请先将缓存改到独立目录。");
+        if (ContainsPath(target, sourceCache) || ContainsPath(sourceCache, target))
+            throw new IOException("新配置目录与缓存目录重叠。");
+        ValidateProfileFolderDeletion(name, source, deleteCache: false);
+        var separateCookies = !ContainsPath(source, sourceCookies) && Directory.Exists(sourceCookies);
+        if (separateCookies) ValidateDataDeletion(name, sourceCookies, cache: false);
+        Directory.CreateDirectory(target);
+        if (!File.Exists(marker)) File.WriteAllText(marker, name);
+        CopyDirectory(source, target);
+        if (separateCookies)
+            CopyDirectory(sourceCookies, targetCookies);
+        var settingsPath = Path.Combine(target, "settings.json");
+        var settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+        settings["CookiesDirectory"] = targetCookies;
+        settings["ProgramDataDirectory"] = "";
+        var temporary = settingsPath + ".relocation.tmp";
+        File.WriteAllText(temporary, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, settingsPath, true);
+        if (separateCookies && Directory.Exists(sourceCookies)) Directory.Delete(sourceCookies, recursive: true);
+        Directory.Delete(source, recursive: true);
+        location.Directory = target;
+        location.PendingDirectory = null;
+        location.CookiesCoLocated = true;
+        WriteLocation(name, location);
+        File.Delete(marker);
+        return true;
+    }
+
+    private static void CopyDirectory(string source, string target, bool overwrite = true,
+        Action<int, int>? progress = null)
+    {
+        EnsureNoLinkedAncestor(source);
+        EnsureNoLinkedAncestor(target);
+        if (!Directory.Exists(source)) throw new DirectoryNotFoundException(source);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("配置文件夹含有链接，无法自动迁移。");
+        if (Directory.Exists(target))
+            foreach (var path in Directory.EnumerateFileSystemEntries(target, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("目标目录含有链接，无法安全复制。");
+        Directory.CreateDirectory(target);
+        foreach (var subdirectory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, subdirectory)));
+        var files = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).ToArray();
+        progress?.Invoke(0, files.Length);
+        for (var index = 0; index < files.Length; index++)
+        {
+            var file = files[index];
+            var destination = Path.Combine(target, Path.GetRelativePath(source, file));
+            if (overwrite || !File.Exists(destination)) File.Copy(file, destination, overwrite);
+            progress?.Invoke(index + 1, files.Length);
+        }
+    }
+
+    private static void EnsureNoLinkedAncestor(string path)
+    {
+        for (var current = new DirectoryInfo(path); current is not null; current = current.Parent)
+            if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("不能使用链接或重定向的文件夹。");
+    }
     private string LegacySettingsPath(string name) => Path.Combine(directory,
         name == DefaultProfile ? "settings.json" : $"settings.{name}.json");
 
@@ -112,6 +406,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     public string GetCookiesDirectory(string name)
     {
         name = ResolveName(name);
+        if (UsesCoLocatedCookies(name)) return Path.Combine(ProfileDirectory(name), "WebView2");
         if (!File.Exists(SettingsPath(name))) return Path.Combine(ProfileDirectory(name), "WebView2");
         using var document = JsonDocument.Parse(File.ReadAllText(SettingsPath(name)));
         var configured = document.RootElement.TryGetProperty("CookiesDirectory", out var cookies) ? cookies.GetString() : null;
@@ -150,6 +445,9 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         if (!File.Exists(source)) throw new FileNotFoundException("账户配置不存在。");
         var profileDirectory = ProfileDirectory(name);
         ValidateProfileFolderDeletion(name, profileDirectory, deleteCache);
+        var originalDirectory = Path.Combine(directory, "Profiles", name);
+        if (!originalDirectory.Equals(profileDirectory, StringComparison.OrdinalIgnoreCase) && Directory.Exists(originalDirectory))
+            ValidateProfileFolderDeletion(name, originalDirectory, deleteCache);
         var cookiesDirectory = GetCookiesDirectory(name);
         ValidateDataDeletion(name, cookiesDirectory, cache: false);
         var cacheDirectory = GetCacheDirectory(name);
@@ -161,6 +459,10 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         if (deleteCache && Directory.Exists(cacheDirectory)) Directory.Delete(cacheDirectory, recursive: true);
         if (Directory.Exists(cookiesDirectory)) Directory.Delete(cookiesDirectory, recursive: true);
         Directory.Delete(profileDirectory, recursive: true);
+        if (!originalDirectory.Equals(profileDirectory, StringComparison.OrdinalIgnoreCase) && Directory.Exists(originalDirectory))
+            Directory.Delete(originalDirectory, recursive: true);
+        var locationPath = LocationPath(name);
+        if (File.Exists(locationPath)) File.Delete(locationPath);
         // Shared caches are protected even if sharing changed after the dialog opened.
     }
 
@@ -205,8 +507,12 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     {
         var root = Path.GetFullPath(Path.Combine(directory, "Profiles"));
         var resolved = Path.GetFullPath(target);
-        if (!ContainsPath(root, resolved) || resolved.Equals(root, StringComparison.OrdinalIgnoreCase) ||
-            Directory.GetParent(resolved)?.FullName != root)
+        var registeredExternal = ReadLocation(name).Directory;
+        var isExternal = registeredExternal is not null &&
+            resolved.Equals(Path.GetFullPath(registeredExternal), StringComparison.OrdinalIgnoreCase) &&
+            !ContainsPath(directory, resolved);
+        if (!isExternal && (!ContainsPath(root, resolved) || resolved.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+            Directory.GetParent(resolved)?.FullName != root))
             throw new InvalidOperationException("配置文件夹包含共享资料或路径不安全，无法删除。");
         for (var current = new DirectoryInfo(resolved); current is not null; current = current.Parent)
             if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)

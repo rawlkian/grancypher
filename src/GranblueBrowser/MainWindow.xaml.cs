@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
     {
         AppServices.Log("MainWindow constructor entered.");
         InitializeComponent();
+        SecondaryBrowser.IsSecondaryPane = true;
         ApplyColorfulSidebarIcons();
         AppServices.Log("MainWindow.InitializeComponent completed.");
 

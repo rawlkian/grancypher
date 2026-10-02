@@ -86,6 +86,10 @@ public sealed class SettingsService
 
     public static void Normalize(AppSettings settings)
     {
+        settings.PrimaryBrowserZoom = double.IsFinite(settings.PrimaryBrowserZoom)
+            ? Math.Clamp(settings.PrimaryBrowserZoom, .5, 2.5) : 1;
+        settings.SecondaryBrowserZoom = double.IsFinite(settings.SecondaryBrowserZoom)
+            ? Math.Clamp(settings.SecondaryBrowserZoom, .5, 2.5) : 1;
         settings.QuickAccessUrl = Uri.TryCreate(settings.QuickAccessUrl, UriKind.Absolute, out var quickUri) &&
             quickUri.Scheme is "http" or "https" ? quickUri.AbsoluteUri : string.Empty;
         settings.HomeUrl = Uri.TryCreate(settings.HomeUrl, UriKind.Absolute, out _)

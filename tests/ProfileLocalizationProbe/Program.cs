@@ -33,6 +33,28 @@ var configurationDirectory = Path.Combine(testDirectory, "app");
 var dataDirectory = Path.Combine(testDirectory, "data");
 Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
+var zoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
+await zoomService.LoadAsync();
+Check(zoomService.Current.PrimaryBrowserZoom == 1 && zoomService.Current.SecondaryBrowserZoom == 1,
+    "browser zoom defaults to 100 percent for old and new profiles");
+zoomService.Current.PrimaryBrowserZoom = 1.3;
+zoomService.Current.SecondaryBrowserZoom = .8;
+await zoomService.SaveAsync();
+var restartedZoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
+await restartedZoomService.LoadAsync();
+Check(restartedZoomService.Current.PrimaryBrowserZoom == 1.3 && restartedZoomService.Current.SecondaryBrowserZoom == .8,
+    "independent primary and secondary zoom survives settings reload");
+var otherZoomService = new SettingsService(Path.Combine(testDirectory, "other-zoom-profile"));
+await otherZoomService.LoadAsync();
+Check(otherZoomService.Current.PrimaryBrowserZoom == 1 && otherZoomService.Current.SecondaryBrowserZoom == 1,
+    "browser zoom stays isolated between profiles");
+var invalidZoom = new AppSettings { PrimaryBrowserZoom = double.NaN, SecondaryBrowserZoom = 9 };
+SettingsService.Normalize(invalidZoom);
+Check(invalidZoom.PrimaryBrowserZoom == 1 && invalidZoom.SecondaryBrowserZoom == 2.5,
+    "invalid and excessive zoom is normalized safely");
+invalidZoom.PrimaryBrowserZoom = -.2;
+SettingsService.Normalize(invalidZoom);
+Check(invalidZoom.PrimaryBrowserZoom == .5, "browser zoom retains the 50 percent minimum");
 var absentInstallDirectory = Path.Combine(testDirectory, "absent-install");
 var isolatedDataDirectory = Path.Combine(testDirectory, "isolated-appdata");
 var dataOnlyProfiles = new ProfileService(absentInstallDirectory, isolatedDataDirectory);

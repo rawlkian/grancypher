@@ -22,6 +22,8 @@ public sealed partial class BrowserPane : UserControl
     private string? _shortcutRegistration;
     private string? _interactionRegistration;
     private int _zoomTipToken;
+    private string? _zoomRegistration;
+    private readonly SemaphoreSlim _zoomRegistrationGate = new(1, 1);
 
     public BrowserPane()
     {
@@ -39,6 +41,7 @@ public sealed partial class BrowserPane : UserControl
     public event EventHandler<bool>? IdentityDialogVisibilityChanged;
 
     public bool AutoInitialize { get; set; } = true;
+    public bool IsSecondaryPane { get; set; }
     public Uri? CurrentUri => GameView.Source;
     public bool CanGoBack => GameView.CanGoBack;
     public bool CanGoForward => GameView.CanGoForward;
@@ -101,7 +104,7 @@ public sealed partial class BrowserPane : UserControl
             await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
             _interactionRegistration = await PageCustomizationService.RegisterInteractionSettingsAsync(
                 GameView.CoreWebView2, AppServices.Settings.Current.ElementDraggingEnabled);
-            await GameView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ZoomScript);
+            await RefreshZoomRegistrationAsync();
             await RefreshShortcutsAsync();
             await RefreshUserScriptsAsync();
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
@@ -355,7 +358,13 @@ public sealed partial class BrowserPane : UserControl
         {
             if (double.TryParse(message[zoomPrefix.Length..], NumberStyles.Float,
                     CultureInfo.InvariantCulture, out var factor) && factor is >= 0.5 and <= 2.5)
+            {
                 ShowZoomTip(factor);
+                var settings = AppServices.Settings.Current;
+                if (IsSecondaryPane) settings.SecondaryBrowserZoom = factor;
+                else settings.PrimaryBrowserZoom = factor;
+                _ = PersistZoomAsync();
+            }
             return;
         }
         if (message.StartsWith(shortcutPrefix, StringComparison.Ordinal))
@@ -478,11 +487,34 @@ public sealed partial class BrowserPane : UserControl
         if (token == _zoomTipToken) ZoomOverlay.Visibility = Visibility.Collapsed;
     }
 
+    private async Task PersistZoomAsync()
+    {
+        try { await AppServices.Settings.SaveAsync(); }
+        catch (Exception ex) { AppServices.Log($"Could not save browser zoom: {ex.Message}"); }
+        try { await RefreshZoomRegistrationAsync(); }
+        catch (Exception ex) { AppServices.Log($"Could not refresh browser zoom registration: {ex.Message}"); }
+    }
+
+    private async Task RefreshZoomRegistrationAsync()
+    {
+        await _zoomRegistrationGate.WaitAsync();
+        try
+        {
+            if (GameView.CoreWebView2 is not { } core) return;
+            var settings = AppServices.Settings.Current;
+            var factor = IsSecondaryPane ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom;
+            var script = ZoomScript.Replace("__SAVED_ZOOM__", factor.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            // Install the new baseline before removing the old script, avoiding a navigation gap.
+            var registration = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            if (_zoomRegistration is not null) core.RemoveScriptToExecuteOnDocumentCreated(_zoomRegistration);
+            _zoomRegistration = registration;
+        }
+        finally { _zoomRegistrationGate.Release(); }
+    }
+
     private const string ZoomScript = """
         (() => {
-          const key = 'grancypher.zoomFactor';
-          let factor = 1;
-          try { factor = Number(sessionStorage.getItem(key)) || 1; } catch {}
+          let factor = __SAVED_ZOOM__;
           factor = Math.max(0.5, Math.min(2.5, factor));
           const apply = () => {
             if (document.documentElement)
@@ -506,7 +538,6 @@ public sealed partial class BrowserPane : UserControl
               Math.round((factor + (event.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10));
             if (next === factor) return;
             factor = next;
-            try { sessionStorage.setItem(key, String(factor)); } catch {}
             apply();
             window.chrome?.webview?.postMessage(`grancypher:zoom:${factor}`);
           }, { capture: true, passive: false });

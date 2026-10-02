@@ -7,6 +7,8 @@ public sealed class AppSettings
 
     public string HomeUrl { get; set; } = DefaultHomeUrl;
     public string QuickAccessUrl { get; set; } = string.Empty;
+    public double PrimaryBrowserZoom { get; set; } = 1.0;
+    public double SecondaryBrowserZoom { get; set; } = 1.0;
     public ProxyMode ProxyMode { get; set; } = ProxyMode.System;
     public string ManualProxy { get; set; } = "http://127.0.0.1:7890";
     public string PacUrl { get; set; } = "http://127.0.0.1:8123/proxy.pac";

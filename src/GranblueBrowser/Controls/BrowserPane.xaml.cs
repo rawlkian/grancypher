@@ -27,6 +27,8 @@ public sealed partial class BrowserPane : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        Loaded += (_, _) => { if (GameView.CoreWebView2 is { } view) AppServices.ResourceCache.SetViewActive(view, true); };
+        Unloaded += (_, _) => { if (GameView.CoreWebView2 is { } view) AppServices.ResourceCache.SetViewActive(view, false); };
     }
 
     public event EventHandler<Uri?>? AddressChanged;
@@ -72,6 +74,8 @@ public sealed partial class BrowserPane : UserControl
             await GameView.EnsureCoreWebView2Async(environment);
 
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(GameView.CoreWebView2);
+            if (AppServices.Settings.Current.LocalCacheEnabled)
+                AppServices.ResourceCache.Register(GameView.CoreWebView2);
 
             GameView.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
             GameView.CoreWebView2.Settings.AreDefaultContextMenusEnabled =
@@ -203,6 +207,7 @@ public sealed partial class BrowserPane : UserControl
     {
         if (GameView.CoreWebView2 is not { } webView)
             throw new InvalidOperationException("游戏窗口尚未初始化。");
+        AppServices.ResourceCache.BeginRefresh(webView);
         await webView.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}");
     }
 
@@ -392,11 +397,20 @@ public sealed partial class BrowserPane : UserControl
             double.TryParse(dimensions[(separator + 1)..], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var viewport) &&
             viewport > 0 &&
-            width is >= 320 and <= 1200)
+            width is >= 160 and <= 1200)
         {
+            var contentChanged = LastGameContentWidth is not { } previousWidth || Math.Abs(width - previousWidth) > 1;
             LastGameContentWidth = width;
             LastGameViewportWidth = viewport;
             if (_waitingForGameCrop) _ = RevealAfterCropAsync(_navigationToken);
+            // Like POPUP's initial sizing, fit the first valid measurement too.
+            // A rebuilt game container resets the JS zoom observer's baseline;
+            // its width report must still be able to trigger native fitting.
+            if (contentChanged)
+            {
+                AppServices.Debug($"Game content width changed; content={width}; viewport={viewport}.");
+                GameSizeChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.Storage.Pickers;
+using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace GranblueBrowser;
@@ -531,12 +531,11 @@ public sealed class BookmarkManagerWindow : Window
 
     private async void BrowseIcon(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker();
+        var picker = new FileOpenPicker(AppWindow.Id);
         foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".ico", ".webp" }) picker.FileTypeFilter.Add(extension);
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSingleFileAsync();
         if (file is null) return;
-        var targetDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser", "BookmarkIcons");
+        var targetDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grancypher", "BookmarkIcons");
         Directory.CreateDirectory(targetDirectory);
         var destination = Path.Combine(targetDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(file.Path)}");
         File.Copy(file.Path, destination);

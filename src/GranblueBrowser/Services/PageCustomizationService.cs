@@ -97,17 +97,19 @@ public static class PageCustomizationService
                         gameRect.left >= menuRect.right - 2) {
                         menu.style.setProperty('display', 'none', 'important');
                     }
-                    cropped = getComputedStyle(menu).display === 'none';
+                    // An unrelated visible sibling must not invalidate a game
+                    // already aligned to the left edge (its own menu is on the right).
+                    cropped = cropped || getComputedStyle(menu).display === 'none';
                 }
 
                 const width = gameWidth();
-                if (cropped && notify && width >= 300 && width <= 1200 &&
+                if (cropped && notify && width >= 160 && width <= 1200 &&
                     Math.abs(width - reportedWidth) > 1) {
                     reportedWidth = width;
                     window.chrome?.webview?.postMessage(
                         'grancypher:game-width:' + width.toFixed(2) + ':' + window.innerWidth.toFixed(2));
                 }
-                return cropped && width >= 300 && game.getBoundingClientRect().left <= 2;
+                return cropped && width >= 160 && width <= 1200 && game.getBoundingClientRect().left <= 2;
             };
 
             window.__grancypherFitGame = () => {
@@ -118,23 +120,27 @@ public static class PageCustomizationService
             // The game changes CSS zoom for its Size setting. GranBlue POPUP
             // reads the same zoom on resize; observe the zoom style as well so
             // this still works when WebView2 does not emit a window resize.
-            const zoomSelector = '#mobage-game-container[style*="zoom"], ' +
-                '#gree-game-container[style*="zoom"], .slide-menu[style*="zoom"]';
             const zoomHostSelector = '#mobage-game-container, #gree-game-container, .slide-menu';
             let zoomElements = [];
             let lastZoom = null;
+            let lastGameWidth = null;
             const readZoom = () => {
-                const element = document.querySelector(zoomSelector);
-                const value = element ? parseFloat(getComputedStyle(element).zoom) : 1.5;
+                // The middle Size preset may remove inline zoom entirely (100%).
+                // Read computed zoom even then, instead of assuming the large preset.
+                const element = document.querySelector(zoomHostSelector);
+                const value = element ? parseFloat(getComputedStyle(element).zoom) : null;
                 return Number.isFinite(value) && value > 0 ? value : null;
             };
             const onZoomChanged = () => {
                 if (!zoomElements.length) return;
                 const zoom = readZoom();
-                if (zoom == null) return;
-                if (lastZoom == null) { lastZoom = zoom; return; }
-                if (Math.abs(zoom - lastZoom) < 0.02) return;
+                const width = gameWidth();
+                if (width == null) return;
+                if (lastGameWidth == null) { lastZoom = zoom; lastGameWidth = width; return; }
+                const zoomChanged = zoom != null && lastZoom != null && Math.abs(zoom - lastZoom) >= 0.02;
+                if (!zoomChanged && Math.abs(width - lastGameWidth) <= 1) return;
                 lastZoom = zoom;
+                lastGameWidth = width;
                 window.chrome?.webview?.postMessage('grancypher:game-size-changed');
             };
             const zoomObserver = new MutationObserver(onZoomChanged);
@@ -145,6 +151,7 @@ public static class PageCustomizationService
                 zoomObserver.disconnect();
                 zoomElements = elements;
                 lastZoom = elements.length ? readZoom() : null;
+                lastGameWidth = elements.length ? gameWidth() : null;
                 for (const element of elements) zoomObserver.observe(element,
                     { attributes: true, attributeFilter: ['style', 'class'] });
             };
@@ -167,7 +174,7 @@ public static class PageCustomizationService
             observer.observe(document, { childList: true, subtree: true });
             document.addEventListener('DOMContentLoaded', apply, { once: true });
             window.addEventListener('load', apply, { once: true });
-            setInterval(() => { apply(); watchZoomElement(); }, 500);
+            setInterval(() => { apply(); watchZoomElement(); onZoomChanged(); }, 500);
             document.addEventListener('DOMContentLoaded', watchZoomElement, { once: true });
             apply();
             watchZoomElement();
@@ -186,7 +193,7 @@ public static class PageCustomizationService
         if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
         var content = document.RootElement.GetProperty("content").GetDouble();
         var viewport = document.RootElement.GetProperty("viewport").GetDouble();
-        return content is >= 300 and <= 1200 && viewport > 0
+        return content is >= 160 and <= 1200 && viewport > 0
             ? new GameViewportSize(content, viewport) : null;
     }
 

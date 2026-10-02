@@ -29,12 +29,7 @@
                 <Grid
                     x:Name="TitleDragRegion"
                     Grid.ColumnSpan="3"
-                    Background="Transparent"
-                    PointerPressed="TitleDragRegion_OnPointerPressed"
-                    PointerMoved="TitleDragRegion_OnPointerMoved"
-                    PointerReleased="TitleDragRegion_OnPointerReleased"
-                    PointerCanceled="TitleDragRegion_OnPointerCanceled"
-                    PointerCaptureLost="TitleDragRegion_OnPointerCaptureLost">
+                    Background="Transparent">
                     <Image
                         Source="/Assets/GranblueLogoTransparent.png"
                         Width="38"
@@ -53,6 +48,7 @@
                 </Grid>
 
                 <StackPanel
+                    x:Name="CaptionButtons"
                     Grid.Column="2"
                     Margin="0,0,5,0"
                     Orientation="Horizontal"
@@ -67,6 +63,7 @@
                         <FontIcon Glyph="&#xE921;" FontSize="9" />
                     </Button>
                     <Button
+                        x:Name="MaximizeButton"
                         Style="{StaticResource WindowControlButtonStyle}"
                         Background="{StaticResource WindowControlAltBrush}"
                         Click="MaximizeButton_OnClick"

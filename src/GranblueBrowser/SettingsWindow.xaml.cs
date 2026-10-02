@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
-using Windows.Storage.Pickers;
+using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
 using Windows.Graphics;
 using Windows.UI;
@@ -33,6 +33,8 @@ public sealed partial class SettingsWindow : Window
     private bool _changingExtensions;
     private bool _applyingSettings;
     private bool _restartPending;
+    private readonly DispatcherTimer _cacheStatsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private bool _refreshingCacheStats;
     private string _selectedProfileDirectory = AppServices.ConfigurationDirectory;
     private readonly List<UserScriptEntry> _userScripts = [];
     private readonly List<ShortcutBindingEntry> _shortcutBindings = [];
@@ -81,6 +83,7 @@ public sealed partial class SettingsWindow : Window
         PacUrlBox.Text = settings.PacUrl;
         OpacitySlider.Value = settings.WindowOpacity;
         HighDpiOptimizationBox.IsChecked = settings.HighDpiOptimizationEnabled;
+        AutoFlipDockedPanelsBox.IsChecked = settings.AutoFlipDockedPanels;
         ContextMenusEnabledBox.IsOn = settings.ContextMenusEnabled;
         ElementDraggingEnabledBox.IsOn = settings.ElementDraggingEnabled;
         SidebarSideBox.SelectedIndex = settings.SidebarOnLeft ? 1 : 0;
@@ -104,17 +107,22 @@ public sealed partial class SettingsWindow : Window
         ColorModeBox.SelectedIndex = (int)settings.ColorMode;
         SurfaceModeBox.SelectedIndex = SurfaceModeToIndex(settings.SurfaceMode);
         MaterialStrengthSlider.Value = Math.Clamp(settings.MaterialStrength, 0, 1);
+        KeepBackdropWhenInactiveBox.IsChecked = settings.KeepBackdropWhenInactive;
+        KeepBackdropWhenInactiveBox.Checked += (_, _) => UpdateMaterialPreview();
+        KeepBackdropWhenInactiveBox.Unchecked += (_, _) => UpdateMaterialPreview();
         AccentColorBox.Text = settings.AccentColor;
         AccentColorPicker.Color = Windows.UI.Color.FromArgb(255,
             Convert.ToByte(settings.AccentColor.Substring(1, 2), 16),
             Convert.ToByte(settings.AccentColor.Substring(3, 2), 16),
             Convert.ToByte(settings.AccentColor.Substring(5, 2), 16));
         BuildAccentPresets();
+        _cacheStatsTimer.Tick += async (_, _) => await RefreshCacheDashboardAsync();
         ShowCustomAccent(!AccentPresets.Any(x => x.Hex.Equals(settings.AccentColor, StringComparison.OrdinalIgnoreCase)));
         RefreshTarouSettings();
         AppServices.Extensions.Changed += OnExtensionsChanged;
         Closed += (_, _) =>
         {
+            _cacheStatsTimer.Stop();
             _mouseShortcuts.Dispose();
             AppServices.Extensions.Changed -= OnExtensionsChanged;
         };
@@ -133,8 +141,19 @@ public sealed partial class SettingsWindow : Window
         }));
         RefreshShortcutBindingRows();
         LocalCacheEnabledBox.IsOn = settings.LocalCacheEnabled;
+        MemoryCacheEnabledBox.IsOn = settings.MemoryCacheEnabled;
+        MemoryCacheLimitBox.IsEnabled = settings.MemoryCacheEnabled;
+        MemoryCacheEnabledBox.Toggled += (_, _) => MemoryCacheLimitBox.IsEnabled = MemoryCacheEnabledBox.IsOn;
+        BackgroundCachePausedBox.IsOn = settings.BackgroundCacheDownloadsPaused;
+        PagePrefetchEnabledBox.IsOn = settings.PagePrefetchEnabled;
+        DependencyPrefetchEnabledBox.IsOn = settings.DependencyPrefetchEnabled;
+        MemoryCacheLimitBox.SelectedIndex = settings.MemoryCacheLimitMiB switch { 32 => 0, 128 => 2, _ => 1 };
+        MemoryCacheLimitBox.IsEnabled = MemoryCacheEnabledBox.IsOn;
+        MemoryCacheEnabledBox.Toggled += (_, _) => MemoryCacheLimitBox.IsEnabled = MemoryCacheEnabledBox.IsOn;
         SettingsFileBox.Text = _selectedProfileDirectory;
-        LocalizationService.SetText(ActiveProfileText, $"当前配置：{AppServices.ProfileName}。可用 --profile 名称 启动多个独立配置；不同配置可共享缓存目录。", _settings.Language);
+        var profileLabel = AppServices.Profiles.DisplayName(AppServices.ProfileName) ??
+            (AppServices.ProfileName == ProfileService.DefaultProfile ? T("默认配置") : AppServices.ProfileName);
+        ActiveProfileText.Text = string.Format(T("当前配置：{0}（启动标识：{1}）。显示名称不影响用户配置目录。"), profileLabel, AppServices.ProfileName);
         CacheDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CacheDirectory)
             ? AppServices.DefaultCacheDirectory : settings.CacheDirectory;
         if (AppServices.DataMigrationError is { } migrationError)
@@ -144,7 +163,12 @@ public sealed partial class SettingsWindow : Window
         AppearanceService.Apply(settings, RootGrid);
         UpdateMaterialPreview();
         LocalizationService.Apply(RootGrid, settings.Language);
-        RootGrid.Loaded += (_, _) => LocalizationService.Apply(RootGrid, _settings.Language);
+        RootGrid.Loaded += async (_, _) =>
+        {
+            LocalizationService.Apply(RootGrid, _settings.Language);
+            await RefreshCacheDashboardAsync();
+            _cacheStatsTimer.Start();
+        };
     }
 
     public event Func<bool, Task>? SettingsSaved;
@@ -219,9 +243,7 @@ public sealed partial class SettingsWindow : Window
 
     private async void ChooseTarouFolderButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var picker = new FolderPicker(AppWindow.Id);
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         try
@@ -377,12 +399,14 @@ public sealed partial class SettingsWindow : Window
     {
         var mode = SelectedSurfaceMode();
         MaterialStrengthPanel.Visibility = mode == SurfaceMode.Solid ? Visibility.Collapsed : Visibility.Visible;
+        KeepBackdropWhenInactiveBox.IsEnabled = mode != SurfaceMode.Solid;
         var strength = Math.Clamp(MaterialStrengthSlider.Value, 0, 1);
         byte OverlayAlpha(byte materialAlpha) => (byte)Math.Round(255 - (255 - materialAlpha) * strength);
         AppearanceService.ApplyBackdrop(this, new AppSettings
         {
             SurfaceMode = mode,
             MaterialStrength = strength,
+            KeepBackdropWhenInactive = KeepBackdropWhenInactiveBox.IsChecked == true,
             ColorMode = _settings.ColorMode
         });
         var baseColor = AppearanceService.ResolveTheme(_settings) == ElementTheme.Dark
@@ -426,6 +450,229 @@ public sealed partial class SettingsWindow : Window
                 : "已强制刷新；缓存关闭时不会保存 HTTP 缓存。", _settings.Language);
         }
         catch (Exception ex) { LocalizationService.SetText(ClearDataStatus, $"强制刷新失败：{ex.Message}", _settings.Language); }
+    }
+
+    private async void CheckCacheButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            LocalizationService.SetText(ClearDataStatus, "正在体检缓存…", _settings.Language);
+            var report = await AppServices.ResourceCache.CheckHealthAsync();
+            ClearDataStatus.Text = string.Format(T("缓存体检完成：检查 {0} 项，清理 {1} 项（{2}）。"),
+                report.CheckedEntries, report.RemovedEntries, FormatBytes(report.RemovedBytes));
+            await RefreshCacheDashboardAsync();
+        }
+        catch (Exception ex)
+        {
+            ClearDataStatus.Text = string.Format(T("缓存体检失败：{0}"), ex.Message);
+        }
+    }
+
+    private async void ManageCacheVersionsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.IsEnabled = false;
+        try
+        {
+            var preview = await AppServices.ResourceCache.GetVersionCleanupPreviewAsync();
+            if (preview.Versions.Count == 0)
+            {
+                ClearDataStatus.Text = T("暂无可管理的版本缓存。");
+                return;
+            }
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = T("仅删除你选中的静态资源，不影响 Cookies 和登录。最近使用及近 7 天使用的版本建议保留；不会自动清理。"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            var summary = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            panel.Children.Add(summary);
+            var rows = new StackPanel { Spacing = 8 };
+            var choices = new List<(CheckBox Box, ResourceCacheVersionPreview Version)>();
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot, Title = T("管理缓存版本"), Content = panel,
+                PrimaryButtonText = T("继续"), CloseButtonText = T("取消"), DefaultButton = ContentDialogButton.Close
+            };
+            void UpdateSelection()
+            {
+                var selected = choices.Where(x => x.Box.IsChecked == true).ToArray();
+                summary.Text = string.Format(T("已选 {0} 个版本 · {1} 个文件 · 预计释放 {2}"),
+                    selected.Length, selected.Sum(x => x.Version.FileCount), FormatBytes(selected.Sum(x => x.Version.Bytes)));
+                dialog.IsPrimaryButtonEnabled = selected.Length > 0;
+            }
+            foreach (var version in preview.Versions)
+            {
+                var box = new CheckBox
+                {
+                    IsChecked = !version.RecommendKeep,
+                    Content = new TextBlock
+                    {
+                        Text = string.Format(T("{0} · {1} 个文件 · {2}\n最近使用：{3}{4}"),
+                            version.Version, version.FileCount, FormatBytes(version.Bytes),
+                            version.LastAccessAt.ToLocalTime().ToString("g"), version.RecommendKeep ? T(" · 建议保留") : ""),
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                choices.Add((box, version));
+                box.Checked += (_, _) => UpdateSelection();
+                box.Unchecked += (_, _) => UpdateSelection();
+                rows.Children.Add(box);
+            }
+            panel.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 340, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            UpdateSelection();
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var targets = choices.Where(x => x.Box.IsChecked == true).Select(x => x.Version).ToArray();
+            var confirmation = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot, Title = T("确认删除所选版本缓存？"),
+                Content = string.Format(T("版本：{0}\n将删除 {1} 个文件，预计释放 {2}。删除后不能撤销，需要时会重新联网下载。预览后新增、更新或被使用的文件会跳过。"),
+                    string.Join(", ", targets.Select(x => x.Version)), targets.Sum(x => x.FileCount),
+                    FormatBytes(targets.Sum(x => x.Bytes))),
+                PrimaryButtonText = T("确认删除"), CloseButtonText = T("取消"), DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+            var result = await AppServices.ResourceCache.DeleteVersionsAsync(preview, targets.Select(x => x.Version));
+            ClearDataStatus.Text = string.Format(T("已删除 {0} 个文件，释放 {1}；跳过 {2} 个已变化或无法删除的文件。"),
+                result.RemovedFiles, FormatBytes(result.RemovedBytes), result.SkippedFiles);
+            await RefreshCacheDashboardAsync(true);
+        }
+        catch (Exception ex)
+        {
+            ClearDataStatus.Text = string.Format(T("版本缓存管理失败：{0}"), ex.Message);
+        }
+        finally { button.IsEnabled = true; }
+    }
+
+    private async void RefreshCacheStatsButton_OnClick(object sender, RoutedEventArgs e) =>
+        await RefreshCacheDashboardAsync(refreshAggregates: true);
+
+    private void OpenCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var directory = Path.Combine(AppServices.CurrentCacheDirectory, "ManagedResources");
+            Directory.CreateDirectory(directory);
+            Process.Start(new ProcessStartInfo { FileName = directory, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ClearDataStatus.Text = string.Format(T("无法打开缓存目录：{0}"), ex.Message);
+        }
+    }
+
+    private async Task RefreshCacheDashboardAsync(bool refreshAggregates = false)
+    {
+        if (_refreshingCacheStats) return;
+        _refreshingCacheStats = true;
+        try
+        {
+            var dashboard = await AppServices.ResourceCache.GetDashboardAsync(refreshAggregates);
+            var build = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+            CacheRuntimeText.Text = string.Format(T("程序版本：{0} · 缓存监听：{1}"),
+                build?.Split('+')[0] ?? "unknown", T(AppServices.ResourceCache.IsRegistered ? "已连接" : "未连接"));
+            static string Rate(long hits, long misses) => hits + misses == 0
+                ? "0%" : $"{hits * 100d / (hits + misses):0.0}%";
+            CacheSessionText.Text = string.Format(T("本次运行：命中 {0} · 未命中 {1} · 命中率 {2}"),
+                dashboard.Session.Hits.ToString("N0"), dashboard.Session.Misses.ToString("N0"), Rate(dashboard.Session.Hits, dashboard.Session.Misses));
+            CacheCumulativeText.Text = string.Format(T("累计：命中 {0} · 未命中 {1} · 命中率 {2} · 本地交付/估算节省 {3}"),
+                dashboard.Cumulative.Hits.ToString("N0"), dashboard.Cumulative.Misses.ToString("N0"),
+                Rate(dashboard.Cumulative.Hits, dashboard.Cumulative.Misses), FormatBytes(dashboard.Cumulative.BytesServed));
+            CacheSizeText.Text = string.Format(T("静态缓存：{0} 个文件 · {1}（不设固定容量上限）"),
+                dashboard.FileCount.ToString("N0"), FormatBytes(dashboard.TotalBytes));
+            var memory = AppServices.ResourceCache.GetMemoryCacheStatistics();
+            MemoryCacheStatsText.Text = memory.Enabled
+                ? string.Format(T("内存热缓存：{0} / {1} · {2} 个资源 · 本次 RAM 命中 {3}"),
+                    FormatBytes(memory.Bytes), FormatBytes(memory.LimitBytes), memory.Entries, memory.Hits)
+                : T("内存热缓存：已关闭（仅使用磁盘缓存）");
+            var downloads = AppServices.ResourceCache.GetDownloadStatistics();
+            var state = downloads.ManuallyPaused ? "手动暂停" : downloads.Pending > 0 && downloads.ForegroundBusy ? "等待前台空闲" : downloads.Active > 0 ? "正在补齐" : "空闲";
+            CacheDownloadsText.Text = string.Format(T("后台补齐：{0} · 待办 {1} · 活跃 {2} · 本次下载 {3}\n请求合并：前台 {4} / 后台 {5} · 暂缓重试 {6} 个资源"),
+                T(state), downloads.Pending, downloads.Active, FormatBytes(downloads.DownloadedBytes),
+                downloads.ForegroundMerged, downloads.BackgroundMerged, downloads.DeferredResources);
+            var prefetch = AppServices.ResourceCache.GetPrefetchStatistics();
+            var prefetchState = !prefetch.Enabled ? "已关闭" : prefetch.SafetyPaused ? "受保护页面，已暂停" :
+                downloads.ManuallyPaused ? "手动暂停" : downloads.ForegroundBusy ? "等待前台空闲" :
+                prefetch.Page == "none" ? "等待游戏页面" :
+                !memory.Enabled ? "仅学习和补齐，未启用内存热缓存" :
+                prefetch.PredictedPage.Length == 0 ? "学习中" : "预热已就绪";
+            CachePrefetchText.Text = string.Format(T("常用页面预热：{0}\n当前 {1} · 预计 {2} · 已学习 {3} 条资源关联\n本次内存预热 {4} 个资源 · 补齐 {5} 个文件"),
+                T(prefetchState), PageName(prefetch.Page), PageName(prefetch.PredictedPage),
+                prefetch.LearnedResources, prefetch.WarmedResources, prefetch.DownloadedResources);
+            var dependency = AppServices.ResourceCache.GetDependencyPrefetchStatistics();
+            var dependencyState = !dependency.Enabled ? "已关闭" : dependency.SafetyPaused ? "受保护页面，已暂停" :
+                downloads.ManuallyPaused ? "手动暂停" : downloads.ForegroundBusy ? "等待前台空闲" :
+                !dashboard.WriteAvailability.CanWrite ? "磁盘空间不足，已暂停" : prefetch.Page == "none" ? "等待游戏页面" : "空闲";
+            CacheDependencyText.Text = string.Format(T("游戏资源预拉取：{0} · 待处理 {1}\n本次提前下载 {2} 个资源 · {3}"),
+                T(dependencyState), dependency.PendingReferences,
+                dependency.DownloadedResources, FormatBytes(dependency.DownloadedBytes));
+            CacheCategoriesText.Text = dashboard.Categories.Count == 0 ? T("分类占用：暂无数据") :
+                string.Format(T("分类占用：{0}"), string.Join(" · ", dashboard.Categories.Select(group =>
+                    $"{CategoryName(group.Name)} {FormatBytes(group.Bytes)}")));
+            CacheVersionsText.Text = dashboard.Versions.Count == 0 ? T("资源版本：暂无数据") :
+                string.Format(T("资源版本：{0}"), string.Join(" · ", dashboard.Versions.Take(8).Select(group =>
+                    $"{group.Name} {FormatBytes(group.Bytes)}"))) +
+                (dashboard.Versions.Count > 8 ? " · " + string.Format(T("另 {0} 个版本"), dashboard.Versions.Count - 8) : string.Empty);
+            var availability = dashboard.WriteAvailability;
+            CacheDriveText.Text = !availability.MeasurementAvailable
+                ? T("不限制总容量，保留 2 GiB 可用空间；当前无法读取磁盘容量，缓存仍以兼容模式运行。")
+                : availability.CanWrite
+                    ? string.Format(T("不限制总容量，保留 2 GiB 可用空间 · 磁盘可用 {0} / 总计 {1}"), FormatBytes(availability.AvailableBytes), FormatBytes(availability.TotalBytes))
+                    : string.Format(T("可用空间仅 {0}，已暂停新增缓存；已有缓存和联网加载不受影响。"), FormatBytes(availability.AvailableBytes));
+            CacheHealthText.Text = dashboard.LastHealthCheck is null
+                ? string.Format(T("尚未完成缓存体检 · 累计损坏清理 {0} 项 · 低空间暂停 {1} 次"), dashboard.Cumulative.InvalidEntries.ToString("N0"), dashboard.Cumulative.LowSpaceEvents.ToString("N0"))
+                : string.Format(T("最近体检：{0} · 检查 {1} 项 · 清理 {2} 项（{3}）"), dashboard.LastHealthCheck.CheckedAt.ToLocalTime().ToString("g"), dashboard.LastHealthCheck.CheckedEntries.ToString("N0"), dashboard.LastHealthCheck.RemovedEntries.ToString("N0"), FormatBytes(dashboard.LastHealthCheck.RemovedBytes));
+        }
+        catch (Exception ex)
+        {
+            CacheHealthText.Text = string.Format(T("缓存统计暂时不可用：{0}"), ex.Message);
+        }
+        finally { _refreshingCacheStats = false; }
+    }
+
+    internal async Task<object> ReadCacheSmokeTestDisplayAsync()
+    {
+        await RefreshCacheDashboardAsync(true);
+        return new
+        {
+            Runtime = CacheRuntimeText.Text, Session = CacheSessionText.Text,
+            Cumulative = CacheCumulativeText.Text, Size = CacheSizeText.Text,
+            HeadingSize = LocalCacheHeading.FontSize,
+            HeadingWeight = LocalCacheHeading.FontWeight.Weight,
+            ToggleHeader = LocalCacheEnabledBox.Header,
+            MemoryStatus = MemoryCacheStatsText.Text, MemoryEnabled = MemoryCacheEnabledBox.IsOn,
+            MemoryLimit = (MemoryCacheLimitBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(),
+            Downloads = CacheDownloadsText.Text, BackgroundPaused = BackgroundCachePausedBox.IsOn,
+            Prefetch = CachePrefetchText.Text, PrefetchEnabled = PagePrefetchEnabledBox.IsOn,
+            Dependency = CacheDependencyText.Text, DependencyEnabled = DependencyPrefetchEnabledBox.IsOn,
+            AutoFlipPanels = AutoFlipDockedPanelsBox.IsChecked, AutoFlipLabel = AutoFlipDockedPanelsBox.Content,
+            MemoryLimitEnabled = MemoryCacheLimitBox.IsEnabled, WarmupHeading = PageWarmupHeading.Text,
+            KeepInactiveBackdrop = KeepBackdropWhenInactiveBox.IsChecked,
+            KeepInactiveLabel = KeepBackdropWhenInactiveBox.Content
+        };
+    }
+
+    private string PageName(string page) => T(page switch
+    {
+        "home" => "首页", "quest" => "任务页面", "party" => "编队页面",
+        "inventory" => "资源列表", "blocked" => "受保护页面", _ => "未识别"
+    });
+
+    private string CategoryName(string category) => T(category switch
+    {
+        "image" => "图片", "script" => "脚本", "style" => "样式", "audio" => "音频",
+        "video" => "视频", "font" => "字体", "data" => "数据", _ => "其他"
+    });
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KiB", "MiB", "GiB"];
+        var value = (double)Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return $"{value:0.##} {units[unit]}";
     }
 
     private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
@@ -473,9 +720,7 @@ public sealed partial class SettingsWindow : Window
 
     private async Task<string?> PickFolderAsync()
     {
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var picker = new FolderPicker(AppWindow.Id);
         return (await picker.PickSingleFolderAsync())?.Path;
     }
 
@@ -495,9 +740,8 @@ public sealed partial class SettingsWindow : Window
 
     private async Task BackupAsync(bool bookmarks)
     {
-        var picker = new FileSavePicker { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Profile" };
+        var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Profile", DefaultFileExtension = ".json" };
         picker.FileTypeChoices.Add(T("JSON 备份"), [".json"]);
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
         try
@@ -511,9 +755,8 @@ public sealed partial class SettingsWindow : Window
 
     private async Task RestoreAsync(bool bookmarks)
     {
-        var picker = new FileOpenPicker();
+        var picker = new FileOpenPicker(AppWindow.Id);
         picker.FileTypeFilter.Add(".json");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSingleFileAsync();
         if (file is null) return;
         try
@@ -654,9 +897,8 @@ public sealed partial class SettingsWindow : Window
 
     private async void AddUserScriptButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker();
+        var picker = new FileOpenPicker(AppWindow.Id);
         picker.FileTypeFilter.Add(".js");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var file = await picker.PickSingleFileAsync();
         if (file is null) return;
         AddUserScriptButton.IsEnabled = false;
@@ -884,6 +1126,7 @@ public sealed partial class SettingsWindow : Window
         _settings.PacUrl = newPacUrl;
         _settings.WindowOpacity = OpacitySlider.Value;
         _settings.HighDpiOptimizationEnabled = HighDpiOptimizationBox.IsChecked == true;
+        _settings.AutoFlipDockedPanels = AutoFlipDockedPanelsBox.IsChecked == true;
         _settings.ContextMenusEnabled = ContextMenusEnabledBox.IsOn;
         _settings.ElementDraggingEnabled = ElementDraggingEnabledBox.IsOn;
         if (_settings.WindowOpacity < 1) _settings.LastTransparentOpacity = _settings.WindowOpacity;
@@ -904,6 +1147,7 @@ public sealed partial class SettingsWindow : Window
         _settings.ColorMode = (ColorMode)Math.Max(0, ColorModeBox.SelectedIndex);
         _settings.SurfaceMode = SelectedSurfaceMode();
         _settings.MaterialStrength = MaterialStrengthSlider.Value;
+        _settings.KeepBackdropWhenInactive = KeepBackdropWhenInactiveBox.IsChecked == true;
         _settings.AccentColor = AccentColorBox.Text.Trim().ToUpperInvariant();
         _settings.ShortcutBindings = _shortcutBindings.Select(x => new ShortcutBindingEntry
         {
@@ -924,6 +1168,12 @@ public sealed partial class SettingsWindow : Window
             { Name = x.Name, Address = x.Address, ContentType = x.ContentType, Base64 = x.Base64 }).ToList()
         }).ToList();
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
+        _settings.MemoryCacheEnabled = MemoryCacheEnabledBox.IsOn;
+        _settings.BackgroundCacheDownloadsPaused = BackgroundCachePausedBox.IsOn;
+        _settings.PagePrefetchEnabled = PagePrefetchEnabledBox.IsOn;
+        _settings.DependencyPrefetchEnabled = DependencyPrefetchEnabledBox.IsOn;
+        _settings.MemoryCacheLimitMiB = int.TryParse((MemoryCacheLimitBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var memoryLimit)
+            ? memoryLimit : 64;
         _settings.CookiesDirectory = cookiesDirectory.Equals(AppServices.DefaultCookiesDirectory, StringComparison.OrdinalIgnoreCase)
             ? string.Empty : cookiesDirectory;
         if (!cacheLocationChanged || !migrateCache)
@@ -943,6 +1193,11 @@ public sealed partial class SettingsWindow : Window
             var restartRequired = _restartPending;
             if (SettingsSaved is { } save) await save(restartRequired);
             else await AppServices.Settings.SaveAsync();
+            AppServices.ResourceCache.ConfigureMemoryCache(_settings.LocalCacheEnabled && _settings.MemoryCacheEnabled,
+                _settings.MemoryCacheLimitMiB);
+            AppServices.ResourceCache.SetBackgroundDownloadsPaused(_settings.BackgroundCacheDownloadsPaused);
+            AppServices.ResourceCache.ConfigurePagePrefetch(_settings.LocalCacheEnabled && _settings.PagePrefetchEnabled);
+            AppServices.ResourceCache.ConfigureDependencyPrefetch(_settings.LocalCacheEnabled && _settings.DependencyPrefetchEnabled);
             AppServices.Debug($"Settings applied; restartRequired={restartRequired}; proxyMode={_settings.ProxyMode}; cacheEnabled={_settings.LocalCacheEnabled}.");
             _restartPending = restartRequired;
             if (cacheLocationChanged && migrateCache || profileLocationChanged)

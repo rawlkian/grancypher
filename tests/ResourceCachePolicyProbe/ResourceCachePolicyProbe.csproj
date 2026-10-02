@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceCachePolicy.cs" Link="GbfResourceCachePolicy.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceCachePagePolicy.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceCacheDependencyParser.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceContentValidator.cs" Link="GbfResourceContentValidator.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceCacheRange.cs" Link="GbfResourceCacheRange.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GbfResourceMemoryCache.cs" Link="GbfResourceMemoryCache.cs" />
+  </ItemGroup>
+</Project>

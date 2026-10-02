@@ -8,7 +8,8 @@ namespace GranblueBrowser;
 public sealed partial class MainWindow
 {
     private string ProfileText(string source) => LocalizationService.Translate(source, AppServices.Settings.Current.Language);
-    private string ProfileLabel(string name) => name == ProfileService.DefaultProfile ? ProfileText("默认配置") : name;
+    private string ProfileLabel(string name) => AppServices.Profiles.DisplayName(name) ??
+        (name == ProfileService.DefaultProfile ? ProfileText("默认配置") : name);
 
     private void AccountsFlyout_OnOpening(object sender, object e)
     {
@@ -30,6 +31,9 @@ public sealed partial class MainWindow
                     catch (Exception ex) { await ShowProfileErrorAsync(ex.Message); }
                 };
                 profileMenu.Items.Add(open);
+                var rename = new MenuFlyoutItem { Text = ProfileText("更改用户配置名…") };
+                rename.Click += async (_, _) => await RenameProfileAsync(name);
+                profileMenu.Items.Add(rename);
                 var delete = new MenuFlyoutItem
                 {
                     Text = ProfileText("删除账户配置…"),
@@ -64,6 +68,31 @@ public sealed partial class MainWindow
         using var process = Process.Start(launch) ?? throw new InvalidOperationException("无法启动新的浏览器窗口。");
     }
 
+    private async Task RenameProfileAsync(string profile)
+    {
+        var name = new TextBox { Header = ProfileText("用户配置名"), Text = ProfileLabel(profile), MaxLength = 48 };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(name);
+        panel.Children.Add(new TextBlock
+        {
+            Text = ProfileText("仅更改显示名称，不改变用户配置目录、Cookies 或启动标识。"), TextWrapping = TextWrapping.Wrap
+        });
+        panel.Children.Add(error);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot, Title = ProfileText("更改用户配置名"), Content = panel,
+            PrimaryButtonText = ProfileText("保存"), CloseButtonText = ProfileText("取消"),
+            DefaultButton = ContentDialogButton.Primary, RequestedTheme = RootGrid.ActualTheme
+        };
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            try { AppServices.Profiles.Rename(profile, name.Text); }
+            catch (Exception ex) { error.Text = ProfileText(ex.Message); args.Cancel = true; }
+        };
+        await dialog.ShowAsync();
+    }
+
     private async Task CreateProfileAsync()
     {
         var name = new TextBox { Header = ProfileText("账户名称"), MaxLength = 48 };
@@ -80,7 +109,7 @@ public sealed partial class MainWindow
         };
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            try { AppServices.Profiles.Create(name.Text, AppServices.Settings.Current.Language); }
+            try { AppServices.Profiles.CreateNamedProfile(name.Text, AppServices.Settings.Current.Language); }
             catch (Exception ex) { error.Text = ProfileText(ex.Message); args.Cancel = true; }
         };
         await dialog.ShowAsync();
@@ -92,7 +121,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(new TextBlock
         {
-            Text = string.Format(ProfileText("将直接删除账户“{0}”的整个配置文件夹及 Cookies 资料，此操作不可撤销。"), name),
+            Text = string.Format(ProfileText("将直接删除账户“{0}”的整个配置文件夹及 Cookies 资料，此操作不可撤销。"), ProfileLabel(name)),
             TextWrapping = TextWrapping.Wrap
         });
         panel.Children.Add(new TextBlock { Text = AppServices.Profiles.ProfileDirectory(name), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });

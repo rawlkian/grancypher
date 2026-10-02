@@ -11,6 +11,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     private sealed class ProfileLocation
     {
         public string? Directory { get; set; }
+        public string? DisplayName { get; set; }
         public string? PendingDirectory { get; set; }
         public ProfileRelocationMode PendingMode { get; set; }
         public bool CookiesCoLocated { get; set; }
@@ -19,7 +20,8 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     }
 
     private readonly string _dataDirectory = dataDirectory ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grancypher");
+    private string ProfileRoot => Path.Combine(_dataDirectory, "Profiles");
     public const string DefaultProfile = "Default";
     public static bool IsValidName(string name) => name.Length is > 0 and <= 48 &&
         name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') &&
@@ -42,22 +44,29 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
                 var name = Path.GetFileName(path)[9..^5];
                 if (IsValidName(name) && !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
             }
-            var profileRoot = Path.Combine(directory, "Profiles");
-            if (Directory.Exists(profileRoot))
+        }
+        var profileRoot = ProfileRoot;
+        if (Directory.Exists(profileRoot))
+        {
+            var mappedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var locationFile in Directory.EnumerateFiles(profileRoot, "*.location.json"))
             {
-                foreach (var path in Directory.EnumerateDirectories(profileRoot))
-                {
-                    var name = Path.GetFileName(path);
-                    if (IsValidName(name) && File.Exists(Path.Combine(path, "settings.json")) &&
-                        !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
-                }
-                foreach (var locationFile in Directory.EnumerateFiles(profileRoot, "*.location.json"))
-                {
-                    var profileName = Path.GetFileName(locationFile)[..^".location.json".Length];
-                    if (IsValidName(profileName) && ReadLocation(profileName).Directory is { } externalDirectory &&
-                        File.Exists(Path.Combine(externalDirectory, "settings.json")) &&
-                        !names.Contains(profileName, StringComparer.OrdinalIgnoreCase)) names.Add(profileName);
-                }
+                var profileName = Path.GetFileName(locationFile)[..^".location.json".Length];
+                if (!IsValidName(profileName)) continue;
+                var mappedDirectory = ReadLocation(profileName).Directory;
+                if (mappedDirectory is not null) mappedDirectories.Add(Path.GetFullPath(mappedDirectory));
+                mappedDirectory ??= Path.Combine(profileRoot, profileName);
+                if (File.Exists(Path.Combine(mappedDirectory, "settings.json")) &&
+                    !names.Contains(profileName, StringComparer.OrdinalIgnoreCase)) names.Add(profileName);
+            }
+            foreach (var path in Directory.EnumerateDirectories(profileRoot))
+            {
+                // A relocated folder is owned by its stable profile identifier,
+                // not by whichever label happens to be its directory name.
+                if (mappedDirectories.Contains(Path.GetFullPath(path))) continue;
+                var name = Path.GetFileName(path);
+                if (IsValidName(name) && File.Exists(Path.Combine(path, "settings.json")) &&
+                    !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
             }
         }
         return names.OrderBy(x => x == DefaultProfile ? 0 : 1).ThenBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -76,10 +85,68 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         name = ResolveName(name);
         var location = ReadLocation(name);
         return string.IsNullOrWhiteSpace(location.Directory)
-            ? Path.Combine(directory, "Profiles", name) : Path.GetFullPath(location.Directory);
+            ? Path.Combine(ProfileRoot, name) : Path.GetFullPath(location.Directory);
     }
 
-    private string LocationPath(string name) => Path.Combine(directory, "Profiles", name + ".location.json");
+    private string LocationPath(string name) => Path.Combine(ProfileRoot, name + ".location.json");
+
+    public string? DisplayName(string name) => ReadLocation(ResolveName(name)).DisplayName;
+
+    public void Rename(string name, string displayName)
+    {
+        name = ResolveName(name);
+        displayName = ValidateDisplayName(displayName);
+        var location = ReadLocation(name);
+        location.DisplayName = displayName;
+        // Labels do not change the identity used by processes, leases or folders.
+        WriteLocation(name, location);
+    }
+
+    private static string ValidateDisplayName(string displayName)
+    {
+        displayName = displayName.Trim();
+        if (displayName.Length is < 1 or > 48 || displayName.Any(char.IsControl))
+            throw new ArgumentException("用户配置名须为 1–48 个字符，不能包含控制字符。");
+        return displayName;
+    }
+
+    public string CreateNamedProfile(string displayName, AppLanguage language)
+    {
+        displayName = ValidateDisplayName(displayName);
+        if (List().Any(profile => (DisplayName(profile) ?? profile).Equals(displayName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("该账户配置已存在。");
+        var identity = "Account_" + Guid.NewGuid().ToString("N");
+        Create(identity, language);
+        Rename(identity, displayName);
+        return identity;
+    }
+
+    public static AppSettings ValidateExistingConfiguration(string folder)
+    {
+        try
+        {
+            var json = File.ReadAllText(Path.Combine(folder, "settings.json"));
+            using var document = JsonDocument.Parse(json);
+            var properties = typeof(AppSettings).GetProperties().Where(p => p.CanWrite).ToDictionary(p => p.Name);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.EnumerateObject().Any(p => properties.ContainsKey(p.Name)))
+                throw new JsonException();
+            foreach (var property in document.RootElement.EnumerateObject())
+                if (properties.TryGetValue(property.Name, out var info) &&
+                    property.Value.ValueKind == JsonValueKind.Null && Nullable.GetUnderlyingType(info.PropertyType) is null)
+                    throw new JsonException();
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, new JsonSerializerOptions
+            { Converters = { new JsonStringEnumConverter() } }) ?? throw new JsonException();
+            foreach (var property in properties.Values.Where(p => p.PropertyType.IsEnum))
+                if (!Enum.IsDefined(property.PropertyType, property.GetValue(settings)!)) throw new JsonException();
+            SettingsService.Normalize(settings);
+            return settings;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or NullReferenceException)
+        {
+            throw new ArgumentException("所选目录的用户配置文件无效。", nameof(folder), ex);
+        }
+    }
 
     private ProfileLocation ReadLocation(string name)
     {
@@ -113,29 +180,24 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         }
         if (!Path.IsPathFullyQualified(target) || target.StartsWith(@"\\", StringComparison.Ordinal) ||
             ContainsPath(source, target) || ContainsPath(target, source) ||
-            ContainsPath(target, directory) || ContainsPath(directory, target) ||
-            ContainsPath(target, _dataDirectory))
-            throw new ArgumentException("请选择独立的本机空文件夹，不能包含程序、其他账户或缓存目录。");
-        foreach (var other in List().Where(other => !other.Equals(name, StringComparison.OrdinalIgnoreCase)))
-        {
-            var otherDirectory = ProfileDirectory(other);
-            if (ContainsPath(target, otherDirectory) || ContainsPath(otherDirectory, target) ||
-                ContainsPath(target, GetCookiesDirectory(other)) || ContainsPath(GetCookiesDirectory(other), target) ||
-                ContainsPath(target, GetCacheDirectory(other)) || ContainsPath(GetCacheDirectory(other), target))
-                throw new ArgumentException("目标文件夹与其他账户或缓存目录重叠。");
-        }
+            ContainsPath(target, directory))
+            throw new ArgumentException("不能选择程序根目录或其父目录，也不能让新旧配置目录互相包含。");
         var targetSettings = Path.Combine(target, "settings.json");
         if (mode == ProfileRelocationMode.Existing)
         {
             if (!File.Exists(targetSettings)) throw new ArgumentException("所选目录中没有用户配置文件。", nameof(selectedDirectory));
-            using var document = JsonDocument.Parse(File.ReadAllText(targetSettings));
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-                throw new ArgumentException("所选目录的用户配置文件无效。", nameof(selectedDirectory));
+            ValidateExistingConfiguration(target);
         }
         else if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
             throw new ArgumentException("请选择空文件夹，避免覆盖已有资料。");
         try { EnsureNoLinkedAncestor(target); }
         catch (IOException) { throw new ArgumentException("不能使用链接或重定向的文件夹。"); }
+        // Choosing another existing account is allowed. Preserve its identity in
+        // the registry so a second reference does not hide it from the menu.
+        if (mode == ProfileRelocationMode.Existing)
+            foreach (var owner in List().Where(other => !other.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray())
+                if (ProfileDirectory(owner).Equals(target, StringComparison.OrdinalIgnoreCase))
+                    WriteLocation(owner, ReadLocation(owner));
         var location = ReadLocation(name);
         location.PendingDirectory = target;
         location.PendingMode = mode;
@@ -149,6 +211,37 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         return location.PendingDirectory is null ? null : location.PendingMode;
     }
     public bool UsesCoLocatedCookies(string name) => ReadLocation(ResolveName(name)).CookiesCoLocated;
+
+    public void EnsureCoLocatedCookies(string name, string configuredCookies)
+    {
+        name = ResolveName(name);
+        var location = ReadLocation(name);
+        if (location.CookiesCoLocated) return;
+        using var lease = AcquireLease(name, exclusive: true);
+        var target = Path.Combine(ProfileDirectory(name), "WebView2");
+        var source = Path.GetFullPath(configuredCookies);
+        if (!source.Equals(target, StringComparison.OrdinalIgnoreCase) && Directory.Exists(source))
+        {
+            ValidateDataDeletion(name, source, cache: false);
+            EnsureNoLinkedAncestor(target);
+            // Never merge two existing logins or overwrite an unrelated profile.
+            if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+                throw new IOException("配置目录已有 Cookies 资料，无法自动合并，请先检查两个目录。");
+            CopyDirectory(source, target);
+            // Keep the old source intact. Only switch after the copy succeeds.
+        }
+        var settingsPath = Path.Combine(ProfileDirectory(name), "settings.json");
+        if (File.Exists(settingsPath))
+        {
+            var settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+            settings["CookiesDirectory"] = target;
+            var temporary = settingsPath + ".cookies-migration.tmp";
+            File.WriteAllText(temporary, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temporary, settingsPath, true);
+        }
+        location.CookiesCoLocated = true;
+        WriteLocation(name, location);
+    }
 
     public void ScheduleCacheCopy(string name, string source, string target)
     {
@@ -221,7 +314,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         return true;
     }
 
-    public bool TryCompletePendingRelocation(string name)
+    public bool TryCompletePendingRelocation(string name, Action<int, int>? progress = null)
     {
         name = ResolveName(name);
         var location = ReadLocation(name);
@@ -236,9 +329,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         {
             var existingSettings = Path.Combine(target, "settings.json");
             if (!File.Exists(existingSettings)) throw new IOException("所选目录中没有用户配置文件。");
-            using var document = JsonDocument.Parse(File.ReadAllText(existingSettings));
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-                throw new IOException("所选目录的用户配置文件无效。");
+            ValidateExistingConfiguration(target);
             location.Directory = target;
             location.PendingDirectory = null;
             location.CookiesCoLocated = true;
@@ -292,9 +383,9 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         if (separateCookies) ValidateDataDeletion(name, sourceCookies, cache: false);
         Directory.CreateDirectory(target);
         if (!File.Exists(marker)) File.WriteAllText(marker, name);
-        CopyDirectory(source, target);
+        CopyDirectory(source, target, progress: progress);
         if (separateCookies)
-            CopyDirectory(sourceCookies, targetCookies);
+            CopyDirectory(sourceCookies, targetCookies, progress: progress);
         var settingsPath = Path.Combine(target, "settings.json");
         var settings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
         settings["CookiesDirectory"] = targetCookies;
@@ -374,7 +465,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     public FileStream AcquireLease(string name, bool exclusive = false)
     {
         name = ResolveName(name);
-        var lockDirectory = Path.Combine(directory, ".profile-locks");
+        var lockDirectory = Path.Combine(_dataDirectory, ".profile-locks");
         Directory.CreateDirectory(lockDirectory);
         return new FileStream(Path.Combine(lockDirectory, name + ".lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, exclusive ? FileShare.None : FileShare.ReadWrite);
@@ -394,7 +485,8 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
         var json = JsonSerializer.Serialize(new AppSettings
         {
-            Language = language, CookiesDirectory = Path.Combine(ProfileDirectory(name), "WebView2")
+            Language = language,
+            CookiesDirectory = Path.Combine(ProfileDirectory(name), "WebView2")
         }, options);
         Directory.CreateDirectory(ProfileDirectory(name));
         // Never clone Cookies paths or login state from the currently active account.
@@ -445,7 +537,7 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         if (!File.Exists(source)) throw new FileNotFoundException("账户配置不存在。");
         var profileDirectory = ProfileDirectory(name);
         ValidateProfileFolderDeletion(name, profileDirectory, deleteCache);
-        var originalDirectory = Path.Combine(directory, "Profiles", name);
+        var originalDirectory = Path.Combine(ProfileRoot, name);
         if (!originalDirectory.Equals(profileDirectory, StringComparison.OrdinalIgnoreCase) && Directory.Exists(originalDirectory))
             ValidateProfileFolderDeletion(name, originalDirectory, deleteCache);
         var cookiesDirectory = GetCookiesDirectory(name);
@@ -505,12 +597,12 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
 
     private void ValidateProfileFolderDeletion(string name, string target, bool deleteCache)
     {
-        var root = Path.GetFullPath(Path.Combine(directory, "Profiles"));
+        var root = Path.GetFullPath(ProfileRoot);
         var resolved = Path.GetFullPath(target);
         var registeredExternal = ReadLocation(name).Directory;
         var isExternal = registeredExternal is not null &&
             resolved.Equals(Path.GetFullPath(registeredExternal), StringComparison.OrdinalIgnoreCase) &&
-            !ContainsPath(directory, resolved);
+            !ContainsPath(resolved, directory) && !ContainsPath(resolved, _dataDirectory);
         if (!isExternal && (!ContainsPath(root, resolved) || resolved.Equals(root, StringComparison.OrdinalIgnoreCase) ||
             Directory.GetParent(resolved)?.FullName != root))
             throw new InvalidOperationException("配置文件夹包含共享资料或路径不安全，无法删除。");

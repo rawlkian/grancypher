@@ -8,7 +8,7 @@ public static class AppServices
     private static string SettingsFileName => "settings.json";
     public static string ConfigurationDirectory => Profiles.ProfileDirectory(ProfileName);
     public static string DefaultDataDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GranblueBrowser");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grancypher");
     public static string DefaultCacheDirectory { get; } = Path.Combine(DefaultDataDirectory, "Cache");
     public static string DefaultCookiesDirectory => Path.Combine(ConfigurationDirectory, "WebView2");
     public static bool DebugEnabled => DebugLogService.IsEnabled(ConfigurationDirectory);
@@ -23,6 +23,8 @@ public static class AppServices
     public static SettingsService Settings { get; private set; } = new(ConfigurationDirectory, SettingsFileName);
     public static BrowserEnvironmentService BrowserEnvironment { get; private set; } =
         new(DefaultCookiesDirectory, DefaultCacheDirectory, Settings);
+    public static GbfResourceCacheService ResourceCache { get; private set; } =
+        new(DefaultCacheDirectory);
     public static ExtensionService Extensions { get; } = new();
 
     public static async Task InitializeAsync()
@@ -34,7 +36,6 @@ public static class AppServices
             CacheCopyCompleted = Profiles.TryCompletePendingCacheCopy(ProfileName);
         }
         catch (IOException ex) { DataMigrationError = ex.Message; Log($"Profile relocation delayed: {ex}"); }
-        _profileLease ??= Profiles.AcquireLease(ProfileName);
         Directory.CreateDirectory(ConfigurationDirectory);
         var settingsPath = Path.Combine(ConfigurationDirectory, SettingsFileName);
         var welcomePending = Path.Combine(ConfigurationDirectory, $"welcome-pending.{ProfileName}.flag");
@@ -46,6 +47,17 @@ public static class AppServices
         Settings = new SettingsService(ConfigurationDirectory, SettingsFileName);
         await Settings.LoadAsync();
         MigrateLegacyStorageSetting(Settings.Current);
+        try
+        {
+            Profiles.EnsureCoLocatedCookies(ProfileName,
+                ResolveStorageDirectory(Settings.Current.CookiesDirectory, DefaultCookiesDirectory));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            DataMigrationError = ex.Message;
+            Log($"Cookies co-location delayed: {ex}");
+        }
+        _profileLease ??= Profiles.AcquireLease(ProfileName);
         if (Profiles.UsesCoLocatedCookies(ProfileName))
             Settings.Current.CookiesDirectory = DefaultCookiesDirectory;
         CurrentCacheDirectory = ResolveStorageDirectory(Settings.Current.CacheDirectory, DefaultCacheDirectory);
@@ -53,6 +65,12 @@ public static class AppServices
         Directory.CreateDirectory(CurrentCacheDirectory);
         Directory.CreateDirectory(CurrentCookiesDirectory);
         BrowserEnvironment = new BrowserEnvironmentService(CurrentCookiesDirectory, CurrentCacheDirectory, Settings);
+        ResourceCache = new GbfResourceCacheService(CurrentCacheDirectory);
+        ResourceCache.ConfigureMemoryCache(Settings.Current.LocalCacheEnabled && Settings.Current.MemoryCacheEnabled,
+            Settings.Current.MemoryCacheLimitMiB);
+        ResourceCache.SetBackgroundDownloadsPaused(Settings.Current.BackgroundCacheDownloadsPaused);
+        ResourceCache.ConfigurePagePrefetch(Settings.Current.LocalCacheEnabled && Settings.Current.PagePrefetchEnabled);
+        ResourceCache.ConfigureDependencyPrefetch(Settings.Current.LocalCacheEnabled && Settings.Current.DependencyPrefetchEnabled);
         if (!IsFirstRun) await Settings.SaveAsync();
     }
 

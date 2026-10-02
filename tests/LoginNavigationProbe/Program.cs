@@ -52,6 +52,58 @@ internal static class Program
                 await PageCustomizationService.ProtectIdentityDialogResizeAsync(core, true);
                 await NavigateAsync(core, () => _ = core.ExecuteScriptAsync("location.href = 'complete.html'"));
                 Check(core.Source.EndsWith("/complete.html"), "Login completion navigation is allowed while resize protection is active");
+                core.SetVirtualHostNameToFolderMapping("game.granbluefantasy.jp", Path.Combine(AppContext.BaseDirectory, "fixtures"),
+                    CoreWebView2HostResourceAccessKind.DenyCors);
+                var sizeChanges = 0;
+                var widthReports = new List<string>();
+                core.WebMessageReceived += (_, message) =>
+                {
+                    var text = message.TryGetWebMessageAsString();
+                    if (text == "grancypher:game-size-changed") sizeChanges++;
+                    if (text.StartsWith("grancypher:game-width:")) widthReports.Add(text);
+                };
+                await NavigateAsync(core, () => core.Navigate("https://game.granbluefantasy.jp/game-size.html"));
+                await Task.Delay(600);
+                foreach (var (zoom, width) in new[] { ("", 481d), ("0.5", 241d), ("", 481d), ("1.5", 721d), ("", 481d) })
+                {
+                    var changesBefore = sizeChanges;
+                    await core.ExecuteScriptAsync($"document.getElementById('mobage-game-container').style.zoom = '{zoom}'");
+                    await Task.Delay(600);
+                    Check(sizeChanges > changesBefore, "Every Size transition triggers host fitting, including removing inline zoom for the middle preset");
+                    var size = await PageCustomizationService.ReapplyAsync(core);
+                    Check(size is not null && Math.Abs(size.Value.ContentWidth - width) <= 1,
+                        $"Content width measured correctly at Size zoom '{zoom}'");
+                }
+                var beforeContentResize = sizeChanges;
+                await core.ExecuteScriptAsync("document.getElementById('wrapper').style.width = '320px'");
+                await Task.Delay(750);
+                Check(sizeChanges > beforeContentResize, "Changing content width triggers fitting even when host computed zoom is unchanged");
+                foreach (var (zoom, width) in new[] { ("0.5", 161d), ("", 321d), ("1.5", 481d), ("0.5", 161d), ("", 321d) })
+                {
+                    var changesBefore = sizeChanges;
+                    await core.ExecuteScriptAsync($"document.getElementById('wrapper').style.zoom = '{zoom}'");
+                    await Task.Delay(750);
+                    var size = await PageCustomizationService.ReapplyAsync(core);
+                    Check(sizeChanges > changesBefore && size is not null && Math.Abs(size.Value.ContentWidth - width) <= 1,
+                        $"Nested game zoom '{zoom}' fits correctly, including the smallest preset below the old 300px cutoff");
+                }
+                var priorWidthReports = widthReports.Count;
+                await NavigateAsync(core, () => core.Navigate("https://game.granbluefantasy.jp/game-size-with-menu.html"));
+                await Task.Delay(750);
+                var initialMenuSize = await PageCustomizationService.ReapplyAsync(core);
+                Check(initialMenuSize is not null && initialMenuSize.Value.ContentWidth == 481 && widthReports.Count > priorWidthReports,
+                    "Initial layout reports only game width even with a visible right menu and unrelated preceding element");
+                priorWidthReports = widthReports.Count;
+                // A Size change may rebuild the container and reset observer state.
+                await core.ExecuteScriptAsync("""
+                    document.getElementById('mobage-game-container').outerHTML =
+                        '<div id="mobage-game-container" class="slide-menu" style="zoom:1"><div id="wrapper">Small game</div><nav class="game-menu">Menu</nav></div>';
+                    """);
+                await Task.Delay(750);
+                var rebuiltMenuSize = await PageCustomizationService.ReapplyAsync(core);
+                Check(rebuiltMenuSize is not null && rebuiltMenuSize.Value.ContentWidth == 321 &&
+                    widthReports.Skip(priorWidthReports).Any(text => text.StartsWith("grancypher:game-width:321.00:")),
+                    "Rebuilding the first-preset container still reports its new width for native automatic fitting");
                 Console.WriteLine("PASS: Login resize/navigation integration; isolated profile: " + profile);
                 exitCode = 0;
             }

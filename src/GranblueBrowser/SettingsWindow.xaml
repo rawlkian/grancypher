@@ -140,6 +140,8 @@
                                 <Slider x:Name="OpacitySlider" Minimum="0.35" Maximum="1" StepFrequency="0.05" />
                                 <CheckBox x:Name="HighDpiOptimizationBox" Content="高分辨率优化" />
                                 <TextBlock Text="按系统缩放比例调整独立窗口尺寸；游戏画面缩放不受影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <CheckBox x:Name="AutoFlipDockedPanelsBox" Content="边缘空间不足时，附属面板自动换边" />
+                                <TextBlock Text="默认开启，应用后生效。主窗口靠近屏幕边缘时，下太郎、吸附的悬浮书签栏等面板会自动移到空间较充足的一侧。关闭后保持选定侧的贴边吸附和宽度，空间不足时允许部分超出屏幕。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="侧边菜单栏" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="SidebarSideBox" HorizontalAlignment="Stretch">
                                     <ComboBoxItem Content="右侧" />
@@ -181,6 +183,8 @@
                                         <TextBlock x:Name="MaterialStrengthText" Grid.Column="1" Width="38" Text="100%" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
                                     </Grid>
                                 </StackPanel>
+                                <CheckBox x:Name="KeepBackdropWhenInactiveBox" Content="窗口未激活时保持材质效果" />
+                                <TextBlock Text="默认关闭。开启后，Mica、Mica Alt 和亚克力在切换到其他窗口时仍保持材质效果和设定强度，不因失去焦点而变成不透明背景。应用后生效；系统关闭透明效果、省电模式或设备不支持时仍可能使用纯色背景。普通窗口透明度不受此开关影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                             </StackPanel>
                         </Border>
 
@@ -341,11 +345,60 @@
                                     <Button Grid.Column="2" Content="恢复默认" Click="DefaultCacheDirectoryButton_OnClick" />
                                 </Grid>
                                 <TextBlock x:Name="DataDirectoryHint" Text="缓存目录更改将在重启后生效；已有缓存不会自动移动或删除。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <ToggleSwitch x:Name="LocalCacheEnabledBox" Header="本地网络缓存" OffContent="关闭" OnContent="开启" />
-                                <TextBlock Text="默认关闭；关闭时绕过 HTTP 缓存，同时保留 Cookies 和登录状态。切换后重启生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock x:Name="LocalCacheHeading" Text="GBF 静态资源缓存" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,4,0,0" />
+                                <ToggleSwitch x:Name="LocalCacheEnabledBox" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="默认开启。把已加载的游戏资源保存到磁盘，减少重复下载；不限制总容量，保留 2 GiB 可用空间。关闭后仍使用浏览器自身的缓存。此开关更改后需重启。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="内存热缓存（可选）" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,12,0,0" />
+                                <ToggleSwitch x:Name="MemoryCacheEnabledBox" OffContent="关闭" OnContent="开启" />
+                                <ComboBox x:Name="MemoryCacheLimitBox" Header="内存缓存容量上限">
+                                    <ComboBoxItem Content="32 MiB" Tag="32" />
+                                    <ComboBoxItem Content="64 MiB" Tag="64" />
+                                    <ComboBoxItem Content="128 MiB" Tag="128" />
+                                </ComboBox>
+                                <TextBlock Text="默认关闭。把常用的小资源留在内存中，减少磁盘读取；音视频仍从磁盘读取。应用后生效，关闭不会删除磁盘缓存。上限只针对缓存内容，不是整个程序的内存占用。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Border Padding="10" Margin="0,8,0,0" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="5">
+                                  <StackPanel Spacing="8">
+                                <TextBlock Text="提前准备游戏资源" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <TextBlock Text="下面两项都默认关闭，可分别开启；需启用 GBF 静态资源缓存。应用后生效，不会自动操作游戏，可能增加下载流量，不保证零封号风险。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="游戏资源预拉取" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="DependencyPrefetchEnabledBox" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="提前下载：从当前页面已加载的资源中找出明确关联的图片、脚本等，在空闲时下载缺失文件。已有文件不重复下载，无需开启内存热缓存。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock x:Name="PageWarmupHeading" Text="常用页面预热" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,4,0,0" />
+                                <ToggleSwitch x:Name="PagePrefetchEnabledBox" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="提前准备：根据常用页面的切换，准备已经用过的小资源。配合内存热缓存，可提前把本地文件放入内存；未开启内存热缓存时仅学习和补齐已知缺失文件，不会发现新资源。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="两项都只处理小资源，不预取音视频；游戏加载时让出带宽，战斗、抽卡、商店和未知游戏页面会暂停。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                  </StackPanel>
+                                </Border>
+                                <TextBlock Text="暂停后台资源下载" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,8,0,0" />
+                                <ToggleSwitch x:Name="BackgroundCachePausedBox" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="开启后暂停音视频补齐、游戏资源预拉取和常用页面预热；游戏正常联网和已有缓存读取不受影响。应用后生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="除磁盘缓存主开关和目录更改外，以上选项应用后立即生效。统计显示当前实际运行状态，尚未应用的选择不会立即改变它。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Border Padding="10" Margin="0,8,0,0" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="5">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="缓存统计" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                        <TextBlock x:Name="CacheRuntimeText" Tag="user-content" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheSessionText" Text="正在读取本次运行统计…" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheCumulativeText" Text="正在读取累计统计…" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheSizeText" Text="正在统计缓存容量…" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="MemoryCacheStatsText" Tag="user-content" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheDownloadsText" Tag="user-content" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CachePrefetchText" Tag="user-content" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheDependencyText" Tag="user-content" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheCategoriesText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheVersionsText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheDriveText" Text="不限制总容量，始终保留至少 2 GiB 可用空间。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="CacheHealthText" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button Content="刷新统计" Click="RefreshCacheStatsButton_OnClick" />
+                                            <Button Content="打开缓存目录" Click="OpenCacheDirectoryButton_OnClick" />
+                                            <Button Content="管理缓存版本…" Click="ManageCacheVersionsButton_OnClick" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                                 <TextBlock Text="更新缓存会让当前游戏窗口绕过缓存重新加载一次；不会清除 Cookies。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="更新缓存 / 强制刷新" Click="RefreshCacheButton_OnClick" />
+                                    <Button Content="体检缓存" Click="CheckCacheButton_OnClick" />
                                     <Button Content="仅清除缓存" Click="ClearCacheButton_OnClick" />
                                 </StackPanel>
                                 <TextBlock Text="以下清除操作会影响全部游戏窗口；清除 Cookies 后可能需要重新登录。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />

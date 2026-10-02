@@ -13,6 +13,8 @@ public sealed class AppSettings
     public double WindowOpacity { get; set; } = 1.0;
     public double LastTransparentOpacity { get; set; } = 0.8;
     public bool HighDpiOptimizationEnabled { get; set; } = true;
+    public bool AutoFlipDockedPanels { get; set; } = true;
+    public bool KeepBackdropWhenInactive { get; set; }
     public bool ContextMenusEnabled { get; set; }
     public bool ElementDraggingEnabled { get; set; }
     public bool SidebarOnLeft { get; set; }
@@ -62,7 +64,12 @@ public sealed class AppSettings
     public string ShortcutBookmarkId { get; set; } = string.Empty;
     public List<UserScriptEntry> UserScripts { get; set; } = [];
     public bool StartInSplitView { get; set; }
-    public bool LocalCacheEnabled { get; set; }
+    public bool LocalCacheEnabled { get; set; } = true;
+    public bool MemoryCacheEnabled { get; set; }
+    public int MemoryCacheLimitMiB { get; set; } = 64;
+    public bool BackgroundCacheDownloadsPaused { get; set; }
+    public bool PagePrefetchEnabled { get; set; }
+    public bool DependencyPrefetchEnabled { get; set; }
     public string CacheDirectory { get; set; } = string.Empty;
     public string CookiesDirectory { get; set; } = string.Empty;
     [Obsolete("Kept only to migrate settings created before storage was separated.")]

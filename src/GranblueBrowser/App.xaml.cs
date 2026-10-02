@@ -27,6 +27,8 @@ public partial class App : Application
         }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
+            try { AppServices.ResourceCache.FlushAsync().GetAwaiter().GetResult(); }
+            catch (Exception ex) { AppServices.Debug($"Final cache statistics flush failed: {ex.Message}"); }
             AppServices.Log("Process exiting.");
             _debugHeartbeat.Dispose();
         };
@@ -67,6 +69,11 @@ public partial class App : Application
             }
             await AppServices.InitializeAsync();
             AppServices.Log("App services initialized.");
+            if (commandLine.Contains("--cache-smoke-test", StringComparer.OrdinalIgnoreCase))
+            {
+                await RunCacheSmokeTestAsync();
+                return;
+            }
             if (AppServices.IsFirstRun)
             {
                 _welcomeWindow = new WelcomeWindow();
@@ -126,8 +133,18 @@ public partial class App : Application
         var panel = new Microsoft.UI.Xaml.Controls.StackPanel { Spacing = 18, Padding = new Thickness(24) };
         panel.Children.Add(progressText);
         panel.Children.Add(progressBar);
-        _migrationWindow = new Window { Title = "Grancypher · 资料迁移", Content = panel };
-        _migrationWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(460, 170));
+        var root = new Microsoft.UI.Xaml.Controls.Grid();
+        var scroll = new Microsoft.UI.Xaml.Controls.ScrollViewer
+        {
+            Content = panel,
+            HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Auto
+        };
+        root.Children.Add(scroll);
+        _migrationWindow = new Window { Title = T("Grancypher · 资料迁移"), Content = root };
+        _migrationWindow.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
+        var scale = Interop.WindowInterop.GetDpiScale(WinRT.Interop.WindowNative.GetWindowHandle(_migrationWindow));
+        _migrationWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(640 * scale), (int)(480 * scale)));
         _migrationWindow.Activate();
 
         var waitIndex = Array.FindIndex(commandLine, item => item.Equals("--wait-for-pid", StringComparison.OrdinalIgnoreCase));
@@ -145,7 +162,16 @@ public partial class App : Application
                 progressText.Text = T("正在迁移用户配置与缓存…");
                 var result = await Task.Run(() =>
                 {
-                    var movedProfile = AppServices.Profiles.TryCompletePendingRelocation(AppServices.ProfileName);
+                    var movedProfile = AppServices.Profiles.TryCompletePendingRelocation(AppServices.ProfileName, (done, total) =>
+                    {
+                        if (done < total && done % 16 != 0) return;
+                        _migrationWindow.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            progressBar.IsIndeterminate = total == 0;
+                            if (total > 0) progressBar.Value = done * 100.0 / total;
+                            progressText.Text = string.Format(T("正在复制用户配置与 Cookies：{0} / {1} 个文件"), done, total);
+                        });
+                    });
                     var copiedCache = AppServices.Profiles.TryCompletePendingCacheCopy(AppServices.ProfileName, (done, total) =>
                     {
                         if (done < total && done % 16 != 0) return;
@@ -163,7 +189,7 @@ public partial class App : Application
                 progressText.Text = T("资料迁移完成。");
                 var completed = new Microsoft.UI.Xaml.Controls.ContentDialog
                 {
-                    XamlRoot = panel.XamlRoot,
+                    XamlRoot = root.XamlRoot,
                     Title = T("迁移完成，需要重新启动"),
                     Content = T(result.movedProfile && result.copiedCache
                         ? "用户配置目录处理和缓存迁移已完成。点击确定后重新启动程序。"
@@ -194,7 +220,7 @@ public partial class App : Application
                 AppServices.Log($"Migration failed: {ex}");
                 var error = new Microsoft.UI.Xaml.Controls.ContentDialog
                 {
-                    XamlRoot = panel.XamlRoot,
+                    XamlRoot = root.XamlRoot,
                     Title = T("迁移未完成"),
                     Content = T(ex.Message),
                     PrimaryButtonText = T("重试"),

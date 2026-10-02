@@ -7,7 +7,8 @@
     <AssemblyName>Grancypher</AssemblyName>
     <Product>Grancypher</Product>
     <Title>Grancypher</Title>
-    <Version>0.2.3</Version>
+    <Version>0.3.0</Version>
+    <InformationalVersion>0.3.0</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\GranblueLogo.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -32,6 +33,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
   </ItemGroup>
 

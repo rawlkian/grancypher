@@ -1,12 +1,13 @@
 using GranblueBrowser.Interop;
 using GranblueBrowser.Models;
 using GranblueBrowser.Services;
+using System.Diagnostics;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.Graphics;
-using Windows.Storage.Pickers;
+using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace GranblueBrowser;
@@ -18,6 +19,7 @@ public sealed partial class WelcomeWindow : Window
     private uint? _dragPointerId;
     private PointInt32 _dragStartCursor;
     private PointInt32 _dragStartWindow;
+    private ProfileRelocationMode _profileMode = ProfileRelocationMode.Move;
 
     public WelcomeWindow(bool reopenedFromSettings = false)
     {
@@ -53,11 +55,10 @@ public sealed partial class WelcomeWindow : Window
             WelcomeSteps.Spacing = 8;
         }
         RootGrid.RequestedTheme = ElementTheme.Light;
-        DataDirectoryBox.Text = !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CookiesDirectory)
-            ? AppServices.Settings.Current.CookiesDirectory : AppServices.DefaultCookiesDirectory;
+        DataDirectoryBox.Text = AppServices.ConfigurationDirectory;
         CacheDirectoryBox.Text = reopenedFromSettings && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.CacheDirectory)
             ? AppServices.Settings.Current.CacheDirectory : AppServices.DefaultCacheDirectory;
-        CacheSwitch.IsOn = reopenedFromSettings && AppServices.Settings.Current.LocalCacheEnabled;
+        CacheSwitch.IsOn = AppServices.Settings.Current.LocalCacheEnabled;
         HighDpiSwitch.IsOn = AppServices.Settings.Current.HighDpiOptimizationEnabled;
         LanguageBox.SelectedIndex = (int)AppServices.Settings.Current.Language;
         LocalizationService.Apply(RootGrid, AppServices.Settings.Current.Language);
@@ -83,11 +84,77 @@ public sealed partial class WelcomeWindow : Window
         if (_presenter is not null) _presenter.IsAlwaysOnTop = enabled;
     }
 
+    private string T(string text) => LocalizationService.Translate(text,
+        (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex));
+
+    private async void ChooseProfileDirectoryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FolderPicker(AppWindow.Id);
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null) return;
+            if (folder.Path.Equals(AppServices.ConfigurationDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                UseDefaultProfileButton_OnClick(sender, e);
+                return;
+            }
+            var mode = ProfileRelocationMode.Move;
+            AppSettings? existing = null;
+            if (File.Exists(Path.Combine(folder.Path, "settings.json")))
+            {
+                existing = ProfileService.ValidateExistingConfiguration(folder.Path);
+                mode = ProfileRelocationMode.Existing;
+            }
+            else if (_reopenedFromSettings)
+            {
+                var choice = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    Title = T("所选目录没有用户配置文件"),
+                    Content = T("是否将当前用户配置和 Cookies 迁移到所选目录？选择新建则创建空白配置，不带入现有 Cookies。"),
+                    PrimaryButtonText = T("迁移当前配置"),
+                    SecondaryButtonText = T("新建配置"),
+                    CloseButtonText = T("取消")
+                };
+                var result = await choice.ShowAsync();
+                if (result == ContentDialogResult.None) return;
+                mode = result == ContentDialogResult.Primary ? ProfileRelocationMode.Move : ProfileRelocationMode.New;
+            }
+            DataDirectoryBox.Text = folder.Path;
+            _profileMode = mode;
+            SetExistingProfilePreview(existing);
+            StatusText.Text = string.Empty;
+        }
+        catch (Exception ex) { StatusText.Text = T(ex.Message); }
+    }
+
+    private void UseDefaultProfileButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        DataDirectoryBox.Text = AppServices.ConfigurationDirectory;
+        _profileMode = ProfileRelocationMode.Move;
+        SetExistingProfilePreview(null);
+        StatusText.Text = string.Empty;
+    }
+
+    private void SetExistingProfilePreview(AppSettings? existing)
+    {
+        var settings = existing ?? AppServices.Settings.Current;
+        CacheDirectoryBox.Text = string.IsNullOrWhiteSpace(settings.CacheDirectory)
+            ? AppServices.DefaultCacheDirectory : settings.CacheDirectory;
+        CacheSwitch.IsOn = settings.LocalCacheEnabled;
+        HighDpiSwitch.IsOn = settings.HighDpiOptimizationEnabled;
+        LanguageBox.SelectedIndex = (int)settings.Language;
+        LanguageBox.IsEnabled = CacheSwitch.IsEnabled = HighDpiSwitch.IsEnabled =
+            ChooseCacheDirectoryButton.IsEnabled = UseDefaultCacheButton.IsEnabled = existing is null;
+        LocalizationService.SetText(ProfileDirectoryHint, existing is null
+            ? "选择存放 settings.json 的文件夹，Cookies 自动保存在该文件夹下的 WebView2 子目录。"
+            : "所选目录已有有效用户配置，将加载其中的设置和 Cookies，不覆盖已有配置。", settings.Language);
+    }
+
     private async void ChooseCacheDirectoryButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var picker = new FolderPicker(AppWindow.Id);
         var folder = await picker.PickSingleFolderAsync();
         if (folder is not null) CacheDirectoryBox.Text = folder.Path;
     }
@@ -107,15 +174,33 @@ public sealed partial class WelcomeWindow : Window
             if (directory.Equals(cacheDirectory, StringComparison.OrdinalIgnoreCase) ||
                 directory.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) ||
                 cacheDirectory.StartsWith(cookiesPrefix, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Cookies 目录与缓存目录必须彼此独立，不能相同或互相包含。");
-            AppServices.Settings.Current.CookiesDirectory = directory.Equals(
-                AppServices.DefaultCookiesDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : directory;
-            AppServices.Settings.Current.CacheDirectory = cacheDirectory.Equals(
-                AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : cacheDirectory;
-            AppServices.Settings.Current.LocalCacheEnabled = CacheSwitch.IsOn;
-            AppServices.Settings.Current.HighDpiOptimizationEnabled = HighDpiSwitch.IsOn;
-            AppServices.Settings.Current.Language = (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex);
-            await AppServices.Settings.SaveAsync();
+                throw new ArgumentException("用户配置目录与缓存目录必须彼此独立，不能相同或互相包含。");
+            var profileChanged = !directory.Equals(AppServices.ConfigurationDirectory, StringComparison.OrdinalIgnoreCase);
+            if (profileChanged)
+                AppServices.Profiles.ScheduleRelocation(AppServices.ProfileName, directory, _profileMode);
+            if (_profileMode != ProfileRelocationMode.Existing)
+            {
+                AppServices.Settings.Current.CookiesDirectory = AppServices.DefaultCookiesDirectory;
+                AppServices.Settings.Current.CacheDirectory = cacheDirectory.Equals(
+                    AppServices.DefaultCacheDirectory, StringComparison.OrdinalIgnoreCase) ? string.Empty : cacheDirectory;
+                AppServices.Settings.Current.LocalCacheEnabled = CacheSwitch.IsOn;
+                AppServices.Settings.Current.HighDpiOptimizationEnabled = HighDpiSwitch.IsOn;
+                AppServices.Settings.Current.Language = (AppLanguage)Math.Max(0, LanguageBox.SelectedIndex);
+                await AppServices.Settings.SaveAsync();
+            }
+            if (profileChanged)
+            {
+                var launch = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Grancypher.exe")) { UseShellExecute = true };
+                launch.ArgumentList.Add("--profile");
+                launch.ArgumentList.Add(AppServices.ProfileName);
+                launch.ArgumentList.Add("--migrate-data");
+                launch.ArgumentList.Add("--wait-for-pid");
+                launch.ArgumentList.Add(Environment.ProcessId.ToString());
+                Process.Start(launch);
+                if (!_reopenedFromSettings) AppServices.MarkWelcomeComplete();
+                Application.Current.Exit();
+                return;
+            }
             if (Completed is { } completed) await completed();
             if (!_reopenedFromSettings) AppServices.MarkWelcomeComplete();
             Close();

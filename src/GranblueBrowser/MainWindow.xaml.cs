@@ -21,6 +21,7 @@ namespace GranblueBrowser;
 public sealed partial class MainWindow : Window
 {
     private readonly nint _hwnd;
+    private readonly WindowSnapController _windowSnap;
     private OverlappedPresenter? _presenter;
     private readonly List<GlobalHotkey> _bossKeys = [];
     private readonly MouseShortcutListener _mouseShortcuts;
@@ -57,11 +58,6 @@ public sealed partial class MainWindow : Window
     private PointInt32 _splitStartCursor;
     private double _splitStartLeftWidthDip;
     private double _splitStartRightWidthDip;
-    private uint? _dragPointerId;
-    private PointInt32 _dragStartCursor;
-    private PointInt32 _dragStartWindow;
-    private long _lastTitleClickAt;
-    private PointInt32 _lastTitleClickCursor;
 
     public MainWindow()
     {
@@ -87,6 +83,7 @@ public sealed partial class MainWindow : Window
         AppServices.Log($"Main window HWND acquired: 0x{_hwnd:X}.");
         _presenter = AppWindow.Presenter as OverlappedPresenter;
         _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
+        _windowSnap = new WindowSnapController(AppWindow, TitleDragRegion, CaptionButtons, MaximizeButton);
         var settings = AppServices.Settings.Current;
         AlwaysOnTopButton.IsChecked = settings.WindowAlwaysOnTop;
         ApplyAlwaysOnTop();
@@ -120,6 +117,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             AppServices.Debug("Main window closing.");
+            _windowSnap.Dispose();
             _mouseShortcuts.Dispose();
             DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
@@ -702,64 +700,6 @@ public sealed partial class MainWindow : Window
 
     private void MaximizeButton_OnClick(object sender, RoutedEventArgs e) => ToggleFullScreen();
 
-    private void TitleDragRegion_OnPointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(TitleDragRegion).Properties.IsLeftButtonPressed ||
-            !WindowInterop.TryGetCursorPosition(out var cursor)) return;
-
-        var now = Environment.TickCount64;
-        var clickRange = 6 * WindowInterop.GetDpiScale(_hwnd);
-        if (_lastTitleClickAt != 0 && now - _lastTitleClickAt <= 500 &&
-            Math.Abs(cursor.X - _lastTitleClickCursor.X) <= clickRange &&
-            Math.Abs(cursor.Y - _lastTitleClickCursor.Y) <= clickRange)
-        {
-            _lastTitleClickAt = 0;
-            ToggleFullScreen();
-            e.Handled = true;
-            return;
-        }
-        _lastTitleClickAt = now;
-        _lastTitleClickCursor = cursor;
-        if (_isFullScreen || _presenter?.State != OverlappedPresenterState.Restored ||
-            !TitleDragRegion.CapturePointer(e.Pointer)) return;
-
-        _dragPointerId = e.Pointer.PointerId;
-        _dragStartCursor = cursor;
-        _dragStartWindow = AppWindow.Position;
-        e.Handled = true;
-    }
-
-    private void TitleDragRegion_OnPointerMoved(object sender, PointerRoutedEventArgs e)
-    {
-        if (_dragPointerId != e.Pointer.PointerId) return;
-        if (!e.GetCurrentPoint(TitleDragRegion).Properties.IsLeftButtonPressed)
-        {
-            StopDragging(e.Pointer);
-            return;
-        }
-
-        if (!WindowInterop.TryGetCursorPosition(out var cursor)) return;
-        if (Math.Abs(cursor.X - _dragStartCursor.X) > 6 ||
-            Math.Abs(cursor.Y - _dragStartCursor.Y) > 6) _lastTitleClickAt = 0;
-        AppWindow.Move(new PointInt32(
-            _dragStartWindow.X + cursor.X - _dragStartCursor.X,
-            _dragStartWindow.Y + cursor.Y - _dragStartCursor.Y));
-        e.Handled = true;
-    }
-
-    private void TitleDragRegion_OnPointerReleased(object sender, PointerRoutedEventArgs e) => StopDragging(e.Pointer);
-
-    private void TitleDragRegion_OnPointerCanceled(object sender, PointerRoutedEventArgs e) => StopDragging(e.Pointer);
-
-    private void TitleDragRegion_OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) => _dragPointerId = null;
-
-    private void StopDragging(Pointer pointer)
-    {
-        if (_dragPointerId != pointer.PointerId) return;
-        _dragPointerId = null;
-        TitleDragRegion.ReleasePointerCapture(pointer);
-    }
-
     private void RememberNormalSize()
     {
         if (_identityDialogPanes.Count == 0 && !_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
@@ -895,7 +835,7 @@ public sealed partial class MainWindow : Window
         // allowances vary with DPI and can alternately leave black space or clip content.
         var targetWidth = (explicitRequest ? measuredHostWidth : AppWindow.Size.Width) +
                           (int)Math.Round(correctionDip * scale);
-        targetWidth = Math.Clamp(targetWidth, (int)Math.Ceiling(360 * scale), 4096);
+        targetWidth = Math.Clamp(targetWidth, (int)Math.Ceiling(180 * scale), 4096);
         var visiblePanes = (PrimaryBrowser.Visibility == Visibility.Visible ? 1 : 0) +
                            (SecondaryBrowser.Visibility == Visibility.Visible ? 1 : 0);
         if (!explicitRequest && targetWidth > AppWindow.Size.Width &&
@@ -1816,6 +1756,8 @@ public sealed partial class MainWindow : Window
                 if (profile is null) throw new InvalidOperationException("浏览器尚未初始化。");
                 if (kinds is null) await profile.ClearBrowsingDataAsync();
                 else await profile.ClearBrowsingDataAsync(kinds.Value);
+                if (kinds is null || kinds.Value.HasFlag(CoreWebView2BrowsingDataKinds.DiskCache))
+                    await AppServices.ResourceCache.ClearAsync();
             },
             () => ActiveBrowser.ReloadIgnoringCacheAsync(),
             () => ActiveBrowser.Profile ?? PrimaryBrowser.Profile ?? SecondaryBrowser.Profile);

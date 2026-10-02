@@ -6,9 +6,9 @@ using System.Xml.Linq;
 using GranblueBrowser.Models;
 using GranblueBrowser.Services;
 
-if (args is ["--lease", var leaseDirectory])
+if (args is ["--lease", var leaseDirectory, var leaseDataDirectory])
 {
-    using var lease = new ProfileService(leaseDirectory).AcquireLease("测试账户");
+    using var lease = new ProfileService(leaseDirectory, leaseDataDirectory).AcquireLease("测试账户");
     Console.WriteLine("ready");
     Console.ReadLine();
     return;
@@ -31,8 +31,63 @@ var testDirectory = Path.Combine(Path.GetTempPath(), "Grancypher-profile-probe-"
 Directory.CreateDirectory(testDirectory);
 var configurationDirectory = Path.Combine(testDirectory, "app");
 var dataDirectory = Path.Combine(testDirectory, "data");
+Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
+var absentInstallDirectory = Path.Combine(testDirectory, "absent-install");
+var isolatedDataDirectory = Path.Combine(testDirectory, "isolated-appdata");
+var dataOnlyProfiles = new ProfileService(absentInstallDirectory, isolatedDataDirectory);
+var dataOnlyId = dataOnlyProfiles.CreateNamedProfile("仅使用 AppData", AppLanguage.English);
+using (dataOnlyProfiles.AcquireLease(dataOnlyId))
+    Check(dataOnlyProfiles.List().Contains(dataOnlyId) && !Directory.Exists(absentInstallDirectory),
+        "profile data, registry and locks do not create or write the installation directory");
 Check(profiles.List().SequenceEqual(new[] { "Default" }), "default profile always listed");
+Check(!new AppSettings().KeepBackdropWhenInactive && !JsonSerializer.Deserialize<AppSettings>("{}")!.KeepBackdropWhenInactive,
+    "inactive backdrop persistence defaults off for new and existing settings");
+Check(JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { KeepBackdropWhenInactive = true }))!.KeepBackdropWhenInactive,
+    "inactive backdrop opt-in is persisted");
+Check(BackdropActivationPolicy.IsInputActive(false, true, false) && !BackdropActivationPolicy.IsInputActive(false, false, false) &&
+    BackdropActivationPolicy.IsInputActive(true, false, false) && BackdropActivationPolicy.IsInputActive(false, false, true),
+    "backdrop activation honors inactive opt-in, active focus and existing owned-toolbar exception");
+Check(new AppSettings().AutoFlipDockedPanels && JsonSerializer.Deserialize<AppSettings>("{}")!.AutoFlipDockedPanels,
+    "automatic dock side switching stays on for new and old settings");
+Check(!JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { AutoFlipDockedPanels = false }))!.AutoFlipDockedPanels,
+    "automatic dock side switching can be disabled and persisted");
+Check(DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Right, true, false, 400, 10, true) == TarouDockMode.Left &&
+    DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Right, true, false, 400, 10, false) == TarouDockMode.Right,
+    "bookmark docking flips only when automatic switching is on");
+Check(DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Left, false, true, 10, 400, true) == TarouDockMode.Right &&
+    DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Left, false, false, 10, 100, false) == TarouDockMode.Left,
+    "left edge and both-sides-tight respect the switch");
+Check(DockedPanelPlacementPolicy.ChoosePopupX(1800, 1200, 300, 0, 1920, true) == 1200 &&
+    DockedPanelPlacementPolicy.ChoosePopupX(1800, 1200, 300, 0, 1920, false) == 1800 &&
+    DockedPanelPlacementPolicy.ChoosePopupX(-2000, -1500, 300, -1920, 1920, true) == -1500,
+    "popup switching handles screen edges and negative monitor coordinates");
+Check(DockedPanelPlacementPolicy.ConstrainX(1800, 300, 0, 1920, false) == 1800 &&
+    DockedPanelPlacementPolicy.ConstrainX(-200, 300, 0, 1920, false) == -200 &&
+    DockedPanelPlacementPolicy.ConstrainX(-2000, 300, -1920, 1920, false) == -2000,
+    "locked docking preserves attachment outside both screen edges and negative-coordinate monitors");
+Check(DockedPanelPlacementPolicy.ConstrainX(1800, 300, 0, 1920, true) == 1620 &&
+    DockedPanelPlacementPolicy.ConstrainX(-200, 300, 0, 1920, true) == 0,
+    "automatic and free-floating placement still stays on screen");
+Check(new AppSettings().LocalCacheEnabled, "local cache is enabled by default for new configurations");
+Check(!new AppSettings().MemoryCacheEnabled && new AppSettings().MemoryCacheLimitMiB == 64,
+    "optional RAM cache defaults off with a 64 MiB payload budget");
+var oldCacheSettings = JsonSerializer.Deserialize<AppSettings>("{\"LocalCacheEnabled\":true}")!;
+Check(!oldCacheSettings.MemoryCacheEnabled, "older configurations do not silently enable RAM caching");
+Check(!new AppSettings().PagePrefetchEnabled && !oldCacheSettings.PagePrefetchEnabled,
+    "page-aware preloading defaults off for new and older configurations");
+Check(!new AppSettings().DependencyPrefetchEnabled && !oldCacheSettings.DependencyPrefetchEnabled,
+    "static dependency prefetch defaults off for new and older configurations");
+Check(JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { DependencyPrefetchEnabled = true }))!.DependencyPrefetchEnabled,
+    "static dependency prefetch opt-in survives serialization");
+Check(JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { PagePrefetchEnabled = true }))!.PagePrefetchEnabled,
+    "page-aware preloading opt-in survives settings serialization");
+Check(!oldCacheSettings.BackgroundCacheDownloadsPaused,
+    "older configurations retain normal background completion unless explicitly paused");
+Check((string?)typeof(ProfileService).GetField("_dataDirectory", BindingFlags.Instance | BindingFlags.NonPublic)!
+    .GetValue(new ProfileService(configurationDirectory)) ==
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grancypher"),
+    "default application data uses only the Grancypher directory name");
 Reject(() => profiles.Delete("default"), "default protected case-insensitively");
 foreach (var invalid in new[] { "", "../outside", "a.b", "a/b", "a\\b", "CON", "NUL", new string('x', 49) })
     Reject(() => profiles.Create(invalid, AppLanguage.English), "reject invalid name: " + invalid);
@@ -41,6 +96,7 @@ using (var document = JsonDocument.Parse(File.ReadAllText(profiles.SettingsPath(
 {
     Check(document.RootElement.GetProperty("CookiesDirectory").GetString() == Path.Combine(profiles.ProfileDirectory("测试账户"), "WebView2"), "new Cookies stored beside account settings");
     Check(document.RootElement.GetProperty("CacheDirectory").GetString() == "", "new profile uses default shared cache");
+    Check(document.RootElement.GetProperty("LocalCacheEnabled").GetBoolean(), "new profile cache starts enabled");
     Check(document.RootElement.GetProperty("Language").GetString() == "Japanese", "new profile inherits UI language");
 }
 profiles.Create("Alpha", AppLanguage.English);
@@ -51,13 +107,28 @@ Check(tarouSizeRoundTrip.TarouWindowSizes["/src/views/sidePanel/main.html"].Widt
     tarouSizeRoundTrip.TarouWindowSizes["/src/views/sidePanel/main.html"].Height == 768, "Tarou window size survives settings serialization");
 Check(new AppSettings().TarouWindowSizes.Count == 0, "Tarou window sizes are independent for new profiles");
 Check(JsonSerializer.Deserialize<AppSettings>("{}")!.TarouWindowSizes.Count == 0, "older settings without Tarou dimensions remain compatible");
-Check(profiles.SettingsPath("Alpha") == Path.Combine(configurationDirectory, "Profiles", "Alpha", "settings.json"), "settings stored in independent account folder");
+Check(profiles.SettingsPath("Alpha") == Path.Combine(dataDirectory, "Profiles", "Alpha", "settings.json"), "settings stored in independent account folder under application data");
 File.WriteAllText(Path.Combine(configurationDirectory, "settings.Legacy.json"), "{\"Language\":\"English\",\"HomeUrl\":\"https://example.com/\"}");
 profiles.MigrateLegacyProfile("Legacy");
 Check(!File.Exists(Path.Combine(configurationDirectory, "settings.Legacy.json")) &&
     File.ReadAllText(profiles.SettingsPath("Legacy")).Contains("https://example.com/"), "legacy flat settings migrated without losing data");
 Reject(() => profiles.Create("alpha", AppLanguage.English), "case-insensitive duplicates rejected");
 Check(profiles.ResolveName("ALPHA") == "Alpha", "existing profile casing canonicalized");
+var alphaDirectory = profiles.ProfileDirectory("Alpha");
+profiles.Rename("Alpha", "我的主账户 / GBF");
+profiles.Rename("Default", "默认主账户");
+Check(new ProfileService(configurationDirectory, dataDirectory).DisplayName("Alpha") == "我的主账户 / GBF" &&
+    profiles.ProfileDirectory("Alpha") == alphaDirectory && profiles.List().Contains("Alpha"),
+    "display name persists independently of folder and launch identity");
+Check(profiles.DisplayName("Default") == "默认主账户", "default profile can be renamed");
+Reject(() => profiles.Delete("Default"), "renamed default profile still cannot be deleted");
+Reject(() => profiles.Rename("Alpha", "  "), "empty display names rejected");
+Reject(() => profiles.Rename("Alpha", "bad\nname"), "control characters rejected in display names");
+var namedIdentity = profiles.CreateNamedProfile("新账户 / Main", AppLanguage.English);
+Check(ProfileService.IsValidName(namedIdentity) && profiles.DisplayName(namedIdentity) == "新账户 / Main" &&
+    Path.GetFileName(profiles.ProfileDirectory(namedIdentity)) == namedIdentity,
+    "new profiles also separate unrestricted display labels from safe folder identities");
+profiles.Delete(namedIdentity);
 using (var lease = profiles.AcquireLease("测试账户"))
 using (var second = profiles.AcquireLease("测试账户"))
 {
@@ -67,6 +138,7 @@ using (var second = profiles.AcquireLease("测试账户"))
 var childStart = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
 childStart.ArgumentList.Add("--lease");
 childStart.ArgumentList.Add(configurationDirectory);
+childStart.ArgumentList.Add(dataDirectory);
 using (var child = Process.Start(childStart)!)
 {
     try
@@ -164,11 +236,21 @@ Check(!Directory.Exists(movedProfileFolder) && !Directory.Exists(originalProfile
     "deleting relocated account removes profile and preserves cache");
 
 profiles.Create("ExistingChoice", AppLanguage.English);
+var invalidChoiceFolder = Path.Combine(testDirectory, "invalid-choice");
+Directory.CreateDirectory(invalidChoiceFolder);
+foreach (var invalidJson in new[] { "{}", "[]", "{\"unknown\":true}", "{\"Language\":\"invalid\"}",
+    "{\"WindowWidth\":\"wide\"}", "{\"Bookmarks\":null}", "{\"Bookmarks\":[null]}" })
+{
+    File.WriteAllText(Path.Combine(invalidChoiceFolder, "settings.json"), invalidJson);
+    Reject(() => profiles.ScheduleRelocation("ExistingChoice", invalidChoiceFolder, ProfileRelocationMode.Existing),
+        "invalid existing settings rejected before selecting folder: " + invalidJson);
+    Check(profiles.PendingRelocation("ExistingChoice") is null, "invalid selection does not change current profile");
+}
 var priorExistingFolder = profiles.ProfileDirectory("ExistingChoice");
 var existingChoiceFolder = Path.Combine(testDirectory, "existing-choice");
 Directory.CreateDirectory(Path.Combine(existingChoiceFolder, "WebView2"));
 File.WriteAllText(Path.Combine(existingChoiceFolder, "settings.json"),
-    JsonSerializer.Serialize(new AppSettings { HomeUrl = "https://example.com/existing" }));
+    JsonSerializer.Serialize(new AppSettings { HomeUrl = "https://example.com/existing", LocalCacheEnabled = false }));
 File.WriteAllText(Path.Combine(existingChoiceFolder, "WebView2", "login-probe"), "existing-cookie");
 profiles.ScheduleRelocation("ExistingChoice", existingChoiceFolder, ProfileRelocationMode.Existing);
 Check(profiles.PendingRelocationMode("ExistingChoice") == ProfileRelocationMode.Existing &&
@@ -176,6 +258,7 @@ Check(profiles.PendingRelocationMode("ExistingChoice") == ProfileRelocationMode.
 var existingService = new SettingsService(profiles.ProfileDirectory("ExistingChoice"));
 await existingService.LoadAsync();
 Check(existingService.Current.HomeUrl == "https://example.com/existing" &&
+    !existingService.Current.LocalCacheEnabled &&
     profiles.GetCookiesDirectory("ExistingChoice") == Path.Combine(existingChoiceFolder, "WebView2") &&
     File.ReadAllText(Path.Combine(existingChoiceFolder, "WebView2", "login-probe")) == "existing-cookie" &&
     File.Exists(Path.Combine(priorExistingFolder, "settings.json")),
@@ -194,6 +277,35 @@ Check(newService.Current.Language == AppLanguage.Japanese &&
     profiles.GetCookiesDirectory("NewChoice") == Path.Combine(newChoiceFolder, "WebView2") &&
     !Directory.Exists(Path.Combine(newChoiceFolder, "WebView2")),
     "new profile retains UI language but does not import cookies");
+
+var originalNewChoiceFolder = Path.Combine(dataDirectory, "Profiles", "NewChoice");
+Directory.CreateDirectory(Path.Combine(originalNewChoiceFolder, "WebView2"));
+File.WriteAllText(Path.Combine(originalNewChoiceFolder, "WebView2", "original-login"), "original-login");
+profiles.ScheduleRelocation("NewChoice", originalNewChoiceFolder, ProfileRelocationMode.Existing);
+Check(profiles.TryCompletePendingRelocation("NewChoice") &&
+    profiles.ProfileDirectory("NewChoice") == originalNewChoiceFolder &&
+    File.ReadAllText(Path.Combine(profiles.GetCookiesDirectory("NewChoice"), "original-login")) == "original-login",
+    "an empty new profile can switch back to its own original installation profile folder and cookies");
+profiles.ScheduleRelocation("NewChoice", profiles.ProfileDirectory("Alpha"), ProfileRelocationMode.Existing);
+Check(profiles.PendingRelocation("NewChoice") == profiles.ProfileDirectory("Alpha"),
+    "another account's valid configuration folder can be selected");
+Reject(() => profiles.ScheduleRelocation("NewChoice", configurationDirectory, ProfileRelocationMode.Existing),
+    "returning to own profile does not permit using the program root");
+var nestedNewFolder = Path.Combine(dataDirectory, "Profiles", "ChosenEmpty");
+Directory.CreateDirectory(nestedNewFolder);
+profiles.ScheduleRelocation("NewChoice", nestedNewFolder, ProfileRelocationMode.New);
+Check(profiles.TryCompletePendingRelocation("NewChoice") && profiles.ProfileDirectory("NewChoice") == nestedNewFolder,
+    "empty direct subfolder under Profiles is a valid destination");
+Check(!profiles.List().Contains("ChosenEmpty") && profiles.List().Contains("NewChoice"),
+    "chosen folder is not misidentified as a duplicate account");
+profiles.ScheduleRelocation("NewChoice", originalNewChoiceFolder, ProfileRelocationMode.Existing);
+Check(profiles.TryCompletePendingRelocation("NewChoice"), "returning to original profile remains possible after an internal-folder relocation");
+profiles.Create("OtherChoice", AppLanguage.English);
+profiles.ScheduleRelocation("OtherChoice", profiles.ProfileDirectory("Alpha"), ProfileRelocationMode.Existing);
+Check(profiles.TryCompletePendingRelocation("OtherChoice") && profiles.List().Contains("Alpha") &&
+    profiles.List().Contains("OtherChoice") && profiles.GetCookiesDirectory("OtherChoice") == profiles.GetCookiesDirectory("Alpha"),
+    "loading another account's folder preserves both identities and uses the chosen cookies");
+Reject(() => profiles.Delete("OtherChoice"), "deletion still protects jointly referenced Cookies");
 
 var backupProfileFolder = Path.Combine(testDirectory, "backup-profile");
 var backupService = new SettingsService(backupProfileFolder);
@@ -217,6 +329,25 @@ Check(backupService.SettingsPath == Path.Combine(backupProfileFolder, "settings.
     "restoring profile overwrites current settings while retaining path, Cookies and bookmarks");
 
 var debugFolder = Path.Combine(testDirectory, "debug-profile");
+var defaultCookiesSource = Path.Combine(testDirectory, "explicit-default-cookies");
+Directory.CreateDirectory(defaultCookiesSource);
+File.WriteAllText(Path.Combine(defaultCookiesSource, "login"), "default-login");
+File.WriteAllText(profiles.SettingsPath("Default"), JsonSerializer.Serialize(new AppSettings { CookiesDirectory = defaultCookiesSource }));
+profiles.EnsureCoLocatedCookies("Default", defaultCookiesSource);
+Check(profiles.GetCookiesDirectory("Default") == Path.Combine(profiles.ProfileDirectory("Default"), "WebView2") &&
+    File.ReadAllText(Path.Combine(profiles.GetCookiesDirectory("Default"), "login")) == "default-login" &&
+    File.Exists(Path.Combine(defaultCookiesSource, "login")),
+    "default profile now uses co-located cookies without destroying source data");
+profiles.EnsureCoLocatedCookies("Default", defaultCookiesSource);
+Check(profiles.DisplayName("Default") == "默认主账户", "Cookies migration retains default display name and is idempotent");
+profiles.Create("CookieConflict", AppLanguage.English);
+var conflictCookies = profiles.GetCookiesDirectory("CookieConflict");
+Directory.CreateDirectory(conflictCookies);
+File.WriteAllText(Path.Combine(conflictCookies, "login"), "other-login");
+Reject(() => profiles.EnsureCoLocatedCookies("CookieConflict", defaultCookiesSource),
+    "co-location never merges or overwrites existing cookies");
+Check(File.ReadAllText(Path.Combine(conflictCookies, "login")) == "other-login",
+    "failed co-location preserves target cookies");
 Check(!DebugLogService.IsEnabled(debugFolder), "debug logging starts disabled");
 DebugLogService.Enable(debugFolder);
 DebugLogService.Write(debugFolder, "first session");
@@ -241,9 +372,13 @@ foreach (var (source, translations) in strings)
             throw new InvalidOperationException("Placeholder mismatch: " + source);
     if (source.Contains("{0}"))
     {
-        var message = string.Format(source, "我的账户 C:\\Data\\abc?x=1", "第二项");
+        var argumentCount = placeholders.Select(value => int.Parse(value[1..^1])).DefaultIfEmpty().Max() + 1;
+        var formatArguments = Enumerable.Range(0, argumentCount).Select(index =>
+            index == 0 ? (object)"我的账户 C:\\Data\\abc?x=1" : $"第 {index + 1} 项").ToArray();
+        var message = string.Format(source, formatArguments);
         for (var index = 0; index < 3; index++)
-            Check(LocalizationService.Translate(message, (AppLanguage)(index + 1)) == string.Format(translations[index], "我的账户 C:\\Data\\abc?x=1", "第二项"), "dynamic translation: " + source);
+            Check(LocalizationService.Translate(message, (AppLanguage)(index + 1)) ==
+                  string.Format(translations[index], formatArguments), "dynamic translation: " + source);
     }
 }
 foreach (var relative in new[] { "MainWindow.Profiles.cs", "Services/ProfileService.cs" })
@@ -254,6 +389,16 @@ foreach (var relative in new[] { "MainWindow.Profiles.cs", "Services/ProfileServ
 }
 Check(LocalizationService.Translate("自定义账户名字 / https://example.com", AppLanguage.English) == "自定义账户名字 / https://example.com", "unrecognized user content is preserved");
 var workspace = args.FirstOrDefault() ?? Directory.GetCurrentDirectory();
+foreach (var relative in new[] { "SettingsWindow.xaml.cs", "WelcomeWindow.xaml.cs", "BookmarkManagerWindow.cs" })
+{
+    var pickerCode = File.ReadAllText(Path.Combine(workspace, "src", "GranblueBrowser", relative));
+    Check(pickerCode.Contains("using Microsoft.Windows.Storage.Pickers;") &&
+        !pickerCode.Contains("using Windows.Storage.Pickers;") &&
+        !pickerCode.Contains("InitializeWithWindow.Initialize(picker") &&
+        Regex.Matches(pickerCode, @"new (?:FolderPicker|FileOpenPicker|FileSavePicker)\(").Count ==
+        Regex.Matches(pickerCode, @"new (?:FolderPicker|FileOpenPicker|FileSavePicker)\(AppWindow.Id\)").Count,
+        "every picker uses the elevated-compatible desktop API and owning window: " + relative);
+}
 foreach (var relative in new[] { "SettingsWindow.xaml", "WelcomeWindow.xaml", "MainWindow.xaml", "AboutWindow.xaml" })
 {
     var document = XDocument.Load(Path.Combine(workspace, "src", "GranblueBrowser", relative));

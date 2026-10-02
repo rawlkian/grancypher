@@ -479,7 +479,7 @@ internal sealed class FloatingBookmarkWindow : Window
         var desired = IsFull(settings)
             ? Math.Clamp(Scaled(settings.BookmarkFloatFullWidth), MinFullWidth, MaxFullWidth)
             : MinIconWidth;
-        if (!settings.BookmarkFloatDocked) return desired;
+        if (!settings.BookmarkFloatDocked || !settings.AutoFlipDockedPanels) return desired;
         var work = DisplayArea.GetFromWindowId(_owner.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         var (ownerLeft, ownerRight) = OwnerEdges();
         var side = ChooseDockSide(settings, work, ownerLeft, ownerRight);
@@ -508,7 +508,7 @@ internal sealed class FloatingBookmarkWindow : Window
     {
         if (_resizePointerId.HasValue) return _resizeStartSide;
         var preferred = ResolveSide(settings);
-        if (!settings.BookmarkFloatDocked) return preferred;
+        if (!settings.BookmarkFloatDocked || !settings.AutoFlipDockedPanels) return preferred;
         // Choose using the expanded width even while collapsed, so hover cannot flip sides.
         var expandedWidth = (int)Math.Ceiling(Math.Clamp(Scaled(settings.BookmarkFloatFullWidth),
             MinFullWidth, MaxFullWidth) * WindowInterop.GetDpiScale(_hwnd));
@@ -517,12 +517,8 @@ internal sealed class FloatingBookmarkWindow : Window
             : expandedWidth;
         var leftFits = ownerLeft - leftRequired + 2 >= work.X;
         var rightFits = ownerRight - 2 + expandedWidth <= work.X + work.Width;
-        if (preferred == TarouDockMode.Left && leftFits ||
-            preferred == TarouDockMode.Right && rightFits) return preferred;
-        if (leftFits) return TarouDockMode.Left;
-        if (rightFits) return TarouDockMode.Right;
-        return ownerLeft - work.X >= work.X + work.Width - ownerRight
-            ? TarouDockMode.Left : TarouDockMode.Right;
+        return DockedPanelPlacementPolicy.ChooseSide(preferred, leftFits, rightFits,
+            ownerLeft - work.X, work.X + work.Width - ownerRight, settings.AutoFlipDockedPanels);
     }
 
     private void SetHoverExpanded(bool expanded)
@@ -650,7 +646,9 @@ internal sealed class FloatingBookmarkWindow : Window
             if (settings.BookmarkFloatDocked)
                 y = Math.Clamp(y, owner.Position.Y,
                     Math.Max(owner.Position.Y, owner.Position.Y + owner.Size.Height - height));
-            x = Math.Clamp(x, work.X, Math.Max(work.X, work.X + work.Width - width));
+            // Free-floating windows stay reachable; locked-side docked windows may extend off-screen.
+            x = DockedPanelPlacementPolicy.ConstrainX(x, width, work.X, work.Width,
+                !settings.BookmarkFloatDocked || settings.AutoFlipDockedPanels);
             y = Math.Clamp(y, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
             if (requestedSize is { } targetSize &&
                 (AppWindow.Size.Width != width || AppWindow.Size.Height != height))

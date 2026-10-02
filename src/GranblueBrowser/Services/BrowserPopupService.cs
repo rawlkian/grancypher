@@ -92,7 +92,11 @@ internal static class BrowserPopupService
 
     public static void RefreshAppearance()
     {
-        foreach (var popup in OpenWindows) popup.RefreshAppearance();
+        foreach (var popup in OpenWindows)
+        {
+            popup.RefreshAppearance();
+            popup.RefreshDockPosition();
+        }
     }
 
     public static void SetVisible(bool visible)
@@ -329,18 +333,14 @@ internal static class BrowserPopupService
                         ? ownerLeft - bookmarkSpan - popupRightInset + snugOverlap
                         : ownerRight + bookmarkSpan - popupLeftInset - snugOverlap;
                 }
-                bool Fits(int candidate) => candidate >= work.X &&
-                    candidate + width <= work.X + work.Width;
-                int VisibleWidth(int candidate) => Math.Max(0,
-                    Math.Min(candidate + width, work.X + work.Width) - Math.Max(candidate, work.X));
                 var preferredX = Candidate(_dockMode);
                 var alternateSide = _dockMode == TarouDockMode.Left
                     ? TarouDockMode.Right : TarouDockMode.Left;
                 var alternateX = Candidate(alternateSide);
-                var desiredX = Fits(preferredX) || !Fits(alternateX) &&
-                    VisibleWidth(preferredX) >= VisibleWidth(alternateX)
-                    ? preferredX : alternateX;
-                var x = Math.Clamp(desiredX, work.X, Math.Max(work.X, work.X + work.Width - width));
+                var desiredX = DockedPanelPlacementPolicy.ChoosePopupX(preferredX, alternateX,
+                    width, work.X, work.Width, AppServices.Settings.Current.AutoFlipDockedPanels);
+                var x = DockedPanelPlacementPolicy.ConstrainX(desiredX, width, work.X, work.Width,
+                    AppServices.Settings.Current.AutoFlipDockedPanels);
                 var y = Math.Clamp(owner.Position.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
                 AppWindow.Move(new PointInt32(x, y));
             }

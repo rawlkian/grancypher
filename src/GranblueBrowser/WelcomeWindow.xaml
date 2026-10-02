@@ -85,10 +85,14 @@
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="9">
-                                <TextBlock Text="01  Cookies 与账号资料" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock Text="账号资料目录由配置自动管理，新账号的 Cookies 保存在其配置文件夹内。"
+                                <TextBlock Text="01  用户配置目录" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ProfileDirectoryHint" Text="选择存放 settings.json 的文件夹，Cookies 自动保存在该文件夹下的 WebView2 子目录。"
                                     Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                                 <TextBox x:Name="DataDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="选择位置…" Click="ChooseProfileDirectoryButton_OnClick" />
+                                    <Button Content="默认位置" Click="UseDefaultProfileButton_OnClick" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
@@ -98,17 +102,17 @@
                                 <TextBlock Text="不同账号可选择同一个缓存目录，避免重复保存游戏资源。" Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                                 <TextBox x:Name="CacheDirectoryBox" IsReadOnly="True" HorizontalAlignment="Stretch" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="选择位置…" Click="ChooseCacheDirectoryButton_OnClick" />
-                                    <Button Content="默认位置" Click="UseDefaultCacheButton_OnClick" />
+                                    <Button x:Name="ChooseCacheDirectoryButton" Content="选择位置…" Click="ChooseCacheDirectoryButton_OnClick" />
+                                    <Button x:Name="UseDefaultCacheButton" Content="默认位置" Click="UseDefaultCacheButton_OnClick" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Background="White" BorderBrush="#C8DEEB" BorderThickness="1"
                             CornerRadius="9" Padding="16">
                             <StackPanel Spacing="5">
-                                <TextBlock Text="03  本地网络缓存" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
-                                <ToggleSwitch x:Name="CacheSwitch" Header="启用本地缓存" OffContent="关闭" OnContent="开启" />
-                                <TextBlock Text="默认关闭。开启后可能加快重复加载；更新资源时可在设置中强制刷新。"
+                                <TextBlock Text="03  GBF 静态资源缓存" Foreground="#24465B" FontSize="13" FontWeight="SemiBold" />
+                                <ToggleSwitch x:Name="CacheSwitch" Header="启用 GBF 静态资源缓存" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="默认开启。仅保存经过白名单确认的版本化 GBF 静态资源；可在设置中强制刷新。"
                                     Foreground="#7291A6" FontSize="11" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

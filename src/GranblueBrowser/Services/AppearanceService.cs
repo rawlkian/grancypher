@@ -54,6 +54,9 @@ public static class AppearanceService
         state.Apply(settings);
     }
 
+    internal static BackdropDiagnostic ReadBackdropDiagnostic(Window window) => Backdrops.TryGetValue(window, out var state)
+        ? state.Diagnostic : new(false, false, false);
+
     private sealed class BackdropState
     {
         private readonly Window _window;
@@ -61,6 +64,9 @@ public static class AppearanceService
         private DesktopAcrylicController? _acrylic;
         private MicaController? _mica;
         private SystemBackdropConfiguration? _configuration;
+        private bool _hasFocus;
+        private bool _keepWhenInactive;
+        public BackdropDiagnostic Diagnostic => new(_configuration is not null, _hasFocus, _configuration?.IsInputActive ?? false);
 
         public BackdropState(Window window)
         {
@@ -71,6 +77,7 @@ public static class AppearanceService
 
         public void Apply(AppSettings settings)
         {
+            _keepWhenInactive = settings.KeepBackdropWhenInactive;
             if (_mode != settings.SurfaceMode)
             {
                 _acrylic?.Dispose();
@@ -116,7 +123,8 @@ public static class AppearanceService
             _configuration.Theme = dark ? SystemBackdropTheme.Dark : SystemBackdropTheme.Light;
             // An owned floating toolbar should retain the same material as its browser even
             // when the browser itself has focus.
-            _configuration.IsInputActive = true;
+            _configuration.IsInputActive = BackdropActivationPolicy.IsInputActive(_hasFocus,
+                _keepWhenInactive, _window is FloatingBookmarkWindow);
             if (_acrylic is null) return;
             var strength = Math.Clamp(settings.MaterialStrength, 0, 1);
             _acrylic.TintColor = dark ? Color.FromArgb(255, 24, 34, 45) : Color.FromArgb(255, 244, 249, 253);
@@ -127,9 +135,10 @@ public static class AppearanceService
 
         private void OnActivated(object sender, WindowActivatedEventArgs args)
         {
+            _hasFocus = args.WindowActivationState != WindowActivationState.Deactivated;
             if (_configuration is not null)
-                _configuration.IsInputActive = _window is FloatingBookmarkWindow ||
-                    args.WindowActivationState != WindowActivationState.Deactivated;
+                _configuration.IsInputActive = BackdropActivationPolicy.IsInputActive(_hasFocus,
+                    _keepWhenInactive, _window is FloatingBookmarkWindow);
         }
 
         private void OnClosed(object sender, WindowEventArgs args)
@@ -172,3 +181,5 @@ public static class AppearanceService
         if (Application.Current.Resources[key] is SolidColorBrush brush) brush.Color = color;
     }
 }
+
+internal sealed record BackdropDiagnostic(bool Supported, bool HasFocus, bool IsInputActive);

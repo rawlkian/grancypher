@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GranblueBrowser.Models;
 
@@ -13,36 +14,62 @@ public sealed class SettingsService
     };
 
     private readonly string _settingsPath;
+    private readonly string _bookmarksPath;
+    private bool _bookmarksLoadFailed;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
     public SettingsService(string appDataDirectory, string fileName = "settings.json")
     {
         _settingsPath = Path.Combine(appDataDirectory, fileName);
+        _bookmarksPath = Path.Combine(appDataDirectory, "bookmarks.json");
     }
 
     public string SettingsPath => _settingsPath;
+    public string BookmarksPath => _bookmarksPath;
 
     public AppSettings Current { get; private set; } = new();
 
     public async Task LoadAsync()
     {
-        if (!File.Exists(_settingsPath))
+        var settingsExist = File.Exists(_settingsPath);
+        var settingsLoaded = !settingsExist;
+        var hasLegacyBookmarks = false;
+        if (settingsExist) try
         {
-            await SaveAsync();
-            return;
-        }
-
-        try
-        {
-            await using var stream = File.OpenRead(_settingsPath);
-            Current = await JsonSerializer.DeserializeAsync<AppSettings>(stream, JsonOptions) ?? new AppSettings();
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(_settingsPath));
+            hasLegacyBookmarks = document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty(nameof(AppSettings.Bookmarks), out _);
+            Current = document.RootElement.Deserialize<AppSettings>(JsonOptions) ?? new AppSettings();
             Normalize(Current);
+            settingsLoaded = true;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             AppServices.Log($"Could not load settings, using defaults: {ex.Message}");
             Current = new AppSettings();
         }
+
+        _bookmarksLoadFailed = false;
+        if (File.Exists(_bookmarksPath))
+        {
+            try
+            {
+                await using var stream = File.OpenRead(_bookmarksPath);
+                Current.Bookmarks = await JsonSerializer.DeserializeAsync<List<Bookmark>>(stream, JsonOptions)
+                    ?? throw new JsonException("Bookmark file must contain an array.");
+                Normalize(Current);
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                _bookmarksLoadFailed = true;
+                AppServices.Log($"Could not load bookmarks, preserving the existing file: {ex.Message}");
+            }
+        }
+
+        // Write bookmarks first so an interrupted migration never loses the old list.
+        if (settingsLoaded && !_bookmarksLoadFailed &&
+            (!settingsExist || hasLegacyBookmarks || !File.Exists(_bookmarksPath)))
+            await SaveAsync();
     }
 
     public async Task SaveAsync()
@@ -51,15 +78,9 @@ public sealed class SettingsService
         try
         {
             Normalize(Current);
-            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-
-            var temporaryPath = _settingsPath + ".tmp";
-            await using (var stream = File.Create(temporaryPath))
-            {
-                await JsonSerializer.SerializeAsync(stream, Current, JsonOptions).ConfigureAwait(false);
-            }
-
-            File.Move(temporaryPath, _settingsPath, true);
+            if (!_bookmarksLoadFailed)
+                await WriteJsonAsync(_bookmarksPath, Current.Bookmarks).ConfigureAwait(false);
+            await WriteJsonAsync(_settingsPath, CreateSettingsDocument(Current)).ConfigureAwait(false);
         }
         finally
         {
@@ -73,10 +94,8 @@ public sealed class SettingsService
         try
         {
             Normalize(Current);
-            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-            var temporaryPath = _settingsPath + ".tmp";
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(Current, JsonOptions));
-            File.Move(temporaryPath, _settingsPath, true);
+            if (!_bookmarksLoadFailed) WriteJson(_bookmarksPath, Current.Bookmarks);
+            WriteJson(_settingsPath, CreateSettingsDocument(Current));
         }
         finally
         {
@@ -205,11 +224,17 @@ public sealed class SettingsService
             bindings.Add(new ShortcutBindingEntry { Gesture = gesture, Action = action });
     }
 
+    internal static JsonObject CreateSettingsDocument(AppSettings settings)
+    {
+        var document = JsonSerializer.SerializeToNode(settings, JsonOptions)!.AsObject();
+        document.Remove(nameof(AppSettings.Bookmarks));
+        return document;
+    }
+
     public async Task ExportSettingsAsync(string path)
     {
         Normalize(Current);
-        var document = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Current, JsonOptions))!.AsObject();
-        document.Remove(nameof(AppSettings.Bookmarks));
+        var document = CreateSettingsDocument(Current);
         document.Remove(nameof(AppSettings.CookiesDirectory));
         document.Remove("ProgramDataDirectory");
         document.Insert(0, "BackupType", "Grancypher.Settings");
@@ -232,8 +257,13 @@ public sealed class SettingsService
 #pragma warning disable CS0618
         imported.ProgramDataDirectory = string.Empty;
 #pragma warning restore CS0618
-        Current = imported;
-        await SaveAsync();
+        await _saveGate.WaitAsync();
+        try
+        {
+            await WriteJsonAsync(_settingsPath, CreateSettingsDocument(imported));
+            Current = imported;
+        }
+        finally { _saveGate.Release(); }
     }
 
     public Task ExportBookmarksAsync(string path) => WriteJsonAsync(path, Current.Bookmarks);
@@ -245,16 +275,33 @@ public sealed class SettingsService
             ?? throw new InvalidDataException("备份文件中没有有效的书签。");
         var holder = new AppSettings { Bookmarks = bookmarks };
         Normalize(holder);
-        Current.Bookmarks = holder.Bookmarks;
-        await SaveAsync();
+        await _saveGate.WaitAsync();
+        try
+        {
+            await WriteJsonAsync(_bookmarksPath, holder.Bookmarks);
+            Current.Bookmarks = holder.Bookmarks;
+            _bookmarksLoadFailed = false;
+        }
+        finally { _saveGate.Release(); }
     }
 
     private static async Task WriteJsonAsync<T>(string path, T value)
     {
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        if (File.Exists(path) && await File.ReadAllTextAsync(path).ConfigureAwait(false) == json) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = path + ".tmp";
-        await using (var stream = File.Create(temporaryPath))
-            await JsonSerializer.SerializeAsync(stream, value, JsonOptions);
+        await File.WriteAllTextAsync(temporaryPath, json).ConfigureAwait(false);
+        File.Move(temporaryPath, path, true);
+    }
+
+    private static void WriteJson<T>(string path, T value)
+    {
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        if (File.Exists(path) && File.ReadAllText(path) == json) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporaryPath = path + ".tmp";
+        File.WriteAllText(temporaryPath, json);
         File.Move(temporaryPath, path, true);
     }
 }

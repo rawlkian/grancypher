@@ -134,6 +134,10 @@ Check(tarouSizeRoundTrip.TarouWindowSizes["/src/views/sidePanel/main.html"].Widt
 Check(new AppSettings().TarouWindowSizes.Count == 0, "Tarou window sizes are independent for new profiles");
 Check(JsonSerializer.Deserialize<AppSettings>("{}")!.TarouWindowSizes.Count == 0, "older settings without Tarou dimensions remain compatible");
 Check(profiles.SettingsPath("Alpha") == Path.Combine(dataDirectory, "Profiles", "Alpha", "settings.json"), "settings stored in independent account folder under application data");
+using (var createdSettings = JsonDocument.Parse(File.ReadAllText(profiles.SettingsPath("Alpha"))))
+    Check(!createdSettings.RootElement.TryGetProperty("Bookmarks", out _) &&
+        File.Exists(Path.Combine(profiles.ProfileDirectory("Alpha"), "bookmarks.json")),
+        "new profiles immediately store settings and bookmarks in separate files");
 File.WriteAllText(Path.Combine(configurationDirectory, "settings.Legacy.json"), "{\"Language\":\"English\",\"HomeUrl\":\"https://example.com/\"}");
 profiles.MigrateLegacyProfile("Legacy");
 Check(!File.Exists(Path.Combine(configurationDirectory, "settings.Legacy.json")) &&
@@ -243,10 +247,11 @@ using (profiles.AcquireLease("MoveMe"))
 Check(profiles.TryCompletePendingRelocation("MoveMe"), "profile relocation completes without active WebView");
 Check(profiles.ProfileDirectory("MoveMe") == movedProfileFolder &&
     File.Exists(Path.Combine(movedProfileFolder, "settings.json")) &&
+    File.Exists(Path.Combine(movedProfileFolder, "bookmarks.json")) &&
     File.ReadAllText(Path.Combine(movedProfileFolder, "WebView2", "login-probe")) == "retained" &&
     profiles.GetCookiesDirectory("MoveMe") == Path.Combine(movedProfileFolder, "WebView2") &&
     !Directory.Exists(originalProfileFolder),
-    "settings and Cookies move together into the chosen folder");
+    "settings, independent bookmarks and Cookies move together into the chosen folder");
 var movedCacheFolder = Path.Combine(testDirectory, "moved-cache");
 profiles.ScheduleCacheCopy("MoveMe", Path.Combine(dataDirectory, "Cache"), movedCacheFolder);
 using (profiles.AcquireLease("MoveMe"))
@@ -340,6 +345,8 @@ backupService.Current.CookiesDirectory = Path.Combine(backupProfileFolder, "WebV
 backupService.Current.HomeUrl = "https://example.com/original";
 await backupService.SaveAsync();
 var backupPath = Path.Combine(testDirectory, "user-profile-backup.json");
+var bookmarksBeforeSettingsRestore = File.ReadAllBytes(backupService.BookmarksPath);
+var bookmarksWriteTime = File.GetLastWriteTimeUtc(backupService.BookmarksPath);
 await backupService.ExportSettingsAsync(backupPath);
 var backupNode = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(backupPath))!.AsObject();
 Check(!backupNode.ContainsKey("CookiesDirectory") && !backupNode.ContainsKey("Bookmarks") &&
@@ -353,6 +360,72 @@ Check(backupService.SettingsPath == Path.Combine(backupProfileFolder, "settings.
     backupService.Current.HomeUrl == "https://example.com/restored" &&
     backupService.Current.Bookmarks.Count > 0,
     "restoring profile overwrites current settings while retaining path, Cookies and bookmarks");
+Check(File.ReadAllBytes(backupService.BookmarksPath).SequenceEqual(bookmarksBeforeSettingsRestore) &&
+    File.GetLastWriteTimeUtc(backupService.BookmarksPath) == bookmarksWriteTime,
+    "settings restore does not write the bookmarks file");
+var settingsBeforeBookmarksRestore = File.ReadAllBytes(backupService.SettingsPath);
+var settingsWriteTime = File.GetLastWriteTimeUtc(backupService.SettingsPath);
+var bookmarksBackupPath = Path.Combine(testDirectory, "bookmarks-backup.json");
+backupService.Current.Bookmarks = [new Bookmark { Id = "restored-folder", Title = "Folder", IsFolder = true },
+    new Bookmark { Id = "restored-bookmark", ParentId = "restored-folder", Title = "Restored", Url = "https://example.com/bookmark" }];
+await backupService.ExportBookmarksAsync(bookmarksBackupPath);
+backupService.Current.Bookmarks = [];
+await backupService.ImportBookmarksAsync(bookmarksBackupPath);
+Check(File.ReadAllBytes(backupService.SettingsPath).SequenceEqual(settingsBeforeBookmarksRestore) &&
+    File.GetLastWriteTimeUtc(backupService.SettingsPath) == settingsWriteTime,
+    "bookmarks restore does not write the settings file");
+var reloadedBackupService = new SettingsService(backupProfileFolder);
+await reloadedBackupService.LoadAsync();
+Check(reloadedBackupService.Current.HomeUrl == "https://example.com/restored" &&
+    reloadedBackupService.Current.Bookmarks.Count == 2 &&
+    reloadedBackupService.Current.Bookmarks[1].ParentId == "restored-folder",
+    "independently restored settings and bookmark hierarchy survive restart");
+reloadedBackupService.Current.Bookmarks.Clear();
+reloadedBackupService.Save();
+await reloadedBackupService.LoadAsync();
+Check(reloadedBackupService.Current.Bookmarks.Count == 0 &&
+    !JsonDocument.Parse(File.ReadAllText(reloadedBackupService.SettingsPath)).RootElement.TryGetProperty("Bookmarks", out _),
+    "synchronous save keeps empty bookmarks separate without repopulating defaults");
+
+var legacyBookmarkFolder = Path.Combine(testDirectory, "legacy-bookmarks");
+Directory.CreateDirectory(legacyBookmarkFolder);
+var legacyBookmarkSettings = new AppSettings { HomeUrl = "https://example.com/legacy",
+    Bookmarks = [new Bookmark { Id = "legacy-bookmark", Title = "Legacy", Url = "https://example.com/old" }] };
+File.WriteAllText(Path.Combine(legacyBookmarkFolder, "settings.json"), JsonSerializer.Serialize(legacyBookmarkSettings));
+var legacyBookmarkService = new SettingsService(legacyBookmarkFolder);
+await legacyBookmarkService.LoadAsync();
+Check(legacyBookmarkService.Current.Bookmarks.Single().Id == "legacy-bookmark" &&
+    legacyBookmarkService.Current.HomeUrl == "https://example.com/legacy" &&
+    File.Exists(legacyBookmarkService.BookmarksPath) &&
+    !JsonDocument.Parse(File.ReadAllText(legacyBookmarkService.SettingsPath)).RootElement.TryGetProperty("Bookmarks", out _),
+    "old embedded bookmarks migrate without losing settings or bookmark identifiers");
+File.WriteAllText(legacyBookmarkService.SettingsPath, JsonSerializer.Serialize(legacyBookmarkSettings));
+File.WriteAllText(legacyBookmarkService.BookmarksPath, "[]");
+await legacyBookmarkService.LoadAsync();
+Check(legacyBookmarkService.Current.Bookmarks.Count == 0,
+    "existing independent bookmark file wins over stale embedded bookmarks even when empty");
+File.WriteAllText(legacyBookmarkService.SettingsPath, "broken settings");
+File.WriteAllText(legacyBookmarkService.BookmarksPath, File.ReadAllText(bookmarksBackupPath));
+await legacyBookmarkService.LoadAsync();
+Check(legacyBookmarkService.Current.Bookmarks.Count == 2,
+    "damaged program settings do not prevent loading independent bookmarks");
+File.WriteAllText(legacyBookmarkService.SettingsPath, JsonSerializer.Serialize(legacyBookmarkSettings));
+File.WriteAllText(legacyBookmarkService.BookmarksPath, "broken bookmarks");
+await legacyBookmarkService.LoadAsync();
+Check(File.ReadAllText(legacyBookmarkService.BookmarksPath) == "broken bookmarks" &&
+    JsonDocument.Parse(File.ReadAllText(legacyBookmarkService.SettingsPath)).RootElement.TryGetProperty("Bookmarks", out _),
+    "failed bookmark load preserves both the damaged file and unmigrated legacy source");
+await legacyBookmarkService.ImportSettingsAsync(backupPath);
+legacyBookmarkService.Save();
+Check(File.ReadAllText(legacyBookmarkService.BookmarksPath) == "broken bookmarks",
+    "settings restore and subsequent save preserve an unreadable bookmark file");
+await legacyBookmarkService.ImportBookmarksAsync(bookmarksBackupPath);
+await legacyBookmarkService.LoadAsync();
+Check(legacyBookmarkService.Current.Bookmarks.Count == 2,
+    "explicit bookmark restore recovers an unreadable bookmark file");
+Check(otherZoomService.Current.Bookmarks.Count != 0 &&
+    otherZoomService.BookmarksPath != reloadedBackupService.BookmarksPath,
+    "bookmark changes remain isolated between user profiles");
 
 var debugFolder = Path.Combine(testDirectory, "debug-profile");
 var defaultCookiesSource = Path.Combine(testDirectory, "explicit-default-cookies");

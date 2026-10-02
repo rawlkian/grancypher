@@ -349,9 +349,12 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
             }
             Directory.CreateDirectory(target);
             var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+            var freshSettings = new AppSettings
+            { Language = language, CookiesDirectory = Path.Combine(target, "WebView2") };
+            using (var stream = new FileStream(Path.Combine(target, "bookmarks.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                JsonSerializer.Serialize(stream, freshSettings.Bookmarks, options);
             using (var stream = new FileStream(Path.Combine(target, "settings.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                JsonSerializer.Serialize(stream, new AppSettings
-                { Language = language, CookiesDirectory = Path.Combine(target, "WebView2") }, options);
+                JsonSerializer.Serialize(stream, SettingsService.CreateSettingsDocument(freshSettings), options);
             location.Directory = target;
             location.PendingDirectory = null;
             location.CookiesCoLocated = true;
@@ -483,12 +486,15 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         if (List().Contains(name, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("该账户配置已存在。");
         using var lease = AcquireLease(name, exclusive: true);
         var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-        var json = JsonSerializer.Serialize(new AppSettings
+        var settings = new AppSettings
         {
             Language = language,
             CookiesDirectory = Path.Combine(ProfileDirectory(name), "WebView2")
-        }, options);
+        };
+        var json = SettingsService.CreateSettingsDocument(settings).ToJsonString(options);
         Directory.CreateDirectory(ProfileDirectory(name));
+        using (var bookmarks = new FileStream(Path.Combine(ProfileDirectory(name), "bookmarks.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            JsonSerializer.Serialize(bookmarks, settings.Bookmarks, options);
         // Never clone Cookies paths or login state from the currently active account.
         using var stream = new FileStream(SettingsPath(name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var writer = new StreamWriter(stream);

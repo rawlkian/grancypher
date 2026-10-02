@@ -15,6 +15,7 @@ public sealed class AppSettings
     public double WindowOpacity { get; set; } = 1.0;
     public double LastTransparentOpacity { get; set; } = 0.8;
     public bool HighDpiOptimizationEnabled { get; set; } = true;
+    public bool AutoCropGameContentOnPageLoad { get; set; } = true;
     public bool AutoFlipDockedPanels { get; set; } = true;
     public bool KeepBackdropWhenInactive { get; set; }
     public bool ContextMenusEnabled { get; set; }

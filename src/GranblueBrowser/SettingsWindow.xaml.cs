@@ -83,6 +83,7 @@ public sealed partial class SettingsWindow : Window
         PacUrlBox.Text = settings.PacUrl;
         OpacitySlider.Value = settings.WindowOpacity;
         HighDpiOptimizationBox.IsChecked = settings.HighDpiOptimizationEnabled;
+        AutoCropGameContentBox.IsChecked = settings.AutoCropGameContentOnPageLoad;
         AutoFlipDockedPanelsBox.IsChecked = settings.AutoFlipDockedPanels;
         ContextMenusEnabledBox.IsOn = settings.ContextMenusEnabled;
         ElementDraggingEnabledBox.IsOn = settings.ElementDraggingEnabled;
@@ -1109,6 +1110,7 @@ public sealed partial class SettingsWindow : Window
         _settings.PacUrl = newPacUrl;
         _settings.WindowOpacity = OpacitySlider.Value;
         _settings.HighDpiOptimizationEnabled = HighDpiOptimizationBox.IsChecked == true;
+        _settings.AutoCropGameContentOnPageLoad = AutoCropGameContentBox.IsChecked == true;
         _settings.AutoFlipDockedPanels = AutoFlipDockedPanelsBox.IsChecked == true;
         _settings.ContextMenusEnabled = ContextMenusEnabledBox.IsOn;
         _settings.ElementDraggingEnabled = ElementDraggingEnabledBox.IsOn;

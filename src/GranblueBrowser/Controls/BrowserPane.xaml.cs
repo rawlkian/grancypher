@@ -36,7 +36,7 @@ public sealed partial class BrowserPane : UserControl
 
     public event EventHandler<Uri?>? AddressChanged;
     public event EventHandler<string>? StatusChanged;
-    public event EventHandler? GameSizeChanged;
+    public event EventHandler<GameSizeChangedEventArgs>? GameSizeChanged;
     public event EventHandler? Activated;
     public event EventHandler<string>? ShortcutPressed;
     public event EventHandler<bool>? IdentityDialogVisibilityChanged;
@@ -391,7 +391,7 @@ public sealed partial class BrowserPane : UserControl
         {
             if (Uri.TryCreate(args.Source, UriKind.Absolute, out var sizeSource) &&
                 sizeSource.Host.Equals("game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase))
-                GameSizeChanged?.Invoke(this, EventArgs.Empty);
+                GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: true));
             return;
         }
 
@@ -432,7 +432,7 @@ public sealed partial class BrowserPane : UserControl
             if (contentChanged)
             {
                 AppServices.Debug($"Game content width changed; content={width}; viewport={viewport}.");
-                GameSizeChanged?.Invoke(this, EventArgs.Empty);
+                GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: false));
             }
         }
     }
@@ -537,6 +537,11 @@ public sealed partial class BrowserPane : UserControl
         return Uri.TryCreate($"https://{address}", UriKind.Absolute, out uri!) &&
                uri.Scheme is "http" or "https";
     }
+}
+
+public sealed class GameSizeChangedEventArgs(bool alwaysFit) : EventArgs
+{
+    public bool AlwaysFit { get; } = alwaysFit;
 }
 
 public sealed record UserScriptMenuCommand(string ScriptId, string ScriptName, string CommandId, string Caption);

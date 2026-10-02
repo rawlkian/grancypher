@@ -140,6 +140,8 @@
                                 <Slider x:Name="OpacitySlider" Minimum="0.35" Maximum="1" StepFrequency="0.05" />
                                 <CheckBox x:Name="HighDpiOptimizationBox" Content="高分辨率优化" />
                                 <TextBlock Text="按系统缩放比例调整独立窗口尺寸；游戏画面缩放不受影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <CheckBox x:Name="AutoCropGameContentBox" Content="页面加载时自动裁剪游戏右侧内容区域" />
+                                <TextBlock Text="默认开启。页面加载时根据游戏画布宽度自动收窄窗口；关闭后仍会裁剪 Mobage 条，切换游戏 Size 档位时仍会自动适配，也可随时使用侧栏的重新适配按钮。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <CheckBox x:Name="AutoFlipDockedPanelsBox" Content="边缘空间不足时，附属面板自动换边" />
                                 <TextBlock Text="默认开启，应用后生效。主窗口靠近屏幕边缘时，下太郎、吸附的悬浮书签栏等面板会自动移到空间较充足的一侧。关闭后保持选定侧的贴边吸附和宽度，空间不足时允许部分超出屏幕。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="侧边菜单栏" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />

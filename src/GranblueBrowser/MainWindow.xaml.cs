@@ -758,12 +758,15 @@ public sealed partial class MainWindow : Window
             Math.Clamp(y, area.Y, area.Y + area.Height - height), width, height));
     }
 
-    private async void FitWindowToGameContent(object? sender, EventArgs e)
+    private async void FitWindowToGameContent(object? sender, GameSizeChangedEventArgs e)
     {
-        if (_fittingOnDemand || _identityDialogPanes.Count != 0) return;
+        var alwaysFit = e.AlwaysFit;
+        if ((!alwaysFit && !AppServices.Settings.Current.AutoCropGameContentOnPageLoad) ||
+            _fittingOnDemand || _identityDialogPanes.Count != 0) return;
         var revision = ++_fitRevision;
         await Task.Delay(650);
-        if (revision != _fitRevision || _fittingOnDemand) return;
+        if ((!alwaysFit && !AppServices.Settings.Current.AutoCropGameContentOnPageLoad) ||
+            revision != _fitRevision || _fittingOnDemand) return;
 
         // Navigation and split-view resizing can invalidate a pane's cached viewport
         // without changing its game-content width. Measure both live WebViews at the
@@ -773,7 +776,8 @@ public sealed partial class MainWindow : Window
         var primaryWidth = PrimaryBrowser.LastGameContentWidth;
         var secondaryWidth = SecondaryBrowser.LastGameContentWidth;
         await Task.Delay(200);
-        if (revision != _fitRevision || _fittingOnDemand || !await ReapplyVisibleGameCropsAsync() ||
+        if ((!alwaysFit && !AppServices.Settings.Current.AutoCropGameContentOnPageLoad) ||
+            revision != _fitRevision || _fittingOnDemand || !await ReapplyVisibleGameCropsAsync() ||
             revision != _fitRevision) return;
         if (PrimaryBrowser.Visibility == Visibility.Visible &&
             Math.Abs((PrimaryBrowser.LastGameContentWidth ?? 0) - (primaryWidth ?? 0)) > 1.5) return;
@@ -1775,6 +1779,8 @@ public sealed partial class MainWindow : Window
             RegisterBossKeys();
             WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
             ApplyAppearance();
+            if (AppServices.Settings.Current.AutoCropGameContentOnPageLoad)
+                FitWindowToGameContent(this, new GameSizeChangedEventArgs(alwaysFit: false));
             UpdateBookmarkBar();
             _bookmarkManagerWindow?.RefreshAppearance();
             RefreshPinnedBookmarks();

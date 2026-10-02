@@ -74,6 +74,10 @@ Check(new AppSettings().AutoFlipDockedPanels && JsonSerializer.Deserialize<AppSe
     "automatic dock side switching stays on for new and old settings");
 Check(!JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { AutoFlipDockedPanels = false }))!.AutoFlipDockedPanels,
     "automatic dock side switching can be disabled and persisted");
+Check(new AppSettings().AutoCropGameContentOnPageLoad && JsonSerializer.Deserialize<AppSettings>("{}")!.AutoCropGameContentOnPageLoad,
+    "automatic game content cropping stays on for new and old settings");
+Check(!JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { AutoCropGameContentOnPageLoad = false }))!.AutoCropGameContentOnPageLoad,
+    "automatic game content cropping can be disabled and persisted");
 Check(DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Right, true, false, 400, 10, true) == TarouDockMode.Left &&
     DockedPanelPlacementPolicy.ChooseSide(TarouDockMode.Right, true, false, 400, 10, false) == TarouDockMode.Right,
     "bookmark docking flips only when automatic switching is on");

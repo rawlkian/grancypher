@@ -575,59 +575,42 @@ public sealed partial class SettingsWindow : Window
                 build?.Split('+')[0] ?? "unknown", T(AppServices.ResourceCache.IsRegistered ? "已连接" : "未连接"));
             static string Rate(long hits, long misses) => hits + misses == 0
                 ? "0%" : $"{hits * 100d / (hits + misses):0.0}%";
-            CacheSessionText.Text = string.Format(T("本次运行：命中 {0} · 未命中 {1} · 命中率 {2}"),
-                dashboard.Session.Hits.ToString("N0"), dashboard.Session.Misses.ToString("N0"), Rate(dashboard.Session.Hits, dashboard.Session.Misses));
-            CacheCumulativeText.Text = string.Format(T("累计：命中 {0} · 未命中 {1} · 命中率 {2} · 本地交付/估算节省 {3}"),
-                dashboard.Cumulative.Hits.ToString("N0"), dashboard.Cumulative.Misses.ToString("N0"),
+            CacheSessionText.Text = string.Format(T("本次：命中 {0} · 命中率 {1}"),
+                dashboard.Session.Hits.ToString("N0"), Rate(dashboard.Session.Hits, dashboard.Session.Misses));
+            CacheCumulativeText.Text = string.Format(T("累计：命中率 {0} · 已节省 {1}"),
                 Rate(dashboard.Cumulative.Hits, dashboard.Cumulative.Misses), FormatBytes(dashboard.Cumulative.BytesServed));
-            CacheSizeText.Text = string.Format(T("静态缓存：{0} 个文件 · {1}（不设固定容量上限）"),
+            CacheSizeText.Text = string.Format(T("缓存：{0} 个文件 · {1}"),
                 dashboard.FileCount.ToString("N0"), FormatBytes(dashboard.TotalBytes));
             var memory = AppServices.ResourceCache.GetMemoryCacheStatistics();
-            MemoryCacheStatsText.Text = memory.Enabled
-                ? string.Format(T("内存热缓存：{0} / {1} · {2} 个资源 · 本次 RAM 命中 {3}"),
-                    FormatBytes(memory.Bytes), FormatBytes(memory.LimitBytes), memory.Entries, memory.Hits)
-                : T("内存热缓存：已关闭（仅使用磁盘缓存）");
+            MemoryCacheStatsText.Visibility = memory.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            MemoryCacheStatsText.Text = string.Format(T("内存缓存：{0} / {1}"), FormatBytes(memory.Bytes), FormatBytes(memory.LimitBytes));
             var downloads = AppServices.ResourceCache.GetDownloadStatistics();
-            var state = downloads.ManuallyPaused ? "手动暂停" : downloads.Pending > 0 && downloads.ForegroundBusy ? "等待前台空闲" : downloads.Active > 0 ? "正在补齐" : "空闲";
-            CacheDownloadsText.Text = string.Format(T("后台补齐：{0} · 待办 {1} · 活跃 {2} · 本次下载 {3}\n请求合并：前台 {4} / 后台 {5} · 暂缓重试 {6} 个资源"),
-                T(state), downloads.Pending, downloads.Active, FormatBytes(downloads.DownloadedBytes),
-                downloads.ForegroundMerged, downloads.BackgroundMerged, downloads.DeferredResources);
+            var state = downloads.ManuallyPaused ? "手动暂停" : downloads.ForegroundBusy && downloads.Pending > 0
+                ? "等待前台空闲" : downloads.Active > 0 ? "正在补齐" : "空闲";
+            CacheDownloadsText.Text = string.Format(T("后台下载：{0}"), T(state));
             var prefetch = AppServices.ResourceCache.GetPrefetchStatistics();
-            var prefetchState = !prefetch.Enabled ? "已关闭" : prefetch.SafetyPaused ? "受保护页面，已暂停" :
-                downloads.ManuallyPaused ? "手动暂停" : downloads.ForegroundBusy ? "等待前台空闲" :
-                prefetch.Page == "none" ? "等待游戏页面" :
-                !memory.Enabled ? "仅学习和补齐，未启用内存热缓存" :
-                prefetch.PredictedPage.Length == 0 ? "学习中" : "预热已就绪";
-            CachePrefetchText.Text = string.Format(T("常用页面预热：{0}\n当前 {1} · 预计 {2} · 已学习 {3} 条资源关联\n本次内存预热 {4} 个资源 · 补齐 {5} 个文件"),
-                T(prefetchState), PageName(prefetch.Page), PageName(prefetch.PredictedPage),
-                prefetch.LearnedResources, prefetch.WarmedResources, prefetch.DownloadedResources);
+            var prefetchState = prefetch.SafetyPaused || downloads.ManuallyPaused ? "已暂停" :
+                prefetch.Page == "none" ? "等待游戏页面" : "已开启";
+            CachePrefetchText.Visibility = prefetch.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            CachePrefetchText.Text = string.Format(T("常用页面预热：{0}"), T(prefetchState));
             var dependency = AppServices.ResourceCache.GetDependencyPrefetchStatistics();
-            var dependencyState = !dependency.Enabled ? "已关闭" : dependency.SafetyPaused ? "受保护页面，已暂停" :
-                downloads.ManuallyPaused ? "手动暂停" : downloads.ForegroundBusy ? "等待前台空闲" :
-                !dashboard.WriteAvailability.CanWrite ? "磁盘空间不足，已暂停" : prefetch.Page == "none" ? "等待游戏页面" : "空闲";
-            CacheDependencyText.Text = string.Format(T("游戏资源预拉取：{0} · 待处理 {1}\n本次提前下载 {2} 个资源 · {3}"),
-                T(dependencyState), dependency.PendingReferences,
-                dependency.DownloadedResources, FormatBytes(dependency.DownloadedBytes));
-            CacheCategoriesText.Text = dashboard.Categories.Count == 0 ? T("分类占用：暂无数据") :
-                string.Format(T("分类占用：{0}"), string.Join(" · ", dashboard.Categories.Select(group =>
-                    $"{CategoryName(group.Name)} {FormatBytes(group.Bytes)}")));
-            CacheVersionsText.Text = dashboard.Versions.Count == 0 ? T("资源版本：暂无数据") :
-                string.Format(T("资源版本：{0}"), string.Join(" · ", dashboard.Versions.Take(8).Select(group =>
-                    $"{group.Name} {FormatBytes(group.Bytes)}"))) +
-                (dashboard.Versions.Count > 8 ? " · " + string.Format(T("另 {0} 个版本"), dashboard.Versions.Count - 8) : string.Empty);
+            CacheDependencyText.Visibility = dependency.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            var dependencyState = dependency.SafetyPaused || downloads.ManuallyPaused ? "已暂停" :
+                !dashboard.WriteAvailability.CanWrite ? "磁盘空间不足，已暂停" :
+                dependency.PendingReferences > 0 ? "正在下载" : "空闲";
+            CacheDependencyText.Text = string.Format(T("游戏资源预拉取：{0}"), T(dependencyState));
             var availability = dashboard.WriteAvailability;
-            CacheDriveText.Text = !availability.MeasurementAvailable
-                ? T("不限制总容量，保留 2 GiB 可用空间；当前无法读取磁盘容量，缓存仍以兼容模式运行。")
-                : availability.CanWrite
-                    ? string.Format(T("不限制总容量，保留 2 GiB 可用空间 · 磁盘可用 {0} / 总计 {1}"), FormatBytes(availability.AvailableBytes), FormatBytes(availability.TotalBytes))
-                    : string.Format(T("可用空间仅 {0}，已暂停新增缓存；已有缓存和联网加载不受影响。"), FormatBytes(availability.AvailableBytes));
-            CacheHealthText.Text = dashboard.LastHealthCheck is null
-                ? string.Format(T("尚未完成缓存体检 · 累计损坏清理 {0} 项 · 低空间暂停 {1} 次"), dashboard.Cumulative.InvalidEntries.ToString("N0"), dashboard.Cumulative.LowSpaceEvents.ToString("N0"))
-                : string.Format(T("最近体检：{0} · 检查 {1} 项 · 清理 {2} 项（{3}）"), dashboard.LastHealthCheck.CheckedAt.ToLocalTime().ToString("g"), dashboard.LastHealthCheck.CheckedEntries.ToString("N0"), dashboard.LastHealthCheck.RemovedEntries.ToString("N0"), FormatBytes(dashboard.LastHealthCheck.RemovedBytes));
+            CacheDriveText.Text = !availability.MeasurementAvailable ? T("暂时无法读取磁盘空间") :
+                availability.CanWrite ? string.Format(T("磁盘可用：{0}"), FormatBytes(availability.AvailableBytes)) :
+                string.Format(T("磁盘可用：{0} · 已暂停写入"), FormatBytes(availability.AvailableBytes));
+            CacheHealthText.Text = dashboard.LastHealthCheck is null ? T("尚未体检") :
+                string.Format(T("最近体检：{0} · 清理 {1} 项"), dashboard.LastHealthCheck.CheckedAt.ToLocalTime().ToString("g"),
+                    dashboard.LastHealthCheck.RemovedEntries.ToString("N0"));
         }
         catch (Exception ex)
         {
-            CacheHealthText.Text = string.Format(T("缓存统计暂时不可用：{0}"), ex.Message);
+            AppServices.Log($"Could not read cache dashboard: {ex.Message}");
+            CacheHealthText.Text = T("暂时无法读取缓存统计");
         }
         finally { _refreshingCacheStats = false; }
     }

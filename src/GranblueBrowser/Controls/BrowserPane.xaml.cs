@@ -11,6 +11,7 @@ namespace GranblueBrowser.Controls;
 public sealed partial class BrowserPane : UserControl
 {
     private bool _initialized;
+    private bool _initializing;
     private Uri? _pendingUri;
     private ulong _activeNavigationId;
     private int _navigationToken;
@@ -65,12 +66,12 @@ public sealed partial class BrowserPane : UserControl
 
     public async Task InitializeAsync()
     {
-        if (_initialized)
+        if (_initialized || _initializing)
         {
             return;
         }
 
-        _initialized = true;
+        _initializing = true;
         try
         {
             var environment = await AppServices.BrowserEnvironment.GetAsync();
@@ -122,6 +123,8 @@ public sealed partial class BrowserPane : UserControl
 
             var destination = _pendingUri ?? new Uri(AppServices.Settings.Current.HomeUrl);
             _pendingUri = null;
+            // Navigation must wait until all document-start scripts are installed.
+            _initialized = true;
             GameView.Source = destination;
         }
         catch (Exception ex)
@@ -130,6 +133,7 @@ public sealed partial class BrowserPane : UserControl
             ShowStatus($"WebView2 初始化失败：{ex.Message}", keepVisible: true);
             AppServices.Log(ex.ToString());
         }
+        finally { _initializing = false; }
     }
 
     public void Navigate(string address)
@@ -312,7 +316,7 @@ public sealed partial class BrowserPane : UserControl
         catch (Exception ex) { AppServices.Log($"Authentication diagnostics unavailable: {ex.Message}"); }
     }
 
-    private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+    private async void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
         AppServices.Debug($"Navigation completed; id={args.NavigationId}; activeId={_activeNavigationId}; host={CurrentUri?.Host ?? "unknown"}; success={args.IsSuccess}; status={args.WebErrorStatus}.");
         // A redirect or a newer navigation may replace a pending request. Its late
@@ -325,6 +329,16 @@ public sealed partial class BrowserPane : UserControl
 
         if (args.IsSuccess)
         {
+            // Document-start registration alone is insufficient for the initial restored game page.
+            // Reinstall in the loaded document without navigating or duplicating listeners.
+            try
+            {
+                var settings = AppServices.Settings.Current;
+                await sender.ExecuteScriptAsync(BrowserZoomScript.Create(IsSecondaryPane
+                    ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom));
+            }
+            catch (Exception ex) { AppServices.Log($"Could not ensure browser zoom: {ex.Message}"); }
+            if (args.NavigationId != _activeNavigationId) return;
             if (!_waitingForGameCrop) StatusOverlay.Visibility = Visibility.Collapsed;
             StatusChanged?.Invoke(this, "就绪");
         }
@@ -503,7 +517,7 @@ public sealed partial class BrowserPane : UserControl
             if (GameView.CoreWebView2 is not { } core) return;
             var settings = AppServices.Settings.Current;
             var factor = IsSecondaryPane ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom;
-            var script = ZoomScript.Replace("__SAVED_ZOOM__", factor.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var script = BrowserZoomScript.Create(factor);
             // Install the new baseline before removing the old script, avoiding a navigation gap.
             var registration = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
             if (_zoomRegistration is not null) core.RemoveScriptToExecuteOnDocumentCreated(_zoomRegistration);
@@ -511,38 +525,6 @@ public sealed partial class BrowserPane : UserControl
         }
         finally { _zoomRegistrationGate.Release(); }
     }
-
-    private const string ZoomScript = """
-        (() => {
-          let factor = __SAVED_ZOOM__;
-          factor = Math.max(0.5, Math.min(2.5, factor));
-          const apply = () => {
-            if (document.documentElement)
-              document.documentElement.style.setProperty('zoom', `${factor * 100}%`, 'important');
-          };
-          apply();
-          if (!document.documentElement) {
-            const observer = new MutationObserver(() => {
-              if (!document.documentElement) return;
-              observer.disconnect();
-              apply();
-            });
-            observer.observe(document, { childList: true });
-          }
-          document.addEventListener('DOMContentLoaded', apply, { once: true });
-          window.addEventListener('wheel', event => {
-            if (!event.ctrlKey) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            const next = Math.max(0.5, Math.min(2.5,
-              Math.round((factor + (event.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10));
-            if (next === factor) return;
-            factor = next;
-            apply();
-            window.chrome?.webview?.postMessage(`grancypher:zoom:${factor}`);
-          }, { capture: true, passive: false });
-        })();
-        """;
 
     private static bool TryNormalizeAddress(string address, out Uri uri)
     {

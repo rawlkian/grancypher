@@ -7,6 +7,29 @@ public static partial class LocalizationService
     // Keys are the original Simplified Chinese UI strings. User content is not included here.
     private static readonly Dictionary<string, string[]> Strings = new(StringComparer.Ordinal)
     {
+        ["暂时无法读取缓存统计"] = ["暫時無法讀取快取統計", "Cache statistics unavailable", "キャッシュ統計を取得できません"],
+        ["常用页面预热：{0}"] = ["常用頁面預熱：{0}", "Page warmup: {0}", "ページ準備：{0}"],
+        ["游戏资源预拉取：{0}"] = ["遊戲資源預先下載：{0}", "Game resource prefetch: {0}", "ゲーム先読み：{0}"],
+        ["本次：命中 {0} · 命中率 {1}"] = ["本次：命中 {0} · 命中率 {1}", "Session: {0} hits · {1} hit rate", "今回：ヒット {0} · ヒット率 {1}"],
+        ["累计：命中率 {0} · 已节省 {1}"] = ["累計：命中率 {0} · 已節省 {1}", "Lifetime: {0} hit rate · {1} saved", "累計：ヒット率 {0} · 節約 {1}"],
+        ["缓存：{0} 个文件 · {1}"] = ["快取：{0} 個檔案 · {1}", "Cache: {0} files · {1}", "キャッシュ：{0}ファイル · {1}"],
+        ["内存缓存：{0} / {1}"] = ["記憶體快取：{0} / {1}", "RAM cache: {0} / {1}", "メモリキャッシュ：{0} / {1}"],
+        ["后台下载：{0}"] = ["背景下載：{0}", "Background downloads: {0}", "バックグラウンド取得：{0}"],
+        ["暂时无法读取磁盘空间"] = ["暫時無法讀取磁碟空間", "Disk space unavailable", "空き容量を取得できません"],
+        ["磁盘可用：{0} · 已暂停写入"] = ["磁碟可用：{0} · 已暫停寫入", "Free disk space: {0} · writes paused", "空き容量：{0} · 保存停止中"],
+        ["磁盘可用：{0}"] = ["磁碟可用：{0}", "Free disk space: {0}", "空き容量：{0}"],
+        ["已暂停"] = ["已暫停", "Paused", "停止中"],
+        ["已开启"] = ["已開啟", "On", "オン"],
+        ["正在下载"] = ["正在下載", "Downloading", "取得中"],
+        ["尚未体检"] = ["尚未檢查", "Not checked yet", "未チェック"],
+        ["最近体检：{0} · 清理 {1} 项"] = ["最近檢查：{0} · 清理 {1} 項", "Last check: {0} · {1} items removed", "最終チェック：{0} · {1}件削除"],
+        ["保存游戏资源，减少重复下载。容量不限，磁盘不足 2 GiB 时暂停写入。更改后需重启。"] = ["儲存遊戲資源，減少重複下載。容量不限，磁碟不足 2 GiB 時暫停寫入。變更後需重新啟動。", "Saves game resources to reduce downloads. No size limit; pauses writes below 2 GiB free. Restart required.", "ゲーム資源を保存し、再取得を減らします。容量制限なし。空き容量2 GiB未満で保存を停止。変更後は再起動が必要です。"],
+        ["加快常用资源读取，会增加内存占用。默认关闭。"] = ["加快常用資源讀取，會增加記憶體占用。預設關閉。", "Speeds up frequently used resources; uses extra memory. Off by default.", "よく使う資源の読込を高速化します。メモリ使用量が増えます。初期設定はオフ。"],
+        ["以下两项默认关闭，需开启静态资源缓存。"] = ["以下兩項預設關閉，需開啟靜態資源快取。", "Both options are off by default and require static caching.", "以下の2項目は初期設定ではオフ。静的キャッシュが必要です。"],
+        ["空闲时提前下载相关资源，减少等待。可能增加流量。"] = ["閒置時預先下載相關資源，減少等待。可能增加流量。", "Downloads related resources while idle to reduce waits. May use extra data.", "待機中に関連資源を先読みし、待ち時間を減らします。通信量が増える場合があります。"],
+        ["提前准备常用页面，加快切换。"] = ["預先準備常用頁面，加快切換。", "Prepares frequently used pages for faster switching.", "よく使うページを準備し、切り替えを高速化します。"],
+        ["暂停后台下载，不影响正常浏览。"] = ["暫停背景下載，不影響正常瀏覽。", "Pauses background downloads without affecting browsing.", "通常の閲覧に影響せず、バックグラウンド取得を停止します。"],
+        ["以上可选功能点击“应用”后生效。"] = ["以上選用功能按「套用」後生效。", "Apply to activate these optional settings.", "これらの任意設定は「適用」で反映されます。"],
         ["窗口未激活时保持材质效果"] = ["視窗未啟用時保持材質效果", "Keep backdrop effects when the window is inactive", "非アクティブ時も背景素材を維持"],
         ["默认关闭。开启后，Mica、Mica Alt 和亚克力在切换到其他窗口时仍保持材质效果和设定强度，不因失去焦点而变成不透明背景。应用后生效；系统关闭透明效果、省电模式或设备不支持时仍可能使用纯色背景。普通窗口透明度不受此开关影响。"] = ["預設關閉。開啟後，Mica、Mica Alt 和壓克力在切換到其他視窗時仍保持材質效果及設定強度，不因失去焦點變成不透明背景。套用後生效；系統關閉透明效果、省電模式或裝置不支援時仍可能使用純色背景。一般視窗透明度不受此開關影響。", "Off by default. Keeps Mica, Mica Alt and Acrylic at the chosen effect strength when focus moves to another window, instead of switching to an opaque background. Takes effect after Apply. Windows transparency settings, energy saver or unsupported hardware may still cause a solid fallback. This does not change ordinary window opacity.", "初期状態はオフ。有効にすると他のウィンドウへ切り替えてもMica・Mica Alt・アクリルの効果と設定強度を維持し、フォーカス喪失だけでは不透明背景に切り替えません。設定適用後に反映されます。OSの透明効果設定・省電力・非対応機器では単色になる場合があります。通常のウィンドウ透明度は変更しません。"],
         ["首页"] = ["首頁", "Home", "ホーム"],
@@ -20,7 +43,6 @@ public static partial class LocalizationService
         ["默认开启。把已加载的游戏资源保存到磁盘，减少重复下载；不限制总容量，保留 2 GiB 可用空间。关闭后仍使用浏览器自身的缓存。此开关更改后需重启。"] = ["預設開啟。將已載入的遊戲資源存到磁碟，減少重複下載；不限制總容量，保留 2 GiB 可用空間。關閉後仍使用瀏覽器本身的快取。變更此開關後需重新啟動。", "On by default. Saves loaded game resources to disk to avoid repeated downloads, with no fixed size limit and a 2 GiB free-space reserve. Browser caching still works when this is off. Restart required after changing this switch.", "初期状態はオン。読込済みリソースをディスクに保存し、再取得を減らします。容量制限は設けず、空き領域2 GiBを確保します。オフでもブラウザーのキャッシュは有効です。この設定の変更には再起動が必要です。"],
         ["默认关闭。把常用的小资源留在内存中，减少磁盘读取；音视频仍从磁盘读取。应用后生效，关闭不会删除磁盘缓存。上限只针对缓存内容，不是整个程序的内存占用。"] = ["預設關閉。將常用小資源留在記憶體，減少磁碟讀取；影音仍從磁碟讀取。套用後生效，關閉不會刪除磁碟快取。上限只計快取內容，不是程式的總記憶體用量。", "Off by default. Keeps frequently used small resources in memory to reduce disk reads; audio and video stay on disk. Takes effect after Apply. Turning it off does not delete disk files. The limit covers cached content, not total app memory.", "初期状態はオフ。よく使う小さなリソースをメモリに保持し、ディスク読込を減らします。音声・動画はディスクから読みます。設定適用後に反映され、オフでもディスクのデータは削除しません。上限はキャッシュ内容のみで、アプリ全体のメモリ使用量ではありません。"],
         ["提前准备游戏资源"] = ["預先準備遊戲資源", "Prepare game resources ahead", "ゲームリソースの事前準備"],
-        ["下面两项都默认关闭，可分别开启；需启用 GBF 静态资源缓存。应用后生效，不会自动操作游戏，可能增加下载流量，不保证零封号风险。"] = ["以下兩項預設關閉，可分別開啟；需啟用 GBF 靜態資源快取。套用後生效，不會自動操作遊戲，可能增加下載流量，不保證零封號風險。", "Both options below are off by default and can be enabled independently. They require GBF static resource caching. Changes take effect after Apply. Neither automates gameplay; extra downloads and account-sanction risks are possible.", "以下の2項目は初期状態でオフ。個別に有効にできますが、GBF静的リソースキャッシュが必要です。設定適用後に反映されます。ゲームの自動操作は行いませんが、追加通信やアカウント制限のリスクがあります。"],
         ["提前下载：从当前页面已加载的资源中找出明确关联的图片、脚本等，在空闲时下载缺失文件。已有文件不重复下载，无需开启内存热缓存。"] = ["預先下載：從目前頁面已載入的資源找出明確關聯的圖片、腳本等，閒置時下載缺少的檔案。既有檔案不重複下載，不必開啟記憶體熱快取。", "Download ahead: finds explicit image and script references in resources loaded by the current page, then downloads missing files while idle. Existing files are not downloaded again. RAM caching is not required.", "事前取得：現在のページで読込済みのリソースから明示された画像・スクリプト等を探し、不足ファイルを待機中に取得します。既存ファイルは再取得しません。メモリキャッシュは不要です。"],
         ["常用页面预热"] = ["常用頁面預熱", "Frequent-page warmup", "よく使うページの事前準備"],
         ["提前准备：根据常用页面的切换，准备已经用过的小资源。配合内存热缓存，可提前把本地文件放入内存；未开启内存热缓存时仅学习和补齐已知缺失文件，不会发现新资源。"] = ["預先準備：依常用頁面的切換準備用過的小資源。搭配記憶體熱快取，可預先將本地檔案放入記憶體；未啟用時僅學習及補齊已知缺少的檔案，不會發現新資源。", "Prepare known resources: learns frequent page transitions and prepares previously used small resources. With RAM caching on, local files can be warmed into memory. Without it, this only learns and restores known missing files; it does not discover new resources.", "既知リソースの準備：よく使うページの切替を学習し、使用済みの小さなリソースを準備します。メモリキャッシュと併用するとローカルファイルをメモリへ準備できます。無効時は学習と既知の欠落ファイルの補完のみで、新しいリソースは発見しません。"],
@@ -35,7 +57,6 @@ public static partial class LocalizationService
         ["预热已就绪"] = ["預熱已就緒", "Warmup ready", "準備可能"],
         ["常用页面预热：{0}\n当前 {1} · 预计 {2} · 已学习 {3} 条资源关联\n本次内存预热 {4} 个资源 · 补齐 {5} 个文件"] = ["常用頁面預熱：{0}\n目前 {1} · 預計 {2} · 已學習 {3} 條資源關聯\n本次記憶體預熱 {4} 個資源 · 補齊 {5} 個檔案", "Frequent-page warmup: {0}\nCurrent {1} · predicted {2} · learned links {3}\nWarmed into memory: {4} resources · restored: {5} files", "ページ準備：{0}\n現在 {1} · 予測 {2} · 学習済み関連 {3}\n今回のメモリ準備 {4}リソース · 補完 {5}ファイル"],
         ["游戏资源预拉取"] = ["遊戲資源預先下載", "Download game resources ahead", "ゲームリソースの先読み"],
-        ["默认关闭，应用后生效。空闲时提前下载当前页面相关的图片、脚本等游戏资源，减少加载等待；已有资源不重复下载，不会自动操作游戏。游戏加载时暂停，可能增加下载流量；无需开启内存热缓存，也不保证零封号风险。"] = ["預設關閉，套用後生效。閒置時預先下載目前頁面相關的圖片、腳本等遊戲資源，減少載入等待；既有資源不重複下載，不會自動操作遊戲。遊戲載入時暫停，可能增加下載流量；不必開啟記憶體熱快取，也不保證零封號風險。", "Off by default; takes effect after Apply. Downloads related game images and scripts while idle to reduce loading waits. Existing resources are not downloaded again; no automatic game actions. Pauses while the game is loading. May add download traffic; RAM caching is not required and account sanctions cannot be ruled out.", "初期状態はオフ。設定適用後、待機中に現在のページに関連する画像やスクリプトを先読みし、読込待ちを減らします。既存リソースの再取得やゲームの自動操作は行いません。ゲーム読込中は停止します。追加通信が発生する場合があります。メモリキャッシュは不要で、アカウント制限のリスクは否定できません。"],
         ["游戏资源预拉取：{0} · 待处理 {1}\n本次提前下载 {2} 个资源 · {3}"] = ["遊戲資源預先下載：{0} · 待處理 {1}\n本次預先下載 {2} 個資源 · {3}", "Game resources ahead: {0} · pending {1}\nDownloaded ahead: {2} resources · {3}", "ゲーム先読み：{0} · 待機 {1}\n今回先読み {2}リソース · {3}"],
         ["页面感知预加载（可选）"] = ["頁面感知預載入（選用）", "Page-aware preloading (optional)", "ページ連動プリロード（任意）"],
         ["默认关闭。仅学习粗略页面类别和成功加载过的官方静态资源；空闲时预热可能的下一类页面。只处理不超过 1 MiB 的小资源，每轮最多 4 MiB；不猜测地址，不操作游戏。战斗、抽卡、商店及未识别页面会暂停。可能增加静态资源流量；已有文件不重复下载，RAM 预热需另行开启内存热缓存。"] = ["預設關閉。僅學習粗略頁面類別和成功載入過的官方靜態資源；閒置時預熱可能的下一類頁面。單項不超過 1 MiB，每輪最多 4 MiB；不猜測位址、不操作遊戲。戰鬥、抽卡、商店及未識別頁面會暫停。可能增加靜態資源流量；既有檔案不重複下載，RAM 預熱需另行開啟記憶體熱快取。", "Off by default. Learns coarse page types and previously loaded official static resources, warming a likely next page type while idle. Small files only: 1 MiB each, 4 MiB per batch. No URL guessing or game actions. Battles, draws, shops and unknown pages pause it. May add static download traffic; existing files are not downloaded again. RAM warming requires the separate RAM cache option.", "初期状態はオフ。大まかなページ種別と読込済みの公式静的リソースのみ学習し、待機中に次の種別を準備します。1件1 MiB、1回4 MiBまで。URLの推測やゲーム操作は行いません。戦闘・ガチャ・ショップ・不明ページでは停止します。追加通信が発生する場合があります。既存ファイルは再取得せず、RAM準備は別途メモリキャッシュを有効にしてください。"],
@@ -562,7 +583,10 @@ public static partial class LocalizationService
     }
 
     private static readonly (string Template, System.Text.RegularExpressions.Regex Pattern)[] MessagePatterns =
-        Strings.Keys.Where(x => x.Contains("{0}")).Select(template =>
+        // More specific templates must precede a short prefix ending in a placeholder.
+        Strings.Keys.Where(x => x.Contains("{0}"))
+        .OrderByDescending(x => System.Text.RegularExpressions.Regex.Replace(x, @"\{\d+}", "").Length)
+        .Select(template =>
         {
             var pattern = System.Text.RegularExpressions.Regex.Escape(template);
             pattern = System.Text.RegularExpressions.Regex.Replace(pattern, @"\\\{\d+}", "(.*?)");

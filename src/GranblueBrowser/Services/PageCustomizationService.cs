@@ -124,6 +124,10 @@ public static class PageCustomizationService
             let zoomElements = [];
             let lastZoom = null;
             let lastGameWidth = null;
+            let sizeRequestUntil = 0;
+            let sizeRequestUrl = '';
+            const hasSizeRequest = () => performance.now() < sizeRequestUntil &&
+                location.href === sizeRequestUrl;
             const readZoom = () => {
                 // The middle Size preset may remove inline zoom entirely (100%).
                 // Read computed zoom even then, instead of assuming the large preset.
@@ -132,7 +136,6 @@ public static class PageCustomizationService
                 return Number.isFinite(value) && value > 0 ? value : null;
             };
             const onZoomChanged = () => {
-                if (!zoomElements.length) return;
                 const zoom = readZoom();
                 const width = gameWidth();
                 if (width == null) return;
@@ -141,7 +144,10 @@ public static class PageCustomizationService
                 if (!zoomChanged && Math.abs(width - lastGameWidth) <= 1) return;
                 lastZoom = zoom;
                 lastGameWidth = width;
-                window.chrome?.webview?.postMessage('grancypher:game-size-changed');
+                // Restoring a saved Size during navigation also changes zoom.
+                // Only a footer click authorizes bypassing page-load auto fitting.
+                window.chrome?.webview?.postMessage(hasSizeRequest()
+                    ? 'grancypher:game-size-changed' : 'grancypher:game-layout-changed');
             };
             const zoomObserver = new MutationObserver(onZoomChanged);
             const watchZoomElement = () => {
@@ -150,15 +156,38 @@ public static class PageCustomizationService
                     elements.every((element, index) => element === zoomElements[index])) return;
                 // Size can replace the container instead of changing its style.
                 // Compare against the old baseline before adopting the new nodes.
-                if (zoomElements.length && elements.length) onZoomChanged();
+                if (elements.length) onZoomChanged();
                 zoomObserver.disconnect();
                 zoomElements = elements;
-                lastZoom = elements.length ? readZoom() : null;
-                lastGameWidth = elements.length ? gameWidth() : null;
+                // Keep the previous Size across asynchronous removal/recreation.
+                // Resetting it during the empty gap turns the restored canvas into
+                // an initial page-load report, which the optional crop switch ignores.
                 for (const element of elements) zoomObserver.observe(element,
                     { attributes: true, attributeFilter: ['style', 'class'] });
             };
             window.addEventListener('resize', onZoomChanged);
+
+            // Choosing a Size is an explicit fit request, including selecting the
+            // already-active preset. It must not depend on page-load auto cropping
+            // or on the game retaining its old DOM/zoom during the transition.
+            document.addEventListener('click', event => {
+                const button = event.target instanceof Element ? event.target.closest(
+                    '#treasure-footer .btn-treasure-footer-setting.size1, ' +
+                    '#treasure-footer .btn-treasure-footer-setting.size2, ' +
+                    '#treasure-footer .btn-treasure-footer-setting.size3') : null;
+                if (!button) return;
+                sizeRequestUntil = performance.now() + 3000;
+                sizeRequestUrl = location.href;
+                setTimeout(() => {
+                    if (hasSizeRequest())
+                        window.chrome?.webview?.postMessage('grancypher:game-size-changed');
+                }, 0);
+            }, true);
+            // A route transition ends the explicit request, even if the game
+            // returns to the same URL before the Size transition timeout expires.
+            const clearSizeRequest = () => { sizeRequestUntil = 0; };
+            window.addEventListener('hashchange', clearSizeRequest);
+            window.addEventListener('popstate', clearSizeRequest);
 
             function gameWidth() {
                 const game = document.getElementById('mobage-game-container');

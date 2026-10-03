@@ -80,6 +80,7 @@
                         <Button Content="太郎" Tag="Extensions" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="用户脚本" Tag="UserScripts" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="快捷键" Tag="Shortcuts" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <Button Content="实验性功能" Tag="Experimental" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="数据与缓存" Tag="Privacy" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                     </StackPanel>
                 </Border>
@@ -328,6 +329,18 @@
                                 <TextBlock Text="同一功能可以添加多条快捷键；老板键仅支持带修饰键的键盘组合。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                             </StackPanel>
                         </Border>
+                        <Border x:Name="ExperimentalGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="实验性功能" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="ChromeExtensionsEnabledBox" Header="Chrome 插件支持" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="从包含 manifest.json 的插件目录添加。开关和插件管理即时生效；关闭后暂停其它插件，保留配置，太郎仍可独立使用。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Button x:Name="AddChromeExtensionButton" Content="添加插件目录…" Click="AddChromeExtensionButton_OnClick" HorizontalAlignment="Left" />
+                                <TextBlock Text="支持添加多个插件，每次选择一个目录；添加后可继续添加其它插件。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <StackPanel x:Name="ChromeExtensionsPanel" Spacing="8" />
+                                <TextBlock x:Name="ChromeExtensionStatus" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                            </StackPanel>
+                        </Border>
+
                         <Border x:Name="PrivacyGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="配置、Cookies 与缓存" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />

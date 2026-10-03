@@ -50,6 +50,9 @@ public sealed partial class BrowserPane : UserControl
     public double? LastGameContentWidth { get; private set; }
     public double? LastGameViewportWidth { get; private set; }
     public CoreWebView2Profile? Profile => GameView.CoreWebView2?.Profile;
+    private WebViewCursorBridge? _extensionCursorBridge;
+    internal Task SetExtensionCursorAsync(string image, nint owner)
+        => (_extensionCursorBridge ??= new WebViewCursorBridge(GameView, owner)).SetImageAsync(image);
 
     private void GameView_OnGotFocus(object sender, RoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
     private void GameView_OnPointerPressed(object sender, PointerRoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
@@ -109,6 +112,7 @@ public sealed partial class BrowserPane : UserControl
             await RefreshShortcutsAsync();
             await RefreshUserScriptsAsync();
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
+            await AppServices.Extensions.RegisterViewAsync(GameView.CoreWebView2);
             await TarouCompatibilityService.RegisterAsync(GameView.CoreWebView2);
             await RegisterLoginDiagnosticsAsync(GameView.CoreWebView2);
             try
@@ -387,16 +391,23 @@ public sealed partial class BrowserPane : UserControl
             return;
         }
 
-        if (message == "grancypher:game-size-changed")
+        if (message is "grancypher:game-size-changed" or "grancypher:game-layout-changed")
         {
             if (Uri.TryCreate(args.Source, UriKind.Absolute, out var sizeSource) &&
                 sizeSource.Host.Equals("game.granbluefantasy.jp", StringComparison.OrdinalIgnoreCase))
-                GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: true));
+                GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(
+                    alwaysFit: message == "grancypher:game-size-changed"));
             return;
         }
 
         const string menuAddPrefix = "grancypher:userscript-menu:add:";
         const string menuRemovePrefix = "grancypher:userscript-menu:remove:";
+        const string scriptErrorPrefix = "grancypher:userscript-error:";
+        if (message.StartsWith(scriptErrorPrefix, StringComparison.Ordinal))
+        {
+            LogUserScriptError(message[scriptErrorPrefix.Length..], args.Source);
+            return;
+        }
         if (message.StartsWith(menuAddPrefix, StringComparison.Ordinal))
         {
             UpdateUserScriptMenuCommands(message[menuAddPrefix.Length..], args.Source, remove: false);
@@ -434,6 +445,30 @@ public sealed partial class BrowserPane : UserControl
                 AppServices.Debug($"Game content width changed; content={width}; viewport={viewport}.");
                 GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: false));
             }
+        }
+    }
+
+    private void LogUserScriptError(string payload, string source)
+    {
+        if (payload.Length > 16000 || !Uri.TryCreate(source, UriKind.Absolute, out var sourceUri) ||
+            sourceUri.Scheme is not ("http" or "https")) return;
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            var scriptId = root.GetProperty("scriptId").GetString();
+            var script = AppServices.Settings.Current.UserScripts.FirstOrDefault(item =>
+                item.Enabled && item.Id == scriptId);
+            if (script is null) return;
+            var phase = root.GetProperty("phase").GetString();
+            if (phase is not ("execution" or "menu")) return;
+            var detail = root.GetProperty("message").GetString() ?? string.Empty;
+            if (detail.Length > 2000) detail = detail[..2000];
+            AppServices.Log($"Userscript {script.Name} ({script.Id}) {phase} failed: {detail.Replace('\r', ' ').Replace('\n', ' ')}");
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            AppServices.Debug($"Invalid userscript error message: {ex.Message}");
         }
     }
 

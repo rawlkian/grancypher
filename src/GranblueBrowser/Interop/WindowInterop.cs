@@ -18,9 +18,9 @@ internal static partial class WindowInterop
     private const int SwHide = 0;
     private const int SwShow = 5;
 
-    public static void SetOpacity(nint hwnd, double opacity)
+    public static void SetOpacity(nint hwnd, double opacity, bool allowInvisible = false)
     {
-        opacity = Math.Clamp(opacity, 0.35, 1.0);
+        opacity = Math.Clamp(opacity, allowInvisible ? 0 : 0.35, 1.0);
         var style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
         SetWindowLongPtr(hwnd, GwlExStyle, new nint(style | WsExLayered));
         SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Round(opacity * 255), LwaAlpha);

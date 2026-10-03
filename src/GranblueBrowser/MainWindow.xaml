@@ -185,14 +185,6 @@
                                 ToolTipService.ToolTip="窗口置顶">
                                 <FontIcon Glyph="&#xE718;" FontSize="12" />
                             </ToggleButton>
-                            <StackPanel x:Name="ExtensionButtonsPanel" />
-                            <Button x:Name="ExtensionOverflowButton" Style="{StaticResource SidebarButtonStyle}"
-                                Visibility="Collapsed" ToolTipService.ToolTip="更多扩展">
-                                <Button.Flyout>
-                                    <MenuFlyout x:Name="ExtensionOverflowFlyout" Opening="ExtensionOverflowFlyout_OnOpening" />
-                                </Button.Flyout>
-                                <FontIcon Glyph="&#xE10C;" FontSize="12" />
-                            </Button>
                             <Button x:Name="SettingsButton"
                                 Style="{StaticResource SidebarButtonStyle}"
                                 Click="SettingsButton_OnClick"

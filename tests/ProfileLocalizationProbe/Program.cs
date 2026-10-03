@@ -34,6 +34,33 @@ var dataDirectory = Path.Combine(testDirectory, "data");
 Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
 var zoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
+var extensionSettings = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
+await extensionSettings.LoadAsync();
+Check(!extensionSettings.Current.ChromeExtensionsEnabled && !JsonSerializer.Deserialize<AppSettings>("{}")!.ChromeExtensionsEnabled,
+    "Chrome extension experiment defaults off for both old and new settings");
+extensionSettings.Current.ChromeExtensionsEnabled = true;
+extensionSettings.Current.ToolOrder = ["settings", "top", "more", "settings", "accounts"];
+extensionSettings.Current.HiddenTools = ["fit", "more", "fit"];
+extensionSettings.Current.Extensions.Add(new BrowserExtensionEntry { FolderPath = "C:\\probe", PinnedToToolbar = false,
+    SiteAccess = ExtensionSiteAccess.SelectedSites, AllowedSites = ["https://example.com/*"], AllowUserScripts = true,
+    GrantedOptionalPermissions = ["downloads"], ManifestKey = "test-public-key" });
+await extensionSettings.SaveAsync();
+var restartedExtensions = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
+await restartedExtensions.LoadAsync();
+Check(restartedExtensions.Current.ChromeExtensionsEnabled && restartedExtensions.Current.ToolOrder.SequenceEqual(new[] { "settings", "top", "accounts" }) &&
+    restartedExtensions.Current.HiddenTools.SequenceEqual(new[] { "fit" }), "toolbar order and visibility persist while More stays outside the configurable list");
+var savedExtension = restartedExtensions.Current.Extensions.Single();
+Check(!savedExtension.PinnedToToolbar && savedExtension.AllowUserScripts && savedExtension.SiteAccess == ExtensionSiteAccess.SelectedSites &&
+    savedExtension.AllowedSites.SequenceEqual(new[] { "https://example.com/*" }) && savedExtension.GrantedOptionalPermissions.Contains("downloads") &&
+    savedExtension.ManifestKey == "test-public-key", "extension identity, pinning and permission choices survive settings reload");
+restartedExtensions.Current.Extensions.Add(new BrowserExtensionEntry { FolderPath = "C:\\second-plugin", Name = "Second plugin", PinnedToToolbar = true });
+await restartedExtensions.SaveAsync();
+var multipleExtensions = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
+await multipleExtensions.LoadAsync();
+Check(multipleExtensions.Current.Extensions.Count == 2 &&
+    multipleExtensions.Current.Extensions.Any(x => x.FolderPath == "C:\\probe") &&
+    multipleExtensions.Current.Extensions.Any(x => x.FolderPath == "C:\\second-plugin" && x.PinnedToToolbar),
+    "multiple plugins survive settings reload without replacing the first entry");
 await zoomService.LoadAsync();
 Check(zoomService.Current.PrimaryBrowserZoom == 1 && zoomService.Current.SecondaryBrowserZoom == 1,
     "browser zoom defaults to 100 percent for old and new profiles");

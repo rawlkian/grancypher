@@ -1,0 +1,64 @@
+# Chrome 插件支持（实验）
+
+设置中的「实验性功能」位于「快捷键」之后、「数据与缓存」之前。Chrome 插件支持默认关闭；打开后选择包含 `manifest.json` 的解包插件目录。工具区「更多 → 管理插件…」进入同一管理页。
+
+管理页提供启停、重新加载、移除、选项页、固定到工具区及详情与权限。修改即时保存，权限修改会重新加载已启用插件。关闭总开关会停用其它插件并关闭其页面，配置保留；太郎仍使用独立入口。已打开网页中的脚本需要刷新后应用新设置。
+
+「更多 → 图标管理…」可选择内置按钮和已加载插件的可见性。取消勾选及因空间不足而溢出的图标进入更多菜单。工具区图标可上下拖动，顺序按账户保存；更多始终最后，不能拖动或隐藏。
+
+## 插件入口
+
+- `action` / `browser_action` / `page_action`：读取当前页面对应的 popup；没有 popup 时传递真实标签信息到 `onClicked`。
+- popup 使用独立 WebView2，按页面内容调整尺寸，失去焦点或按 Esc 关闭；同时只打开一个插件 popup。
+- `options_page` / `options_ui.page` 使用独立窗口，支持 `runtime.openOptionsPage()`。
+- `side_panel.default_path` 使用独立窗口，支持 `sidePanel.open()`。通用插件的侧边面板目前不会嵌入游戏窗口。
+- `action.openPopup()` 请求进入宿主窗口，而不是依赖 WebView2 内部浏览器界面。
+
+## 权限与加载
+
+网站范围可选择插件声明的网站、仅指定的网站或不允许访问网站。指定网站使用完整 HTTP(S) 网址，转换成精确来源的匹配模式；不能包含通配符、登录信息或非默认端口。网站范围同时约束加载副本的 host permissions、静态 content scripts、可选主机权限及宿主管理的用户脚本。文件网址默认不允许，可选 API 权限由管理页明确授予。
+
+网页访问遵循 Chromium 扩展权限语义，不是阻止插件所有网络请求的防火墙；例如普通允许跨域的服务器仍可能接受网络请求。可选主机权限仍可能需要插件调用原生权限请求，受 WebView2 的支持范围限制。
+
+普通插件在账户目录 `Extensions` 下加载独立快照，源目录不被改写。保存 manifest 公钥以稳定扩展 ID，重载时保持原生 storage 的身份。使用不同快照路径避免 WebView2 文件监视器在修改 manifest 时自动卸载插件。旧快照目前保留用于诊断；重新加载会产生新的快照。插件自行更新源目录后需要点击重新加载，不提供商店安装、CRX 安装或自动更新。
+
+## 用户脚本接口
+
+插件声明 `userScripts` 权限后，可另外启用「用户脚本兼容支持（实验）」。WebView2 未提供原生 `chrome.userScripts` 时，宿主提供以下兼容方法：
+
+| 方法 | 实现 |
+| --- | --- |
+| `register` / `getScripts` / `update` / `unregister` | 按插件保存脚本注册，支持内联代码和插件本地文件；支持原子更新与重启恢复 |
+| `configureWorld` / `getWorldConfigurations` / `resetWorldConfiguration` | 保存独立世界配置、消息许可和 eval 配置 |
+| `execute` | 按原生 tab、frame、document 目标在当前页面执行，返回各 frame 的结果或错误 |
+
+宿主通过 Chromium 命名隔离世界执行 `USER_SCRIPT`，按插件 ID 和 worldId 分离全局变量，支持 `MAIN`、执行时机、匹配与排除规则、glob、frame 筛选。消息通过校验过的执行上下文及插件控制页面传递到真实后台，支持 `runtime.sendMessage`、`runtime.connect`、`onUserScriptMessage`、`onUserScriptConnect` 和长连接收发；兼容层也提供扩展到用户脚本的消息回传。
+
+注册操作使用随机令牌和扩展来源校验的本机接口，各插件只能访问自己的注册。启用兼容支持会为加载副本补充 scripting、storage 和本机桥接网址权限，管理页中的源 manifest 权限列表不包含这些内部兼容项。关闭权限或总开关后移除后续注入，旧页面的消息许可也会拒绝；刷新网页后清除已执行脚本的页面影响。
+
+兼容边界：
+
+- `configureWorld.csp` 当前解释 `'unsafe-eval'`；没有实现 Chrome 完整的隔离世界 CSP（包含网络策略、原型层面的 eval 限制等）。不能将其当作与 Chrome 等价的安全边界。
+- `matchOriginAsFallback` 使用 referrer，复杂嵌套 frame、页面重定向及 sandbox 的行为需要单独验证；后台消息发送者的 frame 信息也未完全复现 Chrome。
+- 每个注册脚本的代码在独立函数内启动；同一世界的 `globalThis` 共享，顶层词法声明的跨脚本行为与 Chrome 有差异。
+- 工具区每 750 毫秒同步当前页面的 badge、颜色、标题和动态图标，支持全局状态、按 tab 设置以及清空角标。动态 `setIcon` 支持路径、多尺寸路径和 ImageData；图标快照使用插件已有的 storage 权限。扩展快捷键尚未桥接；`tabs` / `windows` 等其它 API 仍依赖 WebView2。通用面板、商店及浏览器内部管理页不保证兼容。
+
+Popup 根据 body 的可见尺寸确定窗口大小，保留插件自定义的滚动区域，不把滚动区域内隐藏的内容计入窗口高度。自动居中的 `auto` 边距不计入尺寸，避免边距随视口扩大、反复取消首次显示。首次加载时窗口保持透明，完成尺寸测量和绘制后再显示。菜单归属于主窗口，显示时同步主窗口实际置顶状态并提升菜单层级，避免已有焦点的菜单仍被主窗口遮挡。
+
+动态工具区图标同时接受插件内相对路径和完整的 `chrome-extension://` 地址，完整地址不再重复拼接。图标加载失败仅回退到默认图标，脚本数量、标题等其它状态仍继续更新。
+
+CrxMouse 7.7.0 的自定义光标增加了页面样式兼容和 WinUI 原生光标桥接。网页设置 CSS 图片光标后，WinUI WebView2 可能仍显示默认箭头；宿主读取已选择的图片，通过 `IInputCursorStaticsInterop.CreateFromHCursor` 创建 WinUI `InputCursor` 并应用到网页控件。命中测试保证只作用于当前网页区域，离开网页或取消选择时恢复原光标。仅在插件有网站权限且当前网站未被排除时启用，不改写源插件目录。
+
+## 验证
+
+`tests/ChromeExtensionCompatibilityProbe` 使用独立临时配置和本地响应，不访问真实游戏或账户 Cookies。覆盖真实加载、popup、action 点击、网站限制、可选 API 授权、稳定身份、原目录不修改、注册恢复、更新、隔离世界、eval、双向消息、长连接、即时执行、总开关、权限撤销、禁用与移除。
+
+在 WebView2 Runtime **154.0.4258.53** 上，已通过 **Tampermonkey 5.4.1** 的真实脚本安装、获准页面执行和 `GM_setValue` / `GM_getValue` 读写测试。这一用例不代表全部 GM API 或其它插件已通过验证。
+
+另外覆盖动态 ImageData / 后台路径图标、按页面设置与清空角标，以及真实 CrxMouse 7.7.0 的光标选择、图片加载、控件样式覆盖和取消选择。`tests/ExtensionPopupProbe` 验证异步菜单、滚动区域的固定高度、首次显示透明度及管理页打开过程。
+
+`tests/ExtensionHostProbe` 编译完整的程序窗口代码，以独立测试账户和本地网页响应验证实际工具区绘制的角标像素、正式 DPI 设置下的窗口视口与 CrxMouse 面板高度、真实油猴弹窗和 HTTP 页面中的用户脚本菜单，以及光标取消后的释放。光标显示测试临时置顶自己的窗口，确认鼠标目标属于测试网页后短暂移动指针，通过 `GetCursorInfo` 比较系统实际显示的光标像素与所选图片，随后恢复指针位置；不点击网页、不访问用户游戏账户。运行时必须传入 `--profile codex-extension-host-20261003-probe`。
+
+附加参数 `--sidebar-probe` 使用真实鼠标点击主窗口工具区图标，连续验证置顶、取消置顶和再次置顶时的菜单层级、用户脚本菜单和尺寸，并检查油猴角标像素、切换页面后的数量清除及恢复、油猴启停后的动态图标。此模式保留独立配置，再次以相同测试 profile 启动新进程时验证已有插件恢复，避免每次重新安装掩盖启动问题。鼠标目标必须属于测试窗口，检测到覆盖或鼠标位置被改变时停止点击。`--user-data-probe` 用于事先复制到独立测试配置中的两份用户脚本数据，不读取真实账户 Cookies；不得直接对用户的 Default profile 运行测试。
+
+参考：[Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts)、[WebView2 browser extensions](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-extensions)。

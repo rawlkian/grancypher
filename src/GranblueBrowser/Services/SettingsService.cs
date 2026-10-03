@@ -205,6 +205,20 @@ public sealed class SettingsService
         }
         settings.ExtensionFolders ??= [];
         settings.Extensions ??= [];
+        settings.ToolOrder = (settings.ToolOrder ?? []).Where(x => !string.IsNullOrWhiteSpace(x) && x != "more").Distinct().ToList();
+        settings.HiddenTools = (settings.HiddenTools ?? []).Where(x => !string.IsNullOrWhiteSpace(x) && x != "more").Distinct().ToList();
+        foreach (var extension in settings.Extensions)
+        {
+            extension.Name ??= string.Empty;
+            extension.FolderPath ??= string.Empty;
+            extension.ExtensionId ??= string.Empty;
+            extension.LoadedFolderPath ??= string.Empty;
+            extension.ManifestKey ??= string.Empty;
+            if (string.IsNullOrWhiteSpace(extension.Id)) extension.Id = Guid.NewGuid().ToString("N");
+            extension.AllowedSites ??= [];
+            extension.GrantedOptionalPermissions ??= [];
+            if (!Enum.IsDefined(extension.SiteAccess)) extension.SiteAccess = ExtensionSiteAccess.NoSites;
+        }
         foreach (var folder in settings.ExtensionFolders)
         {
             if (settings.Extensions.Any(x => x.FolderPath.Equals(folder, StringComparison.OrdinalIgnoreCase))) continue;

@@ -55,15 +55,33 @@ internal static class Program
                 core.SetVirtualHostNameToFolderMapping("game.granbluefantasy.jp", Path.Combine(AppContext.BaseDirectory, "fixtures"),
                     CoreWebView2HostResourceAccessKind.DenyCors);
                 var sizeChanges = 0;
+                var forcedSizeChanges = 0;
                 var widthReports = new List<string>();
                 core.WebMessageReceived += (_, message) =>
                 {
                     var text = message.TryGetWebMessageAsString();
-                    if (text == "grancypher:game-size-changed") sizeChanges++;
+                    if (text is "grancypher:game-size-changed" or "grancypher:game-layout-changed") sizeChanges++;
+                    if (text == "grancypher:game-size-changed") forcedSizeChanges++;
                     if (text.StartsWith("grancypher:game-width:")) widthReports.Add(text);
                 };
                 await NavigateAsync(core, () => core.Navigate("https://game.granbluefantasy.jp/game-size.html"));
                 await Task.Delay(600);
+                foreach (var zoom in new[] { "0.5", "1", "1.5" })
+                {
+                    await NavigateAsync(core, () => core.Navigate("https://game.granbluefantasy.jp/game-size.html"));
+                    await Task.Delay(650);
+                    var forcedBefore = forcedSizeChanges;
+                    await core.ExecuteScriptAsync($"document.getElementById('mobage-game-container').style.zoom = '{zoom}'");
+                    await Task.Delay(650);
+                    Check(forcedSizeChanges == forcedBefore,
+                        $"Restoring saved Size '{zoom}' after page navigation never forces cropping");
+                    await core.ExecuteScriptAsync("location.hash = 'next-page'; document.getElementById('mobage-game-container').style.zoom = '1'");
+                    await Task.Delay(650);
+                    await core.ExecuteScriptAsync($"document.getElementById('mobage-game-container').style.zoom = '{zoom}'");
+                    await Task.Delay(650);
+                    Check(forcedSizeChanges == forcedBefore,
+                        $"Restoring saved Size '{zoom}' after hash navigation never forces cropping");
+                }
                 foreach (var (zoom, width) in new[] { ("", 481d), ("0.5", 241d), ("", 481d), ("1.5", 721d), ("", 481d) })
                 {
                     var changesBefore = sizeChanges;
@@ -106,7 +124,42 @@ internal static class Program
                     widthReports.Skip(priorWidthReports).Any(text => text.StartsWith("grancypher:game-width:321.00:")),
                     "Rebuilding the first-preset container still reports its new width for native automatic fitting");
                 Check(sizeChanges > changesBeforeRebuild,
-                    "Rebuilding the first-preset container also emits the forced Size event, independent of page-load cropping");
+                    "Rebuilding the container emits a layout event subject to page-load cropping");
+                var beforeDetachedRebuild = sizeChanges;
+                await core.ExecuteScriptAsync("document.getElementById('mobage-game-container').remove()");
+                await Task.Delay(1100); // More than two observer polling intervals with no game nodes.
+                await core.ExecuteScriptAsync("""
+                    document.querySelector('main').innerHTML =
+                        '<div id="mobage-game-container" class="slide-menu" style="zoom:1.5"><div id="wrapper">Rebuilt game</div></div>';
+                    """);
+                await Task.Delay(750);
+                Check(sizeChanges > beforeDetachedRebuild,
+                    "Asynchronous container removal/recreation preserves the layout baseline");
+                var beforeSameSizeClick = forcedSizeChanges;
+                await core.ExecuteScriptAsync("""
+                    document.body.insertAdjacentHTML('beforeend', '<div id="treasure-footer"><button class="btn-treasure-footer-setting size1 on"><span>1</span></button><button class="btn-treasure-footer-setting size2">2</button><button class="btn-treasure-footer-setting size3">3</button></div>');
+                    document.querySelector('#treasure-footer .size1 span').click();
+                    """);
+                await Task.Delay(200);
+                Check(forcedSizeChanges > beforeSameSizeClick,
+                    "Explicit first Size selection forces fitting even without a zoom/width change");
+                foreach (var preset in new[] { "size2", "size3" })
+                {
+                    var previous = forcedSizeChanges;
+                    await core.ExecuteScriptAsync($"document.querySelector('#treasure-footer .{preset}').click()");
+                    await Task.Delay(200);
+                    Check(forcedSizeChanges > previous, $"Explicit {preset} selection always forces fitting");
+                }
+                var beforeDelayedSize = forcedSizeChanges;
+                await core.ExecuteScriptAsync("document.getElementById('wrapper').style.zoom = '0.5'");
+                await Task.Delay(650);
+                Check(forcedSizeChanges > beforeDelayedSize,
+                    "Delayed layout changes after an explicit Size click still force fitting");
+                var beforeRouteChange = forcedSizeChanges;
+                await core.ExecuteScriptAsync("location.hash = 'after-size'; document.getElementById('wrapper').style.zoom = '1.5'");
+                await Task.Delay(650);
+                Check(forcedSizeChanges == beforeRouteChange,
+                    "Navigation immediately after a Size click cancels its forced-fit intent");
                 Console.WriteLine("PASS: Login resize/navigation integration; isolated profile: " + profile);
                 exitCode = 0;
             }

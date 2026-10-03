@@ -232,9 +232,14 @@ public static class UserScriptService
             version = script.Version
         };
         var json = JsonSerializer.Serialize(definition);
-        var requiredSources = string.Join("\n", (script.Requires ?? []).Select(x => x.Source));
-        var isolateJQuery = (script.Requires ?? []).Any(x =>
-            Regex.IsMatch(x.Address, @"(?i)(?:^|[/\\])jquery(?:[./-]|$)"));
+        static bool IsJQueryRequire(UserScriptRequire dependency) =>
+            Regex.IsMatch(dependency.Address, @"(?i)(?:^|[/\\])jquery(?:[./-]|$)");
+        var requiredSources = string.Join("\n", (script.Requires ?? []).Select(x => IsJQueryRequire(x)
+            // jQuery's UMD wrapper must not register in the game's AMD loader or
+            // overwrite its CommonJS exports. Other dependencies keep their scope.
+            ? "(function(define, module, exports) {\n" + x.Source + "\n}).call(window, undefined, undefined, undefined);"
+            : x.Source));
+        var isolateJQuery = (script.Requires ?? []).Any(IsJQueryRequire);
         var jqueryBefore = isolateJQuery ? """
                   // A userscript's @require must not replace the game's own jQuery.
                   let userscriptJQuery;
@@ -278,6 +283,14 @@ public static class UserScriptService
               if (item.excludes.some(p => match(p, url))) return;
               const patterns = item.matches.concat(item.includes);
               if (patterns.length && !patterns.some(p => match(p, url))) return;
+              const reportError = (error, phase) => {
+                console.error('[Grancypher userscript] ' + item.name + ' (' + phase + ')', error);
+                try {
+                  window.chrome?.webview?.postMessage('grancypher:userscript-error:' + JSON.stringify({
+                    scriptId: item.id, phase, message: String(error?.stack || error?.message || error).slice(0, 2000)
+                  }));
+                } catch { }
+              };
               const run = () => {
                 try {
                   const prefix = '__grancypher_userscript_' + item.id + '_';
@@ -306,7 +319,7 @@ public static class UserScriptService
                     const callback = menuCallbacks.get(request.commandId);
                     if (callback) {
                       try { callback(); }
-                      catch (error) { console.error('[Grancypher userscript menu] ' + item.name, error); }
+                      catch (error) { reportError(error, 'menu'); }
                     }
                   });
                   const GM_registerMenuCommand = (caption, callback) => {
@@ -348,7 +361,7 @@ public static class UserScriptService
             {{jqueryEnd}}
                   })();
                 }
-                catch (error) { console.error('[Grancypher userscript] ' + item.name, error); }
+                catch (error) { reportError(error, 'execution'); }
               };
               if (item.runAt === 'document-start') run();
               else if (item.runAt === 'document-end') {

@@ -1,0 +1,160 @@
+<Application
+    x:Class="ExtensionPopupProbe.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <FontFamily x:Key="ContentControlThemeFontFamily">Microsoft YaHei</FontFamily>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei" />
+            </Style>
+
+            <SolidColorBrush x:Key="AppSurfaceBrush" Color="#F4F9FD" />
+            <SolidColorBrush x:Key="TitleBarBrush" Color="#EAF4FB" />
+            <SolidColorBrush x:Key="SidebarBrush" Color="#F1F8FD" />
+            <SolidColorBrush x:Key="CardBrush" Color="White" />
+            <SolidColorBrush x:Key="HairlineBrush" Color="#C8DEEB" />
+            <SolidColorBrush x:Key="GranblueAccentBrush" Color="#88AEE0" />
+            <SolidColorBrush x:Key="PrimaryTextBrush" Color="#24465B" />
+            <SolidColorBrush x:Key="SecondaryTextBrush" Color="#7291A6" />
+            <SolidColorBrush x:Key="ButtonHoverBrush" Color="#D8EAF6" />
+            <SolidColorBrush x:Key="ButtonPressedBrush" Color="#BEDDEE" />
+            <SolidColorBrush x:Key="ButtonSelectedBrush" Color="#CBE5F4" />
+            <SolidColorBrush x:Key="ButtonSelectedHoverBrush" Color="#B9DAEE" />
+            <SolidColorBrush x:Key="WindowControlBrush" Color="#DBECF7" />
+            <SolidColorBrush x:Key="WindowControlAltBrush" Color="#CBE3F3" />
+            <SolidColorBrush x:Key="WindowControlCloseBrush" Color="#B9D9ED" />
+
+            <ControlTemplate x:Key="CompactButtonTemplate" TargetType="Button">
+                <Border
+                    x:Name="ButtonSurface"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="ButtonSurface.Background" Value="{StaticResource ButtonHoverBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="ButtonSurface.Background" Value="{StaticResource ButtonPressedBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="ButtonSurface.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                </Border>
+            </ControlTemplate>
+
+            <ControlTemplate x:Key="CompactToggleButtonTemplate" TargetType="ToggleButton">
+                <Border
+                    x:Name="ToggleSurface"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Background" Value="{StaticResource ButtonHoverBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Background" Value="{StaticResource ButtonPressedBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Checked">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Background" Value="{StaticResource ButtonSelectedBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="CheckedPointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Background" Value="{StaticResource ButtonSelectedHoverBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="CheckedPressed">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Background" Value="{StaticResource ButtonPressedBrush}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="ToggleSurface.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                </Border>
+            </ControlTemplate>
+
+            <Style x:Key="SidebarButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,0,0,1" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="5" />
+                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                <Setter Property="Template" Value="{StaticResource CompactButtonTemplate}" />
+            </Style>
+
+            <Style x:Key="SidebarToggleButtonStyle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,0,0,1" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="5" />
+                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                <Setter Property="Template" Value="{StaticResource CompactToggleButtonTemplate}" />
+            </Style>
+
+            <Style x:Key="WindowControlButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="19" />
+                <Setter Property="Height" Value="19" />
+                <Setter Property="MinWidth" Value="19" />
+                <Setter Property="MinHeight" Value="19" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Background" Value="#D9EAF5" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="5" />
+                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                <Setter Property="Template" Value="{StaticResource CompactButtonTemplate}" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

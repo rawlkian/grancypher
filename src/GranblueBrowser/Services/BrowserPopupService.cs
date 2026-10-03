@@ -50,8 +50,10 @@ internal static class BrowserPopupService
 
     public static async Task OpenUrlAsync(string url, string title, bool compact = false, bool reuse = false,
         AppWindow? anchor = null, TarouDockMode dockMode = TarouDockMode.None, nint anchorHwnd = default,
-        bool tarouPanel = false)
+        bool tarouPanel = false, bool extensionPopup = false, PointInt32? popupPosition = null)
     {
+        if (extensionPopup)
+            foreach (var previous in OpenWindows.Where(x => x.IsExtensionPopup).ToArray()) previous.Close();
         if (reuse && ReusableWindows.TryGetValue(url, out var existing))
         {
             existing.SetDock(anchor, dockMode, anchorHwnd);
@@ -62,8 +64,9 @@ internal static class BrowserPopupService
         }
 
         var environment = await AppServices.BrowserEnvironment.GetAsync();
-        var popup = new BrowserPopupWindow(title, compact, tarouPanel, tarouPanel ? new Uri(url).AbsolutePath : null);
+        var popup = new BrowserPopupWindow(title, compact, tarouPanel, tarouPanel ? new Uri(url).AbsolutePath : null, extensionPopup);
         popup.SetDock(anchor, dockMode, anchorHwnd);
+        if (extensionPopup && anchor is not null) popup.SetPopupAnchor(anchor, popupPosition);
         OpenWindows.Add(popup);
         if (reuse) ReusableWindows[url] = popup;
         popup.Closed += (_, _) =>
@@ -71,7 +74,8 @@ internal static class BrowserPopupService
             OpenWindows.Remove(popup);
             if (reuse) ReusableWindows.Remove(url);
         };
-        popup.Activate();
+        if (extensionPopup) popup.PrepareHidden();
+        else popup.Activate();
         popup.RefreshDockPosition();
         try
         {
@@ -117,8 +121,37 @@ internal static class BrowserPopupService
             popup.Close();
     }
 
+    public static void CloseExtensionWindows(string extensionId)
+    {
+        if (string.IsNullOrWhiteSpace(extensionId)) return;
+        var prefix = $"chrome-extension://{extensionId}/";
+        foreach (var popup in OpenWindows.Where(x => x.WebView?.Source?.StartsWith(prefix, StringComparison.Ordinal) == true).ToArray())
+            popup.Close();
+    }
+
     public static async void OnNewWindowRequested(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs args)
     {
+        // Extension tab creation needs a host-owned page, not window.opener.
+        // Avoid the WinRT NewWindow setter entirely: it can access a destroyed
+        // native request when extension code closes its popup during this await.
+        if (args.Uri.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ||
+            sender.Source.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+        {
+            var url = args.Uri;
+            args.Handled = true;
+            try
+            {
+                var tarouEntry = AppServices.Settings.Current.Extensions.FirstOrDefault(entry => entry.Enabled &&
+                    entry.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase) &&
+                    url.StartsWith($"chrome-extension://{entry.ExtensionId}/", StringComparison.Ordinal));
+                await OpenUrlAsync(url, tarouEntry is null ? "Grancypher · 弹出窗口" : "Grancypher · Tarou",
+                    compact: tarouEntry is not null, tarouPanel: tarouEntry is not null);
+            }
+            catch (Exception ex) { AppServices.Log($"Could not open extension page: {ex}"); }
+            return;
+        }
+        var opener = OpenWindows.FirstOrDefault(window => window.WebView == sender);
+        opener?.BeginWindowTransfer();
         var deferral = args.GetDeferral();
         BrowserPopupWindow? popup = null;
         try
@@ -143,7 +176,11 @@ internal static class BrowserPopupService
             popup?.Close();
             AppServices.Log($"Could not open browser popup: {ex}");
         }
-        finally { deferral.Complete(); }
+        finally
+        {
+            try { deferral.Complete(); }
+            finally { opener?.EndWindowTransfer(); }
+        }
     }
 
     private sealed class BrowserPopupWindow : Window
@@ -163,11 +200,23 @@ internal static class BrowserPopupService
         private readonly string? _sizeKey;
         private PopupWindowSize? _lastNormalSize;
         public bool IsTarouPanel { get; }
+        public bool IsExtensionPopup { get; }
+        private bool _popupReady;
+        private bool _popupClosed;
+        private bool _popupShown;
+        private bool _popupActivated;
+        private DispatcherTimer? _popupViewportTimer;
+        private int _popupLayoutRevision;
+        private int _windowTransfers;
+        private bool _closeAfterTransfer;
+        private AppWindow? _popupAnchor;
+        private PointInt32? _popupPosition;
 
         public BrowserPopupWindow(string title = "Grancypher · 弹出窗口", bool compact = false,
-            bool tarouPanel = false, string? sizeKey = null)
+            bool tarouPanel = false, string? sizeKey = null, bool extensionPopup = false)
         {
             IsTarouPanel = tarouPanel;
+            IsExtensionPopup = extensionPopup;
             _sizeKey = sizeKey;
             Title = title;
             _hwnd = WindowNative.GetWindowHandle(this);
@@ -231,6 +280,16 @@ internal static class BrowserPopupService
             controls.Children.Add(ControlButton("\uE8BB", "关闭", "WindowControlCloseBrush", Close));
             titleBar.Children.Add(controls);
             _root.Children.Add(titleBar);
+            if (extensionPopup)
+            {
+                titleBar.Visibility = Visibility.Collapsed;
+                _root.RowDefinitions[0].Height = new GridLength(0);
+                if (_presenter is not null) _presenter.IsResizable = false;
+                Activated += (_, args) =>
+                {
+                    if (_popupShown && _popupReady && !_popupClosed && args.WindowActivationState == WindowActivationState.Deactivated) Close();
+                };
+            }
             Grid.SetRow(_browser, 1);
             _root.Children.Add(_browser);
             Content = new Border
@@ -241,6 +300,14 @@ internal static class BrowserPopupService
             RefreshAppearance();
             AppWindow.Changed += (_, args) =>
             {
+                if (IsExtensionPopup && args.DidSizeChange && !_popupClosed)
+                    DispatcherQueue.TryEnqueue(async () =>
+                    {
+                        await Task.Delay(100);
+                        if (_popupClosed || _browser.CoreWebView2 is not { } popupCore) return;
+                        try { await popupCore.ExecuteScriptAsync("window.__grancypherPopupLayoutReport?.()"); }
+                        catch (Exception ex) { if (!_popupClosed) AppServices.Debug($"Popup viewport refresh: {ex.Message}"); }
+                    });
                 if (!args.DidSizeChange || _sizeKey is null || _presenter?.State != OverlappedPresenterState.Restored) return;
                 var dpi = AppServices.Settings.Current.HighDpiOptimizationEnabled ? WindowInterop.GetDpiScale(_hwnd) : 1;
                 _lastNormalSize!.Width = Math.Clamp((int)Math.Round(AppWindow.Size.Width / dpi), 200, 4096);
@@ -248,6 +315,9 @@ internal static class BrowserPopupService
             };
             Closed += (_, _) =>
             {
+                _popupClosed = true;
+                _popupViewportTimer?.Stop();
+                if (_browser.CoreWebView2 is { } core) AppServices.Extensions.UnregisterView(core);
                 if (_sizeKey is not null && _lastNormalSize is not null)
                 {
                     AppServices.Settings.Current.TarouWindowSizes[_sizeKey] = _lastNormalSize;
@@ -255,10 +325,69 @@ internal static class BrowserPopupService
                     catch (Exception ex) { AppServices.Log($"Could not save Tarou window size: {ex.Message}"); }
                 }
                 SetDock(null, TarouDockMode.None);
+                _browser.Close();
             };
         }
 
         public CoreWebView2 WebView => _browser.CoreWebView2;
+
+        public void PrepareHidden()
+        {
+            // Keep composition running without displaying the loading surface.
+            // Hiding the native window suspends WebView layout/ResizeObserver.
+            WindowInterop.SetOpacity(_hwnd, 0, allowInvisible:true);
+            AppWindow.Show(false);
+        }
+
+        public void BeginWindowTransfer() => _windowTransfers++;
+
+        public void EndWindowTransfer()
+        {
+            _windowTransfers--;
+            if (_windowTransfers == 0 && _closeAfterTransfer && !_popupClosed)
+                DispatcherQueue.TryEnqueue(() => { if (!_popupClosed) Close(); });
+        }
+
+        public new void Close()
+        {
+            // NewWindow event arguments belong to the opener's controller. Keep it
+            // alive through initialization, assignment and deferral completion.
+            if (_windowTransfers > 0) { _closeAfterTransfer = true; return; }
+            base.Close();
+        }
+
+        public void SetPopupAnchor(AppWindow anchor, PointInt32? position)
+        {
+            _popupAnchor = anchor;
+            _popupPosition = position;
+            WindowInterop.SetOwner(_hwnd, Microsoft.UI.Win32Interop.GetWindowFromWindowId(anchor.Id));
+            SetAlwaysOnTop((anchor.Presenter as OverlappedPresenter)?.IsAlwaysOnTop == true);
+            PositionPopup();
+        }
+
+        private void RaisePopupAboveAnchor()
+        {
+            if (_popupAnchor is { } anchor)
+            {
+                // Ownership alone does not move a normal window into its owner's
+                // topmost band. Read the actual presenter, including runtime changes.
+                WindowInterop.SetOwner(_hwnd, Microsoft.UI.Win32Interop.GetWindowFromWindowId(anchor.Id));
+                SetAlwaysOnTop((anchor.Presenter as OverlappedPresenter)?.IsAlwaysOnTop == true);
+            }
+            AppWindow.MoveInZOrderAtTop();
+        }
+
+        private void PositionPopup()
+        {
+            if (_popupAnchor is not { } anchor || _popupClosed) return;
+            var work = DisplayArea.GetFromWindowId(anchor.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var x = _popupPosition is { } point
+                ? AppServices.Settings.Current.SidebarOnLeft ? point.X : point.X - AppWindow.Size.Width
+                : AppServices.Settings.Current.SidebarOnLeft ? anchor.Position.X + 40 : anchor.Position.X + anchor.Size.Width - AppWindow.Size.Width - 40;
+            var y = _popupPosition?.Y ?? anchor.Position.Y + 80;
+            AppWindow.Move(new PointInt32(Math.Clamp(x, work.X, Math.Max(work.X, work.X + work.Width - AppWindow.Size.Width)),
+                Math.Clamp(y, work.Y, Math.Max(work.Y, work.Y + work.Height - AppWindow.Size.Height))));
+        }
 
         public void SetAlwaysOnTop(bool enabled)
         {
@@ -268,7 +397,8 @@ internal static class BrowserPopupService
         public void RefreshAppearance()
         {
             var settings = AppServices.Settings.Current;
-            WindowInterop.SetOpacity(_hwnd, settings.WindowOpacity);
+            WindowInterop.SetOpacity(_hwnd, IsExtensionPopup && !_popupShown ? 0 : settings.WindowOpacity,
+                allowInvisible:IsExtensionPopup && !_popupShown);
             AppearanceService.Apply(settings, _root);
             AppearanceService.ApplyBackdrop(this, settings);
             if (_browser.CoreWebView2 is { } webView)
@@ -405,6 +535,7 @@ internal static class BrowserPopupService
         {
             await _browser.EnsureCoreWebView2Async(environment);
             var webView = _browser.CoreWebView2;
+            await AppServices.Extensions.RegisterViewAsync(webView);
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(webView);
             webView.Profile.PreferredColorScheme = AppearanceService.ResolveTheme(AppServices.Settings.Current) == ElementTheme.Dark
                 ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
@@ -414,9 +545,90 @@ internal static class BrowserPopupService
             webView.ContextMenuRequested += (_, args) => TarouCompatibilityService.RemoveTarouWindowMenus(args.MenuItems);
             await PageCustomizationService.RegisterInteractionSettingsAsync(webView, settings.ElementDraggingEnabled);
             await UserScriptService.RegisterAsync(webView, AppServices.Settings.Current.UserScripts);
-            webView.NavigationCompleted += (_, args) =>
+            webView.NavigationCompleted += async (_, args) =>
             {
                 if (!args.IsSuccess) AppServices.Log($"Popup navigation failed: {args.WebErrorStatus}");
+                if (!IsExtensionPopup || !args.IsSuccess || _popupClosed) return;
+                _popupReady = true;
+                try
+                {
+                    await webView.ExecuteScriptAsync(ExtensionPopupLayoutScript.Source);
+                    var checks = 0;
+                    _popupViewportTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+                    _popupViewportTimer.Tick += async (_, _) =>
+                    {
+                        if (_popupClosed || ++checks > 6) { _popupViewportTimer.Stop(); return; }
+                        try { await webView.ExecuteScriptAsync("window.__grancypherPopupLayoutReport?.()"); }
+                        catch (Exception ex) { if (!_popupClosed) AppServices.Debug($"Popup initial viewport check: {ex.Message}"); }
+                    };
+                    _popupViewportTimer.Start();
+                }
+                catch (Exception ex) { if (!_popupClosed) AppServices.Log($"Extension popup layout failed: {ex.Message}"); }
+            };
+            if (IsExtensionPopup) webView.WebMessageReceived += async (_, args) =>
+            {
+                // Tampermonkey switches its #tabId while building the menu. A
+                // same-document fragment change must not invalidate layout messages.
+                if (_popupClosed || !Uri.TryCreate(args.Source, UriKind.Absolute, out var messageUri) ||
+                    messageUri.Scheme != "chrome-extension" || !Uri.TryCreate(webView.Source, UriKind.Absolute, out var pageUri) ||
+                    Uri.Compare(messageUri, pageUri, UriComponents.HttpRequestUrl, UriFormat.UriEscaped, StringComparison.Ordinal) != 0) return;
+                try
+                {
+                    using var document = System.Text.Json.JsonDocument.Parse(args.WebMessageAsJson);
+                    var message = document.RootElement;
+                    if (!message.TryGetProperty("type", out var type)) return;
+                    if (type.GetString() == "grancypher:popup-close") { Close(); return; }
+                    if (type.GetString() != "grancypher:popup-size") return;
+                    if (!_popupActivated)
+                    {
+                        _popupActivated = true;
+                        // WinUI can restore the initial bounds on its first
+                        // activation. Keep that activation transparent and take
+                        // the authoritative measurement afterwards.
+                        Activate();
+                        RaisePopupAboveAnchor();
+                        await Task.Delay(200);
+                        if (!_popupClosed) await webView.ExecuteScriptAsync("window.__grancypherPopupLayoutReport?.()");
+                        return;
+                    }
+                    var scale = WindowInterop.GetDpiScale(_hwnd);
+                    var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+                    var viewportWidth = message.GetProperty("viewportWidth").GetDouble();
+                    var viewportHeight = message.GetProperty("viewportHeight").GetDouble();
+                    // ResizeClient includes a caption allowance even when our
+                    // presenter hides the native caption. Correct against the
+                    // actual web viewport, rather than trusting that allowance.
+                    var deltaWidth = (int)Math.Round((Math.Clamp(message.GetProperty("width").GetDouble(), 160, 800) - viewportWidth) * scale);
+                    var deltaHeight = (int)Math.Round((Math.Clamp(message.GetProperty("height").GetDouble(), 40, 600) - viewportHeight) * scale);
+                    var width = Math.Clamp(AppWindow.Size.Width + deltaWidth, 1, Math.Max(1, work.Width - 24));
+                    var height = Math.Clamp(AppWindow.Size.Height + deltaHeight, 1, Math.Max(1, work.Height - 24));
+                    var expectedViewportWidth = viewportWidth + (width - AppWindow.Size.Width) / scale;
+                    var expectedViewportHeight = viewportHeight + (height - AppWindow.Size.Height) / scale;
+                    if (Math.Abs(AppWindow.Size.Width - width) > 1 || Math.Abs(AppWindow.Size.Height - height) > 1)
+                    { ++_popupLayoutRevision; AppWindow.Resize(new SizeInt32(width, height)); PositionPopup(); }
+                    if (!_popupShown)
+                    {
+                        // Repeated reports of the same size are not layout changes.
+                        // They must not continually cancel the pending first reveal.
+                        var revision = _popupLayoutRevision;
+                        // Let WebView render at its final viewport before revealing it.
+                        await Task.Delay(150);
+                        if (_popupClosed || _popupShown || revision != _popupLayoutRevision) return;
+                        using var actual = System.Text.Json.JsonDocument.Parse(await webView.ExecuteScriptAsync("({width:innerWidth,height:innerHeight})"));
+                        if (_popupClosed || _popupShown || revision != _popupLayoutRevision) return;
+                        if (Math.Abs(actual.RootElement.GetProperty("width").GetDouble() - expectedViewportWidth) > 1 ||
+                            Math.Abs(actual.RootElement.GetProperty("height").GetDouble() - expectedViewportHeight) > 1)
+                        {
+                            await webView.ExecuteScriptAsync("window.__grancypherPopupLayoutReport?.()");
+                            return;
+                        }
+                        _popupShown = true;
+                        RaisePopupAboveAnchor();
+                        WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
+                        AppServices.Debug($"Extension popup shown: {width}x{height}; layout revisions={_popupLayoutRevision}.");
+                    }
+                }
+                catch (Exception ex) { AppServices.Log($"Extension popup resize failed: {ex.Message}"); }
             };
             webView.NewWindowRequested += OnNewWindowRequested;
             webView.WindowCloseRequested += (_, _) => Close();

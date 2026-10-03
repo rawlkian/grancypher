@@ -1,4 +1,4 @@
-using GranblueBrowser.Controls;
+﻿using GranblueBrowser.Controls;
 using GranblueBrowser.Interop;
 using GranblueBrowser.Models;
 using GranblueBrowser.Services;
@@ -31,7 +31,6 @@ public sealed partial class MainWindow : Window
     private BookmarkManagerWindow? _bookmarkManagerWindow;
     private FloatingBookmarkWindow? _floatingBookmarks;
     private int _visiblePinnedCount = -1;
-    private int _visibleExtensionCount;
     private uint? _sectionDividerPointerId;
     private PointInt32 _sectionDividerStartCursor;
     private double _sectionDividerStartUpperHeight;
@@ -70,17 +69,9 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
-        _mouseShortcuts = new MouseShortcutListener(_hwnd, (gesture, x, y) =>
-        {
-            if (!AppServices.Settings.Current.ShortcutBindings.Any(x => x.Action != ShortcutActions.BossKey &&
-                ShortcutService.Normalize(x.Gesture).Equals(gesture, StringComparison.OrdinalIgnoreCase))) return false;
-            var pane = new[] { PrimaryBrowser, SecondaryBrowser }.FirstOrDefault(browser =>
-                browser.Visibility == Visibility.Visible && ContainsClientPoint(browser, x, y));
-            // Native controls keep their own mouse actions. Never fall back to the
-            // active browser for a click on the sidebar, bookmarks or title bar.
-            if (pane is null) return false;
-            return DispatcherQueue.TryEnqueue(() => OnShortcutPressed(pane, gesture));
-        });
+        _mouseShortcutDispatcher = DispatcherQueue;
+        _mouseShortcuts = new MouseShortcutListener(_hwnd, QueueMouseShortcut);
+        RootGrid.LayoutUpdated += (_, _) => UpdateMouseShortcutTargets();
         AppServices.Log($"Main window HWND acquired: 0x{_hwnd:X}.");
         _presenter = AppWindow.Presenter as OverlappedPresenter;
         _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
@@ -111,6 +102,7 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded += (_, _) => UpdateBookmarkBar();
         RootGrid.Loaded += CheckForUpdatesOnStartup;
         AppServices.Extensions.Changed += OnExtensionsChanged;
+        AppServices.Extensions.UserScriptMessageHandler = ForwardExtensionUserScriptMessageAsync;
         RefreshExtensionButtons();
         _systemUiSettings.ColorValuesChanged += OnSystemColorsChanged;
 
@@ -124,6 +116,12 @@ public sealed partial class MainWindow : Window
             DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
             AppServices.Extensions.Changed -= OnExtensionsChanged;
+            _extensionHostClosed = true;
+            _extensionVisualTimer?.Stop();
+            AppServices.Extensions.UserScriptMessageHandler = null;
+            foreach (var controller in _extensionControllers.Values) controller.View.Close();
+            _extensionControllers.Clear();
+            foreach (var entry in AppServices.Settings.Current.Extensions) BrowserPopupService.CloseExtensionWindows(entry.ExtensionId);
             _settingsWindow?.Close();
             _welcomeWindow?.Close();
             _aboutWindow?.Close();
@@ -152,7 +150,6 @@ public sealed partial class MainWindow : Window
         SplitButton.Content = ColorfulIcons.Create(SidebarIconKind.Split);
         FitGameButton.Content = ColorfulIcons.Create(SidebarIconKind.Fit);
         AlwaysOnTopButton.Content = ColorfulIcons.Create(SidebarIconKind.Pin);
-        ExtensionOverflowButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
         SettingsButton.Content = ColorfulIcons.Create(SidebarIconKind.Settings);
         MoreButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
         BackButton.Content = ColorfulIcons.Create(SidebarIconKind.Back);
@@ -171,6 +168,7 @@ public sealed partial class MainWindow : Window
 
     private void ScaleSidebarButton(Control button, double iconSize = 16)
     {
+        if (button.Tag is ExtensionActionVisualTag) iconSize = 20;
         button.Width = button.Height = 24 * SidebarScale;
         button.Margin = new Thickness(0, 0, 0, SidebarScale);
         button.CornerRadius = new CornerRadius(5 * SidebarScale);
@@ -195,9 +193,9 @@ public sealed partial class MainWindow : Window
         LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(settings.SidebarWidth) : new GridLength(1, GridUnitType.Star);
         RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(settings.SidebarWidth);
         foreach (var button in new Control[] { BookmarksButton, AddBookmarkButton, OverflowBookmarksButton,
-            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, ExtensionOverflowButton, SettingsButton,
+            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, SettingsButton,
             MoreButton, QuickAccessButton, BackButton, ReloadButton, HomeButton }) ScaleSidebarButton(button);
-        foreach (var button in ExtensionButtonsPanel.Children.OfType<Button>()) ScaleSidebarButton(button, 14);
+        foreach (var button in _toolButtons.Where(x => x.Key.StartsWith("extension:")).Select(x => x.Value)) ScaleSidebarButton(button, 14);
         BookmarkSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 3 * SidebarScale);
         FunctionSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 0);
         SystemSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 4 * SidebarScale);
@@ -210,7 +208,6 @@ public sealed partial class MainWindow : Window
         OverflowBookmarksFlyout.Placement = placement;
         MoreFlyout.Placement = placement;
         AccountsFlyout.Placement = placement;
-        ExtensionOverflowFlyout.Placement = placement;
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
@@ -225,11 +222,12 @@ public sealed partial class MainWindow : Window
         BookmarkFunctionDivider.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetRow(BookmarkSectionHost, settings.BookmarksAboveTools && integrated ? 0 : 2);
         Grid.SetRow(FunctionSectionHost, settings.BookmarksAboveTools && integrated ? 2 : 0);
-        UpperSectionRow.Height = !integrated ? GridLength.Auto :
+        UpperSectionRow.Height = !integrated ? new GridLength(1, GridUnitType.Star) :
             new GridLength(settings.SidebarSectionRatio, GridUnitType.Star);
         SectionDividerRow.Height = new GridLength(integrated ? 6 : 0);
-        LowerSectionRow.Height = new GridLength(!integrated ? 1 : 1 - settings.SidebarSectionRatio,
-            GridUnitType.Star);
+        LowerSectionRow.MinHeight = integrated ? 56 : 0;
+        LowerSectionRow.Height = !integrated ? new GridLength(0) :
+            new GridLength(1 - settings.SidebarSectionRatio, GridUnitType.Star);
         DispatcherQueue.TryEnqueue(RefreshSidebarSections);
     }
 
@@ -461,6 +459,7 @@ public sealed partial class MainWindow : Window
 
     private void RegisterBossKeys()
     {
+        UpdateMouseShortcutBindings();
         DisposeBossKeys();
         foreach (var gesture in AppServices.Settings.Current.ShortcutBindings
                      .Where(x => x.Action == ShortcutActions.BossKey).Select(x => x.Gesture))
@@ -565,42 +564,13 @@ public sealed partial class MainWindow : Window
         };
         debugToggle.Click += DebugToggle_OnClick;
         MoreFlyout.Items.Add(debugToggle);
-        var hiddenActions = new List<MenuFlyoutItemBase>();
-        if (FitGameButton.Visibility != Visibility.Visible)
-        {
-            var fit = new MenuFlyoutItem { Text = "重新适配游戏画面" };
-            fit.Click += (_, _) => FitGameButton_OnClick(FitGameButton, new RoutedEventArgs());
-            hiddenActions.Add(fit);
-        }
-        if (AlwaysOnTopButton.Visibility != Visibility.Visible)
-        {
-            var top = new ToggleMenuFlyoutItem
-            {
-                Text = "窗口置顶", IsChecked = AlwaysOnTopButton.IsChecked == true
-            };
-            top.Click += (_, _) =>
-            {
-                AlwaysOnTopButton.IsChecked = top.IsChecked;
-                AlwaysOnTopButton_OnClick(AlwaysOnTopButton, new RoutedEventArgs());
-            };
-            hiddenActions.Add(top);
-        }
-        if (ExtensionOverflowButton.Visibility != Visibility.Visible)
-        {
-            foreach (var entry in AppServices.Settings.Current.Extensions.Where(x => x.Enabled)
-                         .Skip(_visibleExtensionCount))
-            {
-                var item = new MenuFlyoutItem { Text = entry.Name };
-                item.Click += async (_, _) => await OpenExtensionActionAsync(entry);
-                hiddenActions.Add(item);
-            }
-        }
-        if (SettingsButton.Visibility != Visibility.Visible)
-        {
-            var settings = new MenuFlyoutItem { Text = "设置" };
-            settings.Click += (_, _) => SettingsButton_OnClick(SettingsButton, new RoutedEventArgs());
-            hiddenActions.Add(settings);
-        }
+        var icons = new MenuFlyoutItem { Text = "图标管理…" };
+        icons.Click += async (_, _) => await ShowToolManagerAsync();
+        MoreFlyout.Items.Add(icons);
+        var extensions = new MenuFlyoutItem { Text = "管理插件…" };
+        extensions.Click += (_, _) => OpenExtensionSettings();
+        MoreFlyout.Items.Add(extensions);
+        var hiddenActions = HiddenToolActions().ToList();
         if (hiddenActions.Count > 0)
         {
             MoreFlyout.Items.Add(new MenuFlyoutSeparator());
@@ -1554,97 +1524,34 @@ public sealed partial class MainWindow : Window
         OpenBookmarkManager(new Bookmark { Title = uri.Host, Url = uri.AbsoluteUri, ShowInSidebar = true });
     }
 
-    private void OnExtensionsChanged() => DispatcherQueue.TryEnqueue(RefreshExtensionButtons);
+    private void OnExtensionsChanged() => DispatcherQueue.TryEnqueue(async () =>
+    {
+        RefreshExtensionButtons();
+        await RefreshExtensionControllersAsync();
+    });
 
     private void RefreshExtensionButtons()
     {
-        ExtensionButtonsPanel.Children.Clear();
-        var enabled = AppServices.Settings.Current.Extensions.Where(x => x.Enabled).ToList();
-        foreach (var entry in enabled.Take(4))
-        {
-            var button = new Button
-            {
-                Style = (Style)Application.Current.Resources["SidebarButtonStyle"],
-                Content = BookmarkVisuals.Create(new Bookmark { Title = entry.Name, IconSource = entry.IconPath }, 14)
-            };
-            ToolTipService.SetToolTip(button, $"{entry.Name} {entry.Version}");
-            button.Click += async (_, _) => await OpenExtensionActionAsync(entry);
-            button.RightTapped += (_, args) => ShowExtensionMenu(button, entry, args);
-            ExtensionButtonsPanel.Children.Add(button);
-            ScaleSidebarButton(button, 14);
-        }
-        ExtensionOverflowButton.Visibility = enabled.Count > 4 ? Visibility.Visible : Visibility.Collapsed;
-        RefreshFunctionButtons();
+        RebuildToolButtons();
         RefreshPinnedBookmarks();
     }
 
-    private void RefreshFunctionButtons()
-    {
-        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated)
-        {
-            FitGameButton.Visibility = Visibility.Visible;
-            AlwaysOnTopButton.Visibility = Visibility.Visible;
-            SettingsButton.Visibility = Visibility.Visible;
-            foreach (var child in ExtensionButtonsPanel.Children) child.Visibility = Visibility.Visible;
-            _visibleExtensionCount = ExtensionButtonsPanel.Children.Count;
-            ExtensionOverflowButton.Visibility = AppServices.Settings.Current.Extensions.Count(x => x.Enabled) >
-                _visibleExtensionCount ? Visibility.Visible : Visibility.Collapsed;
-            return;
-        }
-        var capacity = FunctionSectionHost.ActualHeight <= 0 ? int.MaxValue :
-            Math.Max(3, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3 * SidebarScale) / (25 * SidebarScale)));
-        var remaining = capacity - 3; // Accounts, Split and More are always available.
-        FitGameButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (remaining > 0) remaining--;
-        AlwaysOnTopButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (remaining > 0) remaining--;
-        _visibleExtensionCount = 0;
-        foreach (var child in ExtensionButtonsPanel.Children)
-        {
-            var visible = remaining > 0;
-            child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            if (visible) { _visibleExtensionCount++; remaining--; }
-        }
-        var enabledExtensionCount = AppServices.Settings.Current.Extensions.Count(x => x.Enabled);
-        ExtensionOverflowButton.Visibility = enabledExtensionCount > _visibleExtensionCount && remaining > 0
-            ? Visibility.Visible : Visibility.Collapsed;
-        if (ExtensionOverflowButton.Visibility == Visibility.Visible) remaining--;
-        SettingsButton.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void ExtensionOverflowFlyout_OnOpening(object sender, object e)
-    {
-        ExtensionOverflowFlyout.Items.Clear();
-        foreach (var entry in AppServices.Settings.Current.Extensions.Where(x => x.Enabled)
-                     .Skip(_visibleExtensionCount))
-        {
-            var item = new MenuFlyoutItem { Text = entry.Name };
-            item.Click += async (_, _) => await OpenExtensionActionAsync(entry);
-            ExtensionOverflowFlyout.Items.Add(item);
-        }
-    }
+    private void RefreshFunctionButtons() => LayoutToolButtons();
 
     private async Task OpenExtensionActionAsync(BrowserExtensionEntry entry)
     {
         try
         {
+            AppServices.Debug($"Extension toolbar action: {entry.Name}; loaded={entry.IsLoaded}.");
+            if (!ExtensionService.IsEffective(entry)) throw new InvalidOperationException("插件已停用或尚未加载。");
             if (HasTarouPanel(entry))
                 await OpenExtensionPageAsync(entry, "src/views/sidePanel/main.html", compact: true, reuse: true);
-            else if (!string.IsNullOrWhiteSpace(entry.PopupPage))
-                await OpenExtensionPageAsync(entry, entry.PopupPage, compact: true);
-            else if (!string.IsNullOrWhiteSpace(entry.OptionsPage))
-                await OpenExtensionPageAsync(entry, entry.OptionsPage, compact: false);
             else
             {
-                var dialog = new ContentDialog
-                {
-                    XamlRoot = RootGrid.XamlRoot,
-                    Title = entry.Name,
-                    Content = "这个插件没有定义弹出页或选项页。WebView2 不提供触发 Chrome 工具栏按钮点击事件的接口，但插件的网页脚本仍可正常运行。",
-                    CloseButtonText = "知道了"
-                };
-                LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
-                await dialog.ShowAsync();
+                var popup = await GetExtensionPopupAsync(entry);
+                AppServices.Debug($"Extension action popup resolved: {entry.Name}; hasPopup={!string.IsNullOrWhiteSpace(popup)}.");
+                if (!string.IsNullOrWhiteSpace(popup)) await OpenExtensionPageAsync(entry, popup, compact: true);
+                else await TriggerExtensionActionAsync(entry);
             }
         }
         catch (Exception ex)
@@ -1661,11 +1568,21 @@ public sealed partial class MainWindow : Window
     private async Task OpenExtensionPageAsync(BrowserExtensionEntry entry, string relativePage, bool compact, bool reuse = false)
     {
         var page = GetExtensionPageUri(entry, relativePage);
+        PointInt32? popupPosition = null;
+        if (compact && !HasTarouPanel(entry))
+        {
+            await SetExtensionTargetAsync(entry);
+            var button = _toolButtons.TryGetValue("extension:" + entry.Id, out var tool) && tool.Visibility == Visibility.Visible ? tool : MoreButton;
+            var point = button.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point(
+                AppServices.Settings.Current.SidebarOnLeft ? button.ActualWidth : 0, button.ActualHeight));
+            var scale = WindowInterop.GetDpiScale(_hwnd);
+            popupPosition = new PointInt32(AppWindow.Position.X + (int)(point.X * scale), AppWindow.Position.Y + (int)(point.Y * scale));
+        }
         await BrowserPopupService.OpenUrlAsync(page.AbsoluteUri, $"Grancypher · {entry.Name}", compact, reuse,
-            anchor: reuse ? AppWindow : null,
+            anchor: reuse || compact ? AppWindow : null,
             dockMode: reuse ? AppServices.Settings.Current.TarouDockMode : TarouDockMode.None,
             anchorHwnd: reuse ? _hwnd : default,
-            tarouPanel: reuse && HasTarouPanel(entry));
+            tarouPanel: reuse && HasTarouPanel(entry), extensionPopup: compact && !HasTarouPanel(entry), popupPosition: popupPosition);
     }
 
     private static Uri GetExtensionPageUri(BrowserExtensionEntry entry, string relativePage)
@@ -1737,12 +1654,26 @@ public sealed partial class MainWindow : Window
             catch (Exception ex) { StatusText.Text = $"无法打开插件文件夹：{ex.Message}"; }
         };
         menu.Items.Add(openFolder);
+        var pin = new ToggleMenuFlyoutItem { Text = "固定到工具区", IsChecked = entry.PinnedToToolbar };
+        pin.Click += async (_, _) =>
+        {
+            entry.PinnedToToolbar = pin.IsChecked;
+            await AppServices.Settings.SaveAsync();
+            RefreshExtensionButtons();
+        };
+        menu.Items.Add(pin);
         var manage = new MenuFlyoutItem { Text = "管理插件…" };
-        manage.Click += (_, _) => SettingsButton_OnClick(this, new RoutedEventArgs());
+        manage.Click += (_, _) => OpenExtensionSettings();
         menu.Items.Add(manage);
         LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(button);
         args.Handled = true;
+    }
+
+    private void OpenExtensionSettings()
+    {
+        SettingsButton_OnClick(this, new RoutedEventArgs());
+        _settingsWindow?.ShowExperimentalFeatures();
     }
 
     private void SettingsButton_OnClick(object sender, RoutedEventArgs e)
@@ -1771,6 +1702,10 @@ public sealed partial class MainWindow : Window
         _settingsWindow.SettingsSaved += async restartRequired =>
         {
             await AppServices.Settings.SaveAsync();
+            var extensionFailure = false;
+            try { await AppServices.Extensions.ApplyExperimentalStateAsync(ActiveBrowser.Profile ?? PrimaryBrowser.Profile); }
+            catch (Exception ex) { extensionFailure = true; AppServices.Log($"Some extensions could not apply settings: {ex}"); }
+            RefreshExtensionButtons();
             await PrimaryBrowser.RefreshUserScriptsAsync();
             await SecondaryBrowser.RefreshUserScriptsAsync();
             await PrimaryBrowser.RefreshShortcutsAsync();
@@ -1788,6 +1723,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = restartRequired
                 ? "设置已保存；数据目录、连接或缓存更改将在重启应用后生效"
                 : "设置已保存";
+            if (extensionFailure) StatusText.Text += "；" + LocalizationService.Translate("部分插件未能加载，请在实验性功能中查看详情。", AppServices.Settings.Current.Language);
         };
         _settingsWindow.WelcomeRequested += OpenWelcomeWizard;
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;

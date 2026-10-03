@@ -39,6 +39,7 @@ public sealed partial class SettingsWindow : Window
     private readonly List<UserScriptEntry> _userScripts = [];
     private readonly List<ShortcutBindingEntry> _shortcutBindings = [];
     private readonly MouseShortcutListener _mouseShortcuts;
+    private TextBox? _mouseShortcutBox;
     private readonly Func<CoreWebView2Profile?> _getExtensionProfile;
     private string T(string source) => LocalizationService.Translate(source, _settings.Language);
 
@@ -48,13 +49,18 @@ public sealed partial class SettingsWindow : Window
     {
         InitializeComponent();
         _settings = settings;
+        var mouseDispatcher = DispatcherQueue;
         _mouseShortcuts = new MouseShortcutListener(WindowNative.GetWindowHandle(this), (gesture, _, _) =>
         {
-            if (FocusManager.GetFocusedElement(Content.XamlRoot) is not TextBox { Tag: ShortcutBindingEntry } box)
-                return false;
+            var box = Volatile.Read(ref _mouseShortcutBox);
+            if (box is null) return false;
             // A plain left click selects the cell; modified left clicks can be recorded.
             if (gesture == "Mouse1") return false;
-            return DispatcherQueue.TryEnqueue(() => box.Text = gesture);
+            return mouseDispatcher.TryEnqueue(() =>
+            {
+                if (_mouseShortcuts?.IsDisposed == false && ReferenceEquals(Volatile.Read(ref _mouseShortcutBox), box))
+                    box.Text = gesture;
+            });
         });
         _clearBrowserData = clearBrowserData;
         _reloadIgnoringCache = reloadIgnoringCache;
@@ -120,6 +126,7 @@ public sealed partial class SettingsWindow : Window
         _cacheStatsTimer.Tick += async (_, _) => await RefreshCacheDashboardAsync();
         ShowCustomAccent(!AccentPresets.Any(x => x.Hex.Equals(settings.AccentColor, StringComparison.OrdinalIgnoreCase)));
         RefreshTarouSettings();
+        InitializeChromeExtensions();
         AppServices.Extensions.Changed += OnExtensionsChanged;
         Closed += (_, _) =>
         {
@@ -184,7 +191,7 @@ public sealed partial class SettingsWindow : Window
     private BrowserExtensionEntry? TarouEntry => _settings.Extensions.FirstOrDefault(
         x => x.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase));
 
-    private void OnExtensionsChanged() => DispatcherQueue.TryEnqueue(RefreshTarouSettings);
+    private void OnExtensionsChanged() => DispatcherQueue.TryEnqueue(() => { RefreshTarouSettings(); RefreshChromeExtensions(); });
 
     private void RefreshTarouSettings()
     {
@@ -290,6 +297,7 @@ public sealed partial class SettingsWindow : Window
             "Extensions" => ExtensionsGroup,
             "UserScripts" => UserScriptsGroup,
             "Shortcuts" => ShortcutsGroup,
+            "Experimental" => ExperimentalGroup,
             "Privacy" => PrivacyGroup,
             _ => null
         };
@@ -798,6 +806,7 @@ public sealed partial class SettingsWindow : Window
 
     private void RefreshShortcutBindingRows()
     {
+        Volatile.Write(ref _mouseShortcutBox, null);
         ShortcutBindingsPanel.Children.Clear();
         var bookmarks = _settings.Bookmarks.Where(x => !x.IsFolder && !string.IsNullOrWhiteSpace(x.Url)).ToList();
         var actions = new List<ShortcutActionOption>
@@ -820,6 +829,8 @@ public sealed partial class SettingsWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var keyBox = new TextBox { Text = binding.Gesture, PlaceholderText = "未设置", IsReadOnly = true, Tag = binding };
+            keyBox.GotFocus += (_, _) => Volatile.Write(ref _mouseShortcutBox, keyBox);
+            keyBox.LostFocus += (_, _) => Interlocked.CompareExchange(ref _mouseShortcutBox, null, keyBox);
             keyBox.KeyDown += ShortcutBox_OnKeyDown;
             keyBox.TextChanged += (_, _) => binding.Gesture = keyBox.Text;
             row.Children.Add(keyBox);

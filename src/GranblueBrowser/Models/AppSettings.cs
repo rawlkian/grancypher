@@ -80,6 +80,9 @@ public sealed class AppSettings
     public string ProgramDataDirectory { get; set; } = string.Empty;
     public List<string> ExtensionFolders { get; set; } = [];
     public List<BrowserExtensionEntry> Extensions { get; set; } = [];
+    public bool ChromeExtensionsEnabled { get; set; }
+    public List<string> ToolOrder { get; set; } = [];
+    public List<string> HiddenTools { get; set; } = [];
     public List<Bookmark> Bookmarks { get; set; } =
     [
         new() { Title = "主页", Url = DefaultHomeUrl },

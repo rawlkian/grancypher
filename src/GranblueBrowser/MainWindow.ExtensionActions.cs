@@ -1,0 +1,181 @@
+using System.Text.Json;
+using GranblueBrowser.Models;
+using GranblueBrowser.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
+
+namespace GranblueBrowser;
+
+public sealed partial class MainWindow
+{
+    private sealed record ExtensionController(WebView2 View, string Folder);
+    private readonly Dictionary<string, ExtensionController> _extensionControllers = [];
+    private readonly SemaphoreSlim _extensionControllerGate = new(1, 1);
+    private bool _extensionHostClosed;
+
+    private async Task RefreshExtensionControllersAsync()
+    {
+        if (_extensionHostClosed) return;
+        await _extensionControllerGate.WaitAsync();
+        try
+        {
+            if (_extensionHostClosed) return;
+            var entries = AppServices.Settings.Current.Extensions.Where(x => !ExtensionService.IsTarou(x) && ExtensionService.IsEffective(x)).ToArray();
+            if (!entries.Any(x => x.ExtensionId == "jlgkpaicikihijadgifklkbpdajbkhjo"))
+            {
+                await PrimaryBrowser.SetExtensionCursorAsync("", _hwnd);
+                await SecondaryBrowser.SetExtensionCursorAsync("", _hwnd);
+            }
+            foreach (var id in _extensionControllers.Keys.ToArray())
+            {
+                if (entries.Any(x => x.Id == id && x.LoadedFolderPath == _extensionControllers[id].Folder)) continue;
+                var controller = _extensionControllers[id];
+                controller.View.Close();
+                RootGrid.Children.Remove(controller.View);
+                _extensionControllers.Remove(id);
+            }
+            foreach (var entry in entries)
+            {
+                if (_extensionControllers.ContainsKey(entry.Id)) continue;
+                var view = new WebView2 { Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false, IsTabStop = false };
+                RootGrid.Children.Add(view);
+                try
+                {
+                    await view.EnsureCoreWebView2Async(await AppServices.BrowserEnvironment.GetAsync());
+                    if (_extensionHostClosed) throw new ObjectDisposedException(nameof(MainWindow));
+                    view.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                    view.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
+                    view.CoreWebView2.WebMessageReceived += async (sender, args) => await OnExtensionActionMessageAsync(entry, args);
+                    var url = $"chrome-extension://{entry.ExtensionId}/grancypher-compat/controller.html";
+                    // EnableAsync may return before the extension resource loader
+                    // is ready. Wait for a successful navigation, with bounded retries.
+                    for (var attempt = 0; attempt < 3; attempt++)
+                    {
+                        var ready = new TaskCompletionSource<bool>();
+                        void Completed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args) => ready.TrySetResult(args.IsSuccess);
+                        view.CoreWebView2.NavigationCompleted += Completed;
+                        bool success;
+                        try { view.CoreWebView2.Navigate(url); success = await ready.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                        finally { view.CoreWebView2.NavigationCompleted -= Completed; }
+                        if (success) break;
+                        if (attempt == 2) throw new InvalidOperationException("插件界面尚未就绪，请重新加载插件。");
+                        await Task.Delay(200);
+                    }
+                    _extensionControllers[entry.Id] = new ExtensionController(view, entry.LoadedFolderPath);
+                }
+                catch (Exception ex)
+                {
+                    view.Close();
+                    RootGrid.Children.Remove(view);
+                    AppServices.Log($"Extension controller failed: {entry.Name}: {ex.Message}");
+                }
+            }
+        }
+        finally { _extensionControllerGate.Release(); }
+        StartExtensionVisualUpdates();
+    }
+
+    private async Task<JsonElement> ExecuteExtensionAsync(BrowserExtensionEntry entry, string expression)
+    {
+        await RefreshExtensionControllersAsync();
+        if (!_extensionControllers.TryGetValue(entry.Id, out var controller)) throw new InvalidOperationException("插件界面尚未就绪，请重新加载插件。");
+        var variable = "grancypher" + Guid.NewGuid().ToString("N");
+        await controller.View.CoreWebView2.ExecuteScriptAsync($$$"""
+            (async()=>{try{globalThis['{{{variable}}}']=JSON.stringify({ok:true,value:await ({{{expression}}})});}
+            catch(error){globalThis['{{{variable}}}']=JSON.stringify({ok:false,error:String(error)});}})();
+            """);
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var json = await controller.View.CoreWebView2.ExecuteScriptAsync($"globalThis['{variable}'] ?? null");
+            if (json != "null")
+            {
+                await controller.View.CoreWebView2.ExecuteScriptAsync($"delete globalThis['{variable}']");
+                using var document = JsonDocument.Parse(JsonSerializer.Deserialize<string>(json)!);
+                var result = document.RootElement;
+                if (!result.GetProperty("ok").GetBoolean()) throw new InvalidOperationException(result.GetProperty("error").GetString());
+                return result.TryGetProperty("value", out var value) ? value.Clone() : JsonSerializer.SerializeToElement((object?)null);
+            }
+            await Task.Delay(50);
+        }
+        throw new TimeoutException("插件操作超时。");
+    }
+
+    private async Task<string> GetExtensionPopupAsync(BrowserExtensionEntry entry)
+    {
+        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        var result = await ExecuteExtensionAsync(entry, $$"""
+            (async()=>{
+              const tabs=await chrome.tabs.query({});const tab=tabs.find(t=>t.url==={{source}});
+              return (chrome.action || chrome.browserAction || chrome.pageAction)?.getPopup(tab?{tabId:tab.id}:{}) ?? '';
+            })()
+            """);
+        return result.ValueKind == JsonValueKind.String ? result.GetString() ?? string.Empty : entry.PopupPage;
+    }
+
+    private async Task SetExtensionTargetAsync(BrowserExtensionEntry entry)
+    {
+        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        var token = JsonSerializer.Serialize(entry.ActionToken);
+        await ExecuteExtensionAsync(entry, $$"""
+            (async()=>{
+              const tab=(await chrome.tabs.query({})).find(t=>t.url==={{source}});
+              if(tab)await chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{token}},command:'target',tab});
+            })()
+            """);
+    }
+
+    private async Task TriggerExtensionActionAsync(BrowserExtensionEntry entry)
+    {
+        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        var token = JsonSerializer.Serialize(entry.ActionToken);
+        await ExecuteExtensionAsync(entry, $$"""
+            (async()=>{
+              const tabs=await chrome.tabs.query({});
+              const tab=tabs.find(t=>t.url==={{source}}) || tabs.find(t=>t.active && !t.url?.startsWith('chrome-extension:')) || tabs[0] || {};
+              return chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{token}},command:'click',tab});
+            })()
+            """);
+    }
+
+    private async Task OnExtensionActionMessageAsync(BrowserExtensionEntry entry, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        try
+        {
+            if (!ExtensionService.IsEffective(entry) || args.Source != $"chrome-extension://{entry.ExtensionId}/grancypher-compat/controller.html") return;
+            using var document = JsonDocument.Parse(args.WebMessageAsJson);
+            var message = document.RootElement;
+            if (message.TryGetProperty("type", out var portType) && portType.GetString() == "grancypher:userscript-port" &&
+                message.TryGetProperty("token", out var portToken) && portToken.GetString() == entry.ActionToken)
+            {
+                await AppServices.Extensions.DeliverUserScriptPortAsync(message.GetProperty("portId").GetString()!,
+                    message.GetProperty("message"), message.GetProperty("closed").GetBoolean());
+                return;
+            }
+            if (message.ValueKind != JsonValueKind.Object ||
+                !message.TryGetProperty("type", out var type) || type.GetString() != "grancypher:extension-action" ||
+                !message.TryGetProperty("token", out var token) || token.GetString() != entry.ActionToken) return;
+            var command = message.GetProperty("command").GetString();
+            if (command == "state")
+            {
+                await ApplyExtensionVisualAsync(entry, message.GetProperty("state"));
+                return;
+            }
+            var page = command switch
+            {
+                "popup" => await GetExtensionPopupAsync(entry),
+                "options" => entry.OptionsPage,
+                "sidePanel" => entry.SidePanelPage,
+                _ => string.Empty
+            };
+            if (!string.IsNullOrWhiteSpace(page)) await OpenExtensionPageAsync(entry, page, command == "popup");
+        }
+        catch (Exception ex) { AppServices.Log($"Extension UI request failed: {ex.Message}"); StatusText.Text = ex.Message; }
+    }
+
+    private async Task<JsonElement> ForwardExtensionUserScriptMessageAsync(BrowserExtensionEntry entry, JsonElement request)
+    {
+        if (!ExtensionService.IsEffective(entry) || !entry.AllowUserScripts) throw new InvalidOperationException("User script permission is disabled");
+        return await ExecuteExtensionAsync(entry, ExtensionUserScriptRuntime.BuildNativeMessageExpression(request, entry.ActionToken));
+    }
+}

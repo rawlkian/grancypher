@@ -5,24 +5,26 @@ using GranblueBrowser.Services;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _exitCode = 1;
     private static Point _targetPoint;
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Contains("--thread-stall")) return RunThreadStallProbe();
         ApplicationConfiguration.Initialize();
         using var form = new Form { Text = "Grancypher mouse input probe", Width = 420, Height = 240, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
         using var child = new MouseSurface { Dock = DockStyle.Fill };
         form.Controls.Add(child);
         var received = new List<string>();
-        var bindings = new HashSet<string> { "Mouse2", "Mouse4", "Mouse5", "Ctrl+Mouse4", "Mouse3" };
+        var bindings = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(
+            new[] { "Mouse2", "Mouse4", "Mouse5", "Ctrl+Mouse4", "Mouse3" }.ToDictionary(x => x, _ => (byte)0));
         using var listener = new MouseShortcutListener(form.Handle, (gesture, _, _) =>
         {
-            if (!bindings.Contains(gesture)) return false;
-            received.Add(gesture);
+            if (!bindings.ContainsKey(gesture)) return false;
+            form.BeginInvoke(() => received.Add(gesture));
             return true;
         });
         form.Shown += async (_, _) =>
@@ -75,7 +77,7 @@ internal static class Program
                     Cursor.Position = otherChild.PointToScreen(new Point(50, 50));
                     _targetPoint = otherChild.PointToScreen(new Point(50, 50));
                     await Task.Delay(60);
-                    bindings.Add("Mouse4");
+                    bindings.TryAdd("Mouse4", 0);
                     EnsureForeground(other);
                     Click(4);
                     await Task.Delay(80);
@@ -107,11 +109,11 @@ internal static class Program
                     var browserReceived = new List<string>();
                     using var browserListener = new MouseShortcutListener(form.Handle, (gesture, _, _) =>
                     {
-                        if (!bindings.Contains(gesture)) return false;
-                        browserReceived.Add(gesture);
+                        if (!bindings.ContainsKey(gesture)) return false;
+                        form.BeginInvoke(() => browserReceived.Add(gesture));
                         return true;
                     });
-                    bindings.UnionWith(["Mouse2", "Mouse4", "Mouse5"]);
+                    foreach (var gesture in new[] { "Mouse2", "Mouse4", "Mouse5" }) bindings.TryAdd(gesture, 0);
                     ActivateTestWindow(form);
                     view.Focus();
                     await Task.Delay(100);

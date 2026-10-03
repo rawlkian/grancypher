@@ -564,12 +564,9 @@ public sealed partial class MainWindow : Window
         };
         debugToggle.Click += DebugToggle_OnClick;
         MoreFlyout.Items.Add(debugToggle);
-        var icons = new MenuFlyoutItem { Text = "图标管理…" };
+        var icons = new MenuFlyoutItem { Text = "图标管理" };
         icons.Click += async (_, _) => await ShowToolManagerAsync();
         MoreFlyout.Items.Add(icons);
-        var extensions = new MenuFlyoutItem { Text = "管理插件…" };
-        extensions.Click += (_, _) => OpenExtensionSettings();
-        MoreFlyout.Items.Add(extensions);
         var hiddenActions = HiddenToolActions().ToList();
         if (hiddenActions.Count > 0)
         {

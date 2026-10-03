@@ -51,7 +51,6 @@ public static partial class LocalizationService
         ["请至少输入一个允许访问的网站。"] = ["請至少輸入一個允許存取的網站。", "Enter at least one allowed website.", "許可するウェブサイトを 1 つ以上入力してください。"],
         ["网站请输入完整的 HTTP 或 HTTPS 地址，不能包含通配符、账号或非默认端口。"] = ["請輸入完整的 HTTP 或 HTTPS 網址，不可包含萬用字元、帳號或非預設連接埠。", "Enter a full HTTP or HTTPS URL without wildcards, credentials or a non-default port.", "完全な HTTP または HTTPS URL を入力してください。ワイルドカード、認証情報、標準以外のポートは使用できません。"],
         ["图标管理"] = ["圖示管理", "Manage icons", "アイコンの管理"],
-        ["图标管理…"] = ["圖示管理…", "Manage icons…", "アイコンの管理…"],
         ["Chrome 插件管理…"] = ["Chrome 外掛管理…", "Manage Chrome extensions…", "Chrome 拡張機能の管理…"],
         ["勾选的图标显示在工具区，其余收纳到更多菜单。可直接拖动工具区图标调整顺序。更多始终在最下方。"] = ["勾選的圖示顯示於工具區，其餘收納至更多選單。拖曳工具區圖示可調整順序。更多始終位於最下方。", "Checked icons appear in the toolbar; the rest go in More. Drag toolbar icons to reorder them. More always stays at the bottom.", "選択したアイコンはツールバーに表示し、その他は「その他」に収納します。ドラッグで並べ替えできます。「その他」は常に一番下に表示します。"],
         ["移到图标后"] = ["移至圖示後", "Move after icon", "アイコンの後へ移動"],

@@ -3,6 +3,8 @@ using GranblueBrowser.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Controls;
+using System.Runtime.InteropServices;
 using Windows.Graphics;
 using WinRT.Interop;
 
@@ -10,6 +12,10 @@ namespace GranblueBrowser;
 
 public sealed partial class AboutWindow : Window
 {
+    private AppRelease? _release;
+    private CancellationTokenSource? _updateCancellation;
+    private string? _downloadedPackage;
+    private bool _closed;
     private readonly OverlappedPresenter? _presenter;
     private uint? _dragPointerId;
     private PointInt32 _dragStartCursor;
@@ -31,15 +37,117 @@ public sealed partial class AboutWindow : Window
         var area = DisplayArea.GetFromWindowId(owner.Id, DisplayAreaFallback.Primary).WorkArea;
         var scale = WindowInterop.GetDpiScale(WindowNative.GetWindowHandle(this));
         var width = Math.Min((int)Math.Ceiling(480 * scale), area.Width);
-        var height = Math.Min((int)Math.Ceiling(390 * scale), area.Height);
+        var height = Math.Min((int)Math.Ceiling(570 * scale), area.Height);
         AppWindow.Resize(new SizeInt32(width, height));
         AppWindow.Move(new PointInt32(
             Math.Clamp(owner.Position.X + (owner.Size.Width - width) / 2, area.X, area.X + area.Width - width),
             Math.Clamp(owner.Position.Y + (owner.Size.Height - height) / 2, area.Y, area.Y + area.Height - height)));
 
         var version = typeof(App).Assembly.GetName().Version;
-        VersionText.Text = $"版本 {version?.ToString(3) ?? "0.1.0"} · Windows x64";
+        VersionText.Text = $"版本 {version?.ToString(3) ?? "0.1.0"} · Windows {RuntimeInformation.ProcessArchitecture}";
+        StartupUpdateCheck.IsChecked = AppServices.Settings.Current.CheckForUpdatesOnStartup;
+        Closed += (_, _) => { _closed = true; _updateCancellation?.Cancel(); };
         RefreshAppearance();
+    }
+
+    private string T(string source) => LocalizationService.Translate(source, AppServices.Settings.Current.Language);
+
+    public void ShowRelease(AppRelease release)
+    {
+        if (_updateCancellation is not null || _closed) return;
+        _release = release;
+        _downloadedPackage = null;
+        UpdateStatus.Text = string.Format(T("发现新版本 {0}"), release.Version);
+        ReleaseLink.NavigateUri = new Uri(release.PageUrl);
+        ReleaseLink.Visibility = Visibility.Visible;
+        InstallUpdateButton.Visibility = release.Asset is null ? Visibility.Collapsed : Visibility.Visible;
+        if (release.Asset is null) UpdateStatus.Text += "\n" + T("未找到适配当前架构且可校验的更新包，请前往 Release 手动下载。");
+    }
+
+    private async void StartupUpdateCheck_OnClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            AppServices.Settings.Current.CheckForUpdatesOnStartup = StartupUpdateCheck.IsChecked == true;
+            await AppServices.Settings.SaveAsync();
+        }
+        catch (Exception ex) { UpdateStatus.Text = T("保存失败：") + ex.Message; }
+    }
+
+    private async void CheckUpdateButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = false;
+        _updateCancellation = new();
+        UpdateStatus.Text = T("正在检查更新…");
+        try
+        {
+            var release = await AppServices.Updates.CheckAsync(_updateCancellation.Token);
+            if (_closed) return;
+            if (release is not null)
+            {
+                _updateCancellation.Dispose();
+                _updateCancellation = null;
+                ShowRelease(release);
+            }
+            else
+            {
+                _release = null;
+                InstallUpdateButton.Visibility = ReleaseLink.Visibility = Visibility.Collapsed;
+                UpdateStatus.Text = T("当前已是最新版本。");
+            }
+        }
+        catch (Exception ex) { if (!_closed) UpdateStatus.Text = T("检查更新失败：") + ex.Message; }
+        finally
+        {
+            _updateCancellation?.Dispose(); _updateCancellation = null;
+            if (!_closed) CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private void CancelUpdateButton_OnClick(object sender, RoutedEventArgs e) => _updateCancellation?.Cancel();
+
+    private async void InstallUpdateButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_release?.Asset is not { } asset) return;
+        CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = false;
+        _updateCancellation = new();
+        try
+        {
+            if (_downloadedPackage is null)
+            {
+                UpdateProgress.Value = 0;
+                UpdateProgress.Visibility = CancelUpdateButton.Visibility = Visibility.Visible;
+                UpdateStatus.Text = T("正在下载更新…");
+                var progress = new Progress<double>(value => { if (!_closed) UpdateProgress.Value = value; });
+                _downloadedPackage = await AppServices.Updates.DownloadAsync(asset, progress, _updateCancellation.Token);
+            }
+            if (_closed || _updateCancellation.IsCancellationRequested) return;
+            CancelUpdateButton.Visibility = Visibility.Collapsed;
+            UpdateStatus.Text = T("更新包已校验，等待安装。");
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot, Title = T("安装更新"),
+                Content = T("更新包已校验。安装将关闭当前程序，完成后重新打开当前账户。请先关闭其他账户窗口。"),
+                PrimaryButtonText = T("关闭并更新"), CloseButtonText = T("稍后"), DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
+            await AppServices.Settings.SaveAsync();
+            await AppServices.ResourceCache.FlushAsync();
+            await AppServices.Updates.StartApplyAsync(_downloadedPackage, asset.Installer, AppServices.ProfileName);
+            // Close the main window so window position and browser resources are saved normally.
+            ((App)Application.Current).CloseForUpdate();
+        }
+        catch (OperationCanceledException) { if (!_closed) UpdateStatus.Text = T("更新已取消。"); }
+        catch (Exception ex) { if (!_closed) UpdateStatus.Text = T("更新失败：") + ex.Message; AppServices.Log($"Update failed: {ex}"); }
+        finally
+        {
+            _updateCancellation.Dispose(); _updateCancellation = null;
+            if (!_closed)
+            {
+                CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = true;
+                CancelUpdateButton.Visibility = UpdateProgress.Visibility = Visibility.Collapsed;
+            }
+        }
     }
 
     public void RefreshAppearance()

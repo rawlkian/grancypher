@@ -2,6 +2,7 @@ namespace GranblueBrowser.Services;
 
 public static class AppServices
 {
+    public static UpdateService Updates { get; } = new();
     private static FileStream? _profileLease;
     public static ProfileService Profiles { get; } = new(AppContext.BaseDirectory);
     public static string ProfileName { get; } = ReadProfileName();

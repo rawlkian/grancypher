@@ -109,6 +109,7 @@ public sealed partial class MainWindow : Window
         ApplyAppearance();
         RefreshPinnedBookmarks();
         RootGrid.Loaded += (_, _) => UpdateBookmarkBar();
+        RootGrid.Loaded += CheckForUpdatesOnStartup;
         AppServices.Extensions.Changed += OnExtensionsChanged;
         RefreshExtensionButtons();
         _systemUiSettings.ColorValuesChanged += OnSystemColorsChanged;
@@ -1821,6 +1822,7 @@ public sealed partial class MainWindow : Window
         }
 
         _aboutWindow = new AboutWindow(AppWindow);
+        if (_availableRelease is not null) _aboutWindow.ShowRelease(_availableRelease);
         _aboutWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
         _aboutWindow.Closed += (_, _) => _aboutWindow = null;
         _aboutWindow.Activate();

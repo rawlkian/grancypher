@@ -6,6 +6,11 @@ namespace GranblueBrowser;
 
 public partial class App : Application
 {
+    public void CloseForUpdate()
+    {
+        _mainWindow?.Close();
+        Exit();
+    }
     private Window? _mainWindow;
     private WelcomeWindow? _welcomeWindow;
     private Window? _migrationWindow;

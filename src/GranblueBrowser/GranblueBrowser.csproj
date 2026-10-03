@@ -7,8 +7,8 @@
     <AssemblyName>Grancypher</AssemblyName>
     <Product>Grancypher</Product>
     <Title>Grancypher</Title>
-    <Version>0.3.6</Version>
-    <InformationalVersion>0.3.6</InformationalVersion>
+    <Version>0.3.7</Version>
+    <InformationalVersion>0.3.7</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\GranblueLogo.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -26,6 +26,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="..\..\packaging\ApplyUpdate.ps1" Link="ApplyUpdate.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="Assets\GranblueLogo.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\GranblueLogoTransparent.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\packaging\Prerequisites.txt" Link="Prerequisites.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />

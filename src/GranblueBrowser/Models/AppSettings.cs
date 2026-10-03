@@ -2,6 +2,7 @@ namespace GranblueBrowser.Models;
 
 public sealed class AppSettings
 {
+    public bool CheckForUpdatesOnStartup { get; set; } = true;
     public const string DefaultHomeUrl = "https://game.granbluefantasy.jp/#mypage";
     public const string DefaultAccentColor = "#88AEE0";
 

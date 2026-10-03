@@ -21,6 +21,8 @@ internal static class Program
         Copy(args[0], folder);
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         var prepared = File.ReadAllText(Path.Combine(folder, "background.js"));
+        if (prepared.Contains("/* Grancypher WebSocket bridge v1 */") ||
+            !prepared.Contains("/* Grancypher WebSocket bridge v2 */")) throw new Exception("Legacy bridge was not upgraded");
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         if (prepared != File.ReadAllText(Path.Combine(folder, "background.js"))) throw new Exception("Bridge installed twice");
         Console.WriteLine("Diagnostic folder: " + temp);
@@ -44,6 +46,11 @@ internal static class Program
         if (!data.TryGetProperty("bossUpdate", out _) || !data.TryGetProperty("uniqueGaugeUp", out _) || !data.TryGetProperty("mvpUpdate", out _) ||
             data.TryGetProperty("memberJoin", out _) || data.TryGetProperty("chatAdd", out _)) throw new Exception("Snapshot projection incorrect");
         Console.WriteLine("PASS: malformed packet filtering, combined snapshots, no append-only event replay");
+        var joined = TarouCompatibilityService.ProjectBattleSnapshots("42[\"raid\",{\"memberJoin\":{\"member\":{\"user_id\":\"late-player\"},\"mvpList\":[]}}]")!;
+        using var joinJson = JsonDocument.Parse(joined[2..]);
+        if (!joinJson.RootElement[1].TryGetProperty("memberJoin", out _) ||
+            !joinJson.RootElement[1].TryGetProperty("mvpUpdate", out _)) throw new Exception("Member or contribution data lost");
+        Console.WriteLine("PASS: member joins retain player data and contribution snapshots");
     }
 
     private sealed class ProbeForm : Form
@@ -119,11 +126,30 @@ internal static class Program
                     await WaitStateAsync(core, state => state.GetProperty("bossInfo").GetProperty("hp").GetInt32() == 25000 &&
                         state.GetProperty("buffInfo").GetProperty("bossBuffs")[0].GetProperty("status").GetString() == "probe-buff",
                         "second idle HP and Boss status update");
+                    var memberJoin = new {
+                        member = new { user_id = "late-player", nickname = "Late Player", level = 250,
+                            job_id = "100001", pc_attribute = 1, group_num = 1 },
+                        mvpList = new[] { new { user_id = "late-player", rank = 2, point = "1000" } }
+                    };
+                    await SendAsync(socket, new { memberJoin });
+                    await WaitStateAsync(core, state => state.GetProperty("memberInfo").GetArrayLength() == 1 &&
+                        state.GetProperty("memberInfo")[0].GetProperty("userId").GetString() == "late-player" &&
+                        state.GetProperty("memberInfo")[0].GetProperty("nickname").GetString() == "Late Player",
+                        "late participant appears without refresh");
+                    await SendAsync(socket, new { memberJoin,
+                        mvpUpdate = new { mvpList = new[] { new { user_id = "late-player", rank = 1, point = "123456789" } } },
+                        bossUpdate = new { param = new { boss1_hp = "20000",
+                            boss1_condition = new { buff = Array.Empty<object>(), debuff = Array.Empty<object>() } } }
+                    });
+                    await WaitStateAsync(core, state => state.GetProperty("memberInfo").GetArrayLength() == 1 &&
+                        state.GetProperty("bossInfo").GetProperty("hp").GetInt32() == 20000 &&
+                        state.GetProperty("mvpInfo")[0].GetProperty("point").GetInt32() == 123456789,
+                        "duplicate participant is not appended and does not block HP or contribution updates");
                     await SendAsync(socket, new { battleFinish = true });
                     await WaitStateAsync(core, state => state.GetProperty("bossInfo").GetProperty("hp").GetInt32() == 0 &&
                         state.GetProperty("bossInfo").GetProperty("hpPercent").GetDouble() == 0, "idle battle finish");
                     if (await game.CoreWebView2.ExecuteScriptAsync("window.actionCount") != "0") throw new Exception("Unexpected player input");
-                    if (BrowserPopupService.Forwarded != 4) throw new Exception("Duplicate host registration/forwarding");
+                    if (BrowserPopupService.Forwarded != 6) throw new Exception("Duplicate host registration/forwarding");
                     Console.WriteLine("PASS: zero player input; exactly one forwarding per snapshot");
                     var menuReady = new TaskCompletionSource<bool>();
                     game.CoreWebView2.ContextMenuRequested += (_, menu) => {

@@ -8,7 +8,8 @@ namespace GranblueBrowser.Services;
 
 internal static class TarouCompatibilityService
 {
-    private const string Marker = "\n/* Grancypher WebSocket bridge v1 */";
+    private const string LegacyMarker = "\n/* Grancypher WebSocket bridge v1 */";
+    private const string Marker = "\n/* Grancypher WebSocket bridge v2 */";
     public const string MessageType = "grancypher:tarou:websocket";
     private static readonly ConditionalWeakTable<CoreWebView2, object> Registered = new();
 
@@ -25,6 +26,8 @@ internal static class TarouCompatibilityService
         if (!handler.Success)
             throw new InvalidDataException("此版本太郎的 WebSocket 处理格式尚未兼容，未修改插件文件。");
         var bridge = BuildBridge(handler.Groups["handler"].Value);
+        var legacyBridge = source.IndexOf(LegacyMarker, StringComparison.Ordinal);
+        if (legacyBridge >= 0) source = source[..legacyBridge];
         // Preserve a recoverable copy without changing Chrome's extension identity.
         var backup = path + ".grancypher-backup";
         if (!File.Exists(backup)) File.Copy(path, backup);
@@ -42,7 +45,11 @@ internal static class TarouCompatibilityService
           try {
             const event = JSON.parse(payload.slice(2));
             if (!Array.isArray(event) || typeof event[1] !== 'object' || !event[1]) return;
-            {{handler}}(event[1]);
+            // Tarou deduplicates members by user ID, but returns early for an
+            // existing member. Keep that return from skipping other snapshots.
+            const { memberJoin, ...snapshots } = event[1];
+            if (memberJoin) {{handler}}({ memberJoin });
+            if (Object.keys(snapshots).length) {{handler}}(snapshots);
             reply({ok:true});
           } catch (error) { reply({ok:false,error:String(error)}); }
         });
@@ -106,8 +113,8 @@ internal static class TarouCompatibilityService
                 packet.RootElement[1].ValueKind != JsonValueKind.Object) return null;
             var battleEvent = packet.RootElement[1];
             var snapshots = new Dictionary<string, object>();
-            // These overwrite current state and are safe even if Chrome's debugger also
-            // delivers them. Never replay append-only chat or participant events here.
+            // Snapshot updates are repeatable. Member joins are forwarded separately
+            // by the bridge and Tarou deduplicates them by user ID. Chat is not replayed.
             foreach (var key in new[] { "bossUpdate", "uniqueGaugeUp" })
                 if (battleEvent.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Object &&
                     value.TryGetProperty("param", out var parameters) && parameters.ValueKind == JsonValueKind.Object)
@@ -123,6 +130,14 @@ internal static class TarouCompatibilityService
                 members.ValueKind == JsonValueKind.Object && members.TryGetProperty("mvpList", out list) &&
                 list.ValueKind == JsonValueKind.Array)
                 snapshots["mvpUpdate"] = new { mvpList = list };
+            if (battleEvent.TryGetProperty("memberJoin", out var join) &&
+                join.ValueKind == JsonValueKind.Object &&
+                join.TryGetProperty("member", out var member) && member.ValueKind == JsonValueKind.Object &&
+                member.TryGetProperty("user_id", out var userId) &&
+                (userId.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(userId.GetString()) ||
+                 userId.ValueKind == JsonValueKind.Number) &&
+                join.TryGetProperty("mvpList", out var joinList) && joinList.ValueKind == JsonValueKind.Array)
+                snapshots["memberJoin"] = join;
             return snapshots.Count == 0 ? null : "42" + JsonSerializer.Serialize(
                 new object[] { packet.RootElement[0], snapshots });
         }

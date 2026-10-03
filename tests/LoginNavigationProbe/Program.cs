@@ -94,6 +94,7 @@ internal static class Program
                 Check(initialMenuSize is not null && initialMenuSize.Value.ContentWidth == 481 && widthReports.Count > priorWidthReports,
                     "Initial layout reports only game width even with a visible right menu and unrelated preceding element");
                 priorWidthReports = widthReports.Count;
+                var changesBeforeRebuild = sizeChanges;
                 // A Size change may rebuild the container and reset observer state.
                 await core.ExecuteScriptAsync("""
                     document.getElementById('mobage-game-container').outerHTML =
@@ -104,6 +105,8 @@ internal static class Program
                 Check(rebuiltMenuSize is not null && rebuiltMenuSize.Value.ContentWidth == 321 &&
                     widthReports.Skip(priorWidthReports).Any(text => text.StartsWith("grancypher:game-width:321.00:")),
                     "Rebuilding the first-preset container still reports its new width for native automatic fitting");
+                Check(sizeChanges > changesBeforeRebuild,
+                    "Rebuilding the first-preset container also emits the forced Size event, independent of page-load cropping");
                 Console.WriteLine("PASS: Login resize/navigation integration; isolated profile: " + profile);
                 exitCode = 0;
             }

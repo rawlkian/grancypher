@@ -148,6 +148,9 @@ public static class PageCustomizationService
                 const elements = [...document.querySelectorAll(zoomHostSelector)];
                 if (elements.length === zoomElements.length &&
                     elements.every((element, index) => element === zoomElements[index])) return;
+                // Size can replace the container instead of changing its style.
+                // Compare against the old baseline before adopting the new nodes.
+                if (zoomElements.length && elements.length) onZoomChanged();
                 zoomObserver.disconnect();
                 zoomElements = elements;
                 lastZoom = elements.length ? readZoom() : null;

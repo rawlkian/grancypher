@@ -28,7 +28,11 @@ This conflates the host's CDP session with the extension's own subscription, los
 The app installs an inert runtime message listener into Tarou's background script, saving
 `background.js.grancypher-backup` beforehand. Keeping the original extension path preserves its
 ID and storage. The original Chrome debugger path is unchanged. Only overwrite-style battle
-snapshots are forwarded by the host; chat and participant additions are not replayed twice.
+snapshots and validated member joins are forwarded by the host; chat is not replayed.
+Member joins use Tarou's user-ID deduplication and are processed separately so duplicate
+members cannot block HP or contribution updates in the same packet. The probe verifies
+late participants appear without a refresh and repeated joins do not add duplicate rows.
+The v2 listener replaces the previous Grancypher v1 listener on startup.
 The production forwarding currently requires an open Grancypher Tarou panel.
 
 The integration probe verifies the data chain, not a real account's battle or visual layout.

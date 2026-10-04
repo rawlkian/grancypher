@@ -36,7 +36,9 @@
 - 每个用户配置目录分别使用 `settings.json` 保存程序设置、`bookmarks.json` 保存书签；旧版内嵌书签首次加载时自动拆分，已有独立书签文件优先。两者可分别备份、还原，还原只更新对应文件。
 - 太郎插件目录选择与 unpacked Chromium 扩展加载
 - 设置「实验性功能」提供其它 Chrome 插件的目录安装、启停、权限、固定图标、popup 与选项入口，默认关闭；提供用户脚本兼容接口，已通过 Tampermonkey 5.4.1 的脚本安装与 GM 存储读写测试，具体边界见 [实验性插件支持](docs/Chrome-Extensions-Experimental.md)。
-- 工具区「更多 → 图标管理」可隐藏按钮，隐藏及溢出按钮收纳进更多；可拖动图标调整顺序，更多固定在最下方。
+- 设置「实验性功能 → 扩展静默调试」可启用 `--silent-debugger-extension-api`，隐藏其它插件的调试提示并允许附加扩展后台页面；默认开启，按账户保存，应用后重启生效。太郎始终通过宿主静默接收战斗数据，不受此开关影响。
+- 工具区「更多 → 图标管理」按导航区、工具区和插件分组，提供图标预览和显示开关。速达、返回、刷新、主页及工具按钮可按账户完全隐藏，隐藏后不出现在更多菜单中；显示中的工具按钮仅因空间不足溢出时收纳进更多。工具与导航图标均可拖动排序，更多固定在工具区最下方且始终可用。
+- 设置中的「侧栏」集中管理侧栏位置、宽度、书签／工具／导航三个区的六种排列及「锁定侧栏布局」。两条分隔线可分别拖动调整相邻区域的空间，导航区始终保留显示全部可见图标所需的高度；锁定后不能拖动分隔线或工具、导航图标。书签拖拽排序由「书签」中的独立开关控制，不受侧栏锁定影响。拖拽只显示落点线、不显示文字提示；仅首个图标允许前置，其余图标统一后置。
 - 从本地添加、启停、重新读取、删除 `.user.js` 用户脚本；列表保存脚本文件路径、名称和版本；脚本注册的菜单命令显示在右侧“更多 → 用户脚本”中
 - JSON 设置持久化和基础日志；工具区“更多”可开启 Debug 模式，跨重启持续记录到当前配置目录的 `Logs/debug.log`，手动关闭后可直接打开日志或所在文件夹
 
@@ -58,7 +60,7 @@
 
 更新源为 [grancypher-release](https://github.com/rawlkian/grancypher-release/releases)。默认启动时检查正式版，发现新版只提示，不自动关闭游戏；在“更多 → 关于”中可关闭启动检查或手动检查。下载完成并校验后，确认“关闭并更新”，程序会退出、安装新版并重新打开当前账户；其他账户实例需先关闭。下载与解压支持取消，失败可重试。更新不会主动迁移或清理配置、Cookies、书签及缓存。
 
-Release 标签采用 `v主版本.次版本.修订版本`，例如 `v0.4.0`。沿用现有资源名 `Grancypher-v0.4.0-Setup-win-x64.exe` 和 `Grancypher-v0.4.0-Portable-win-x64.zip`；ARM64 对应 `win-arm64`，必须发布真正的对应架构包。GitHub API 提供的资源 SHA-256 必须存在，否则仅提供 Release 链接。草稿、预发布和非数字版本不参与自动安装。免安装 ZIP 可直接包含程序文件或使用一个程序顶层目录，不得混入用户数据、符号链接或目录跳转路径。
+Release 标签采用 `v主版本.次版本.修订版本`，例如 `v0.4.1`。沿用现有资源名 `Grancypher-v0.4.1-Setup-win-x64.exe` 和 `Grancypher-v0.4.1-Portable-win-x64.zip`；ARM64 对应 `win-arm64`，必须发布真正的对应架构包。GitHub API 提供的资源 SHA-256 必须存在，否则仅提供 Release 链接。草稿、预发布和非数字版本不参与自动安装。免安装 ZIP 可直接包含程序文件或使用一个程序顶层目录，不得混入用户数据、符号链接或目录跳转路径。
 
 安装版使用既有 Inno Setup 安装包并保持安装目录；免安装版在替换前备份将被覆盖的文件，失败时尝试回滚。后台更新通过系统 Windows PowerShell 执行，等待当前进程退出后再操作文件。更新临时文件、备份及失败日志保留在 `%TEMP%\Grancypher-Updates` 中，便于故障恢复。受企业策略限制不能启动 PowerShell、目录没有写入权限或 GitHub 不可达时可从 Release 手动更新。首次获得更新功能需要手动安装含此功能的新版本。
 
@@ -86,6 +88,22 @@ dotnet publish .\src\GranblueBrowser\GranblueBrowser.csproj -c Release -r win-x6
 发布目录不包含 .NET、Windows App SDK 和 WebView2 运行时。目标电脑需先安装 .NET 10 Runtime (x64)、Windows App SDK Runtime 2.5.1 (x64)、Microsoft Visual C++ Redistributable (x64) 和 Microsoft Edge WebView2 Evergreen Runtime。安装程序由 `packaging/Grancypher.iss` 使用 Inno Setup 6 编译。免安装版和安装版共用已配置的用户数据目录，卸载程序不会删除登录数据或设置。发布包不包含个人设置、登录资料、历史记录、缓存或 Cookies。
 
 打包前可运行 `packaging/Trim-ReleaseLanguages.ps1`，仅精简发布目录中不使用的 WinUI `.mui` 翻译目录，保留中、英、日文资源；源文件和用户数据不受影响。
+
+### 运行环境诊断
+
+双击发行目录中的 `Check-Grancypher.cmd`，或在源码目录运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\Test-GrancypherEnvironment.ps1
+```
+
+脚本兼容 Windows PowerShell 5.1，不需要管理员权限、.NET SDK 或提前安装运行库。检查 Windows 版本和架构、.NET Runtime、当前用户的 Windows App SDK Runtime、VC++ 与 WebView2 安装版本，以及网卡、DNS、游戏主页、资源 CDN 和 GitHub 更新服务的 DNS / 直连 TCP 443 / HTTPS 连通性。运行库安装记录通过不保证程序一定能启动。
+
+默认检查 x64；脚本旁有 `Grancypher.exe` 时自动识别架构。可通过 `-AppDirectory 'D:\Apps\Grancypher'` 指定程序目录，并读取其 `runtimeconfig.json` 中的 .NET 最低补丁要求；自包含程序无需系统 .NET。ARM64 可用 `-Architecture arm64`。无需 Visual Studio、.NET SDK 或 Windows SDK，这些属于开发依赖。
+
+HTTPS 默认使用系统代理，可加 `-ProxyMode Direct` 检查直连，或 `-ProxyUri http://127.0.0.1:7890` 检查 HTTP 代理；脚本不读取 Grancypher 账户的代理设置，不支持直接测试 SOCKS / 自定义 PAC。DNS 和 TCP 始终直连，只测试首个解析 IP；代理 HTTPS 正常时直连失败不代表应用无法联网。HTTPS 使用 HEAD 且不跟随重定向，保留证书验证；CDN 根路径返回 403/404、服务器不支持 HEAD 或 GitHub 限流会标记为需关注，不会判定为缺少运行依赖。网络检查不验证登录、游戏操作或完整更新下载。
+
+使用 `-SkipNetwork` 可仅检查依赖，`-TimeoutSeconds 5` 调整单项网络等待时间（系统 DNS/PAC 行为可能影响实际耗时）。中文文本和 JSON 报告默认保存到 `%TEMP%\Grancypher-Diagnostics`，可用 `-OutputDirectory 'D:\Diagnostics'` 改变位置。报告包含系统/组件版本、网卡描述、DNS/IP 与错误信息，不读取 Cookies 或代理密码；分享前请核对内容。退出码：`0` 检查通过，`1` 系统或依赖不满足，`2` 检测失败或存在需关注项。
 
 运行：
 

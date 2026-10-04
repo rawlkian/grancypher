@@ -133,7 +133,11 @@ public sealed class BookmarkManagerWindow : Window
             BorderBrush = (Brush)Application.Current.Resources["HairlineBrush"], BorderThickness = new Thickness(0, 1, 0, 0),
             Child = new TextBlock { Text = "顶层", FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
         };
-        rootDrop.DragOver += (_, args) => args.AcceptedOperation = DataPackageOperation.Move;
+        rootDrop.DragOver += (_, args) =>
+        {
+            args.AcceptedOperation = DataPackageOperation.Move;
+            args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
+        };
         rootDrop.Drop += async (_, args) =>
         {
             if (!args.DataView.Contains(StandardDataFormats.Text)) return;
@@ -336,7 +340,7 @@ public sealed class BookmarkManagerWindow : Window
             row.BorderBrush = (Brush)Application.Current.Resources["GranblueAccentBrush"];
             row.BorderThickness = intoFolder ? new Thickness(1) : y < row.ActualHeight / 2
                 ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
-            args.DragUIOverride.Caption = intoFolder ? "放入文件夹" : "调整顺序";
+            args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
         };
         row.DragLeave += (_, _) =>
         {

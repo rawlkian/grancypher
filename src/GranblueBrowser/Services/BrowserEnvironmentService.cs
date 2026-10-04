@@ -80,6 +80,8 @@ public sealed class BrowserEnvironmentService
     private static string CreateBrowserArguments(AppSettings settings, string cacheDirectory)
     {
         var arguments = new List<string> { $"--disk-cache-dir=\"{cacheDirectory}\"" };
+        if (settings.SilentDebuggerExtensionApiEnabled)
+            arguments.Add("--silent-debugger-extension-api");
         arguments.Add(settings.ProxyMode switch
         {
             ProxyMode.Direct => "--no-proxy-server",

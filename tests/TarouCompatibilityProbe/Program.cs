@@ -22,7 +22,8 @@ internal static class Program
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         var prepared = File.ReadAllText(Path.Combine(folder, "background.js"));
         if (prepared.Contains("/* Grancypher WebSocket bridge v1 */") ||
-            !prepared.Contains("/* Grancypher WebSocket bridge v2 */")) throw new Exception("Legacy bridge was not upgraded");
+            prepared.Contains("/* Grancypher WebSocket bridge v2 */") ||
+            !prepared.Contains("/* Grancypher WebSocket bridge v3 */")) throw new Exception("Legacy bridge was not upgraded");
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         if (prepared != File.ReadAllText(Path.Combine(folder, "background.js"))) throw new Exception("Bridge installed twice");
         Console.WriteLine("Diagnostic folder: " + temp);
@@ -107,6 +108,7 @@ internal static class Program
                     var request = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(20));
                     var socketContext = await request.AcceptWebSocketAsync(null);
                     using var socket = socketContext.WebSocket;
+                    await CheckSilentDebuggerAsync(core);
                     var packet = "42" + JsonSerializer.Serialize(new object[] { "raid", new {
                         mvpUpdate = new { mvpList = new[] { new { user_id = "grancypher-test", rank = 1, point = "123456789" } } }
                     } });
@@ -244,6 +246,55 @@ internal static class Program
         private static Task SendAsync(WebSocket socket, object data) => socket.SendAsync(
             new ArraySegment<byte>(Encoding.UTF8.GetBytes("42" + JsonSerializer.Serialize(new object[] { "raid", data }))),
             WebSocketMessageType.Text, true, CancellationToken.None);
+
+        private static async Task CheckSilentDebuggerAsync(CoreWebView2 core)
+        {
+            await core.ExecuteScriptAsync("(async()=>{" + TarouSilentDebuggerScript.Source + "\n" + """
+                const attach = chrome.debugger.attach;
+                const command = chrome.debugger.sendCommand;
+                const scripting = chrome.scripting.executeScript;
+                let nativeAttach = 0, nativeCommand = 0;
+                try {
+                  chrome.debugger.attach = async () => {nativeAttach++;};
+                  chrome.debugger.sendCommand = async () => {nativeCommand++; return {native:true};};
+                  const [tab] = await chrome.tabs.query({url:['https://game.granbluefantasy.jp/*']});
+                  if (!tab) throw new Error('Isolated game tab missing');
+                  const target = {tabId:tab.id};
+                  await __grancypherTarouDebuggerAttach(target,'1.3');
+                  await __grancypherTarouDebuggerSendCommand(target,'Network.enable');
+                  if (nativeAttach || nativeCommand) throw new Error('WebView2 used native extension debugger');
+                  // Ordinary Chrome still delegates to its native debugger API.
+                  chrome.scripting.executeScript = async () => [{result:false}];
+                  await __grancypherTarouDebuggerAttach(target,'1.3');
+                  await __grancypherTarouDebuggerSendCommand(target,'Network.enable');
+                  if (nativeAttach !== 1 || nativeCommand !== 1) throw new Error('Chrome delegation changed');
+                  chrome.scripting.executeScript = async () => {throw new Error('Permission denied');};
+                  try {await __grancypherTarouDebuggerAttach(target,'1.3'); throw new Error('Unexpected success');}
+                  catch(e) {if(String(e).includes('Unexpected success')) throw e;}
+                  if (nativeAttach !== 1) throw new Error('Failed detection attached native debugger');
+                  window.__silentDebuggerProbe = {ok:true};
+                } catch(e) {window.__silentDebuggerProbe = {error:String(e)};}
+                finally {
+                  chrome.debugger.attach = attach;
+                  chrome.debugger.sendCommand = command;
+                  chrome.scripting.executeScript = scripting;
+                }
+                })();
+                """);
+            for (var i = 0; i < 100; i++)
+            {
+                var result = await core.ExecuteScriptAsync("window.__silentDebuggerProbe ?? null");
+                if (result != "null")
+                {
+                    using var json = JsonDocument.Parse(result);
+                    if (!json.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) throw new Exception(result);
+                    Console.WriteLine("PASS: Tarou stays silent with browser flag off; native Chrome delegation preserved; failed detection never attaches");
+                    return;
+                }
+                await Task.Delay(100);
+            }
+            throw new TimeoutException("Tarou silent debugger probe timed out");
+        }
 
         private static async Task WaitStateAsync(CoreWebView2 core, Func<JsonElement, bool> predicate, string description)
         {

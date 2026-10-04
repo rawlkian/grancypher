@@ -1,4 +1,4 @@
-﻿using GranblueBrowser.Controls;
+using GranblueBrowser.Controls;
 using GranblueBrowser.Interop;
 using GranblueBrowser.Models;
 using GranblueBrowser.Services;
@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly nint _hwnd;
     private readonly WindowSnapController _windowSnap;
+    private readonly SidebarMinimumSizeController _sidebarMinimumSize;
     private OverlappedPresenter? _presenter;
     private readonly List<GlobalHotkey> _bossKeys = [];
     private readonly MouseShortcutListener _mouseShortcuts;
@@ -33,8 +34,6 @@ public sealed partial class MainWindow : Window
     private int _visiblePinnedCount = -1;
     private uint? _sectionDividerPointerId;
     private PointInt32 _sectionDividerStartCursor;
-    private double _sectionDividerStartUpperHeight;
-    private double _sectionDividerTotalHeight;
     private BrowserPane? _activePane;
     private bool _primaryOnLeft = true;
     private readonly UISettings _systemUiSettings = new();
@@ -62,6 +61,7 @@ public sealed partial class MainWindow : Window
     {
         AppServices.Log("MainWindow constructor entered.");
         InitializeComponent();
+        InitializeSidebarDividers();
         SecondaryBrowser.IsSecondaryPane = true;
         ApplyColorfulSidebarIcons();
         AppServices.Log("MainWindow.InitializeComponent completed.");
@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
+        _sidebarMinimumSize = new SidebarMinimumSizeController(_hwnd, MinimumSidebarHeight);
         _mouseShortcutDispatcher = DispatcherQueue;
         _mouseShortcuts = new MouseShortcutListener(_hwnd, QueueMouseShortcut);
         RootGrid.LayoutUpdated += (_, _) => UpdateMouseShortcutTargets();
@@ -110,6 +111,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _sidebarMinimumSize.Dispose();
             AppServices.Debug("Main window closing.");
             _windowSnap.Dispose();
             _mouseShortcuts.Dispose();
@@ -212,79 +214,6 @@ public sealed partial class MainWindow : Window
         _aboutWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
         _floatingBookmarks?.RefreshBookmarks();
-    }
-
-    private void ApplyBookmarkSectionLayout()
-    {
-        var settings = AppServices.Settings.Current;
-        var integrated = settings.BookmarkBarMode == BookmarkBarMode.Integrated;
-        BookmarkSectionHost.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
-        BookmarkFunctionDivider.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetRow(BookmarkSectionHost, settings.BookmarksAboveTools && integrated ? 0 : 2);
-        Grid.SetRow(FunctionSectionHost, settings.BookmarksAboveTools && integrated ? 2 : 0);
-        UpperSectionRow.Height = !integrated ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(settings.SidebarSectionRatio, GridUnitType.Star);
-        SectionDividerRow.Height = new GridLength(integrated ? 6 : 0);
-        LowerSectionRow.MinHeight = integrated ? 56 : 0;
-        LowerSectionRow.Height = !integrated ? new GridLength(0) :
-            new GridLength(1 - settings.SidebarSectionRatio, GridUnitType.Star);
-        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
-    }
-
-    private void SidebarSectionHost_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
-        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
-
-    private void RefreshSidebarSections()
-    {
-        RefreshFunctionButtons();
-        RefreshPinnedBookmarks();
-    }
-
-    private void BookmarkFunctionDivider_OnPointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated ||
-            !e.GetCurrentPoint(BookmarkFunctionDivider).Properties.IsLeftButtonPressed ||
-            !WindowInterop.TryGetCursorPosition(out var cursor) ||
-            !BookmarkFunctionDivider.CapturePointer(e.Pointer)) return;
-        _sectionDividerPointerId = e.Pointer.PointerId;
-        _sectionDividerStartCursor = cursor;
-        _sectionDividerStartUpperHeight = UpperSectionRow.ActualHeight;
-        _sectionDividerTotalHeight = UpperSectionRow.ActualHeight + LowerSectionRow.ActualHeight;
-        e.Handled = true;
-    }
-
-    private void BookmarkFunctionDivider_OnPointerMoved(object sender, PointerRoutedEventArgs e)
-    {
-        if (_sectionDividerPointerId != e.Pointer.PointerId) return;
-        if (!e.GetCurrentPoint(BookmarkFunctionDivider).Properties.IsLeftButtonPressed)
-        {
-            StopSectionDividerDrag(e.Pointer);
-            return;
-        }
-        if (_sectionDividerTotalHeight < 116 * SidebarScale || RootGrid.XamlRoot is null ||
-            !WindowInterop.TryGetCursorPosition(out var cursor)) return;
-        var delta = (cursor.Y - _sectionDividerStartCursor.Y) / RootGrid.XamlRoot.RasterizationScale;
-        var upper = Math.Clamp(_sectionDividerStartUpperHeight + delta, 56 * SidebarScale, _sectionDividerTotalHeight - 56 * SidebarScale);
-        var ratio = upper / _sectionDividerTotalHeight;
-        AppServices.Settings.Current.SidebarSectionRatio = ratio;
-        UpperSectionRow.Height = new GridLength(ratio, GridUnitType.Star);
-        LowerSectionRow.Height = new GridLength(1 - ratio, GridUnitType.Star);
-        e.Handled = true;
-    }
-
-    private void BookmarkFunctionDivider_OnPointerReleased(object sender, PointerRoutedEventArgs e) =>
-        StopSectionDividerDrag(e.Pointer);
-    private void BookmarkFunctionDivider_OnPointerCanceled(object sender, PointerRoutedEventArgs e) =>
-        StopSectionDividerDrag(e.Pointer);
-    private void BookmarkFunctionDivider_OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) =>
-        _sectionDividerPointerId = null;
-
-    private void StopSectionDividerDrag(Pointer pointer)
-    {
-        if (_sectionDividerPointerId != pointer.PointerId) return;
-        _sectionDividerPointerId = null;
-        BookmarkFunctionDivider.ReleasePointerCapture(pointer);
-        _ = AppServices.Settings.SaveAsync();
     }
 
     private void UpdateBookmarkBar()
@@ -542,7 +471,7 @@ public sealed partial class MainWindow : Window
         new Flyout
         {
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 }
-        }.ShowAt(QuickAccessButton);
+        }.ShowAt(QuickAccessButton.Visibility == Visibility.Visible ? QuickAccessButton : MoreButton);
     }
 
     private bool ContainsClientPoint(FrameworkElement control, double x, double y)
@@ -1091,7 +1020,7 @@ public sealed partial class MainWindow : Window
             var content = new Grid
             {
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
-                CanDrag = true
+                CanDrag = AppServices.Settings.Current.BookmarkDragReorderEnabled
             };
             content.Children.Add(BookmarkVisuals.Create(bookmark, (int)Math.Round(16 * SidebarScale)));
             var button = new Border
@@ -1103,9 +1032,10 @@ public sealed partial class MainWindow : Window
                 BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
                 BorderThickness = new Thickness(1),
                 Child = content, Tag = bookmark.Id,
-                CanDrag = true, AllowDrop = true
+                CanDrag = AppServices.Settings.Current.BookmarkDragReorderEnabled, AllowDrop = AppServices.Settings.Current.BookmarkDragReorderEnabled
             };
             ToolTipService.SetToolTip(button, bookmark.Title);
+            ButtonDragStarter.Attach(button, ex => AppServices.Log($"Bookmark drag failed: {ex}"));
             if (bookmark.IsFolder)
             {
                 var flyout = new MenuFlyout { Placement = SidebarFlyoutPlacement };
@@ -1116,6 +1046,7 @@ public sealed partial class MainWindow : Window
             button.RightTapped += (_, args) => ShowBookmarkContextMenu(button, bookmark, args);
             void StartDrag(DragStartingEventArgs args)
             {
+                if (!AppServices.Settings.Current.BookmarkDragReorderEnabled) { args.Cancel = true; return; }
                 args.Data.SetText(bookmark.Id);
                 args.Data.RequestedOperation = DataPackageOperation.Move;
                 AppServices.Log($"Sidebar bookmark drag started: {bookmark.Id}");
@@ -1126,17 +1057,18 @@ public sealed partial class MainWindow : Window
             button.PointerExited += (_, _) => button.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
             button.DragOver += (_, args) =>
             {
-                if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+                if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !args.DataView.Contains(StandardDataFormats.Text)) return;
+                args.Handled = true;
                 args.AcceptedOperation = DataPackageOperation.Move;
-                var insertAfter = args.GetPosition(button).Y >= button.ActualHeight / 2;
+                var insertAfter = SidebarLayoutPolicy.InsertAfter(pinned.FirstOrDefault()?.Id == bookmark.Id, args.GetPosition(button).Y, button.ActualHeight);
                 button.BorderBrush = (Brush)Application.Current.Resources["GranblueAccentBrush"];
                 button.BorderThickness = insertAfter ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
-                args.DragUIOverride.Caption = insertAfter ? "移到书签后" : "移到书签前";
+                args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
             };
             button.DragLeave += (_, _) => button.BorderThickness = new Thickness(0);
             button.Drop += async (_, args) =>
             {
-                if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+                if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !args.DataView.Contains(StandardDataFormats.Text)) return;
                 var deferral = args.GetDeferral();
                 args.Handled = true;
                 try
@@ -1147,13 +1079,13 @@ public sealed partial class MainWindow : Window
                     if (source is null || source == bookmark) return;
                     source.ShowInSidebar = true;
                     list.Remove(source);
-                    var insertAfter = args.GetPosition(button).Y >= button.ActualHeight / 2;
+                    var insertAfter = SidebarLayoutPolicy.InsertAfter(pinned.FirstOrDefault()?.Id == bookmark.Id, args.GetPosition(button).Y, button.ActualHeight);
                     list.Insert(list.IndexOf(bookmark) + (insertAfter ? 1 : 0), source);
                     AppServices.Log($"Sidebar bookmark dropped: {source.Id} {(insertAfter ? "after" : "before")} {bookmark.Id}");
                     await AppServices.Settings.SaveAsync();
                     RefreshPinnedBookmarks();
                 }
-                finally { deferral.Complete(); }
+                finally { button.BorderThickness = new Thickness(0); deferral.Complete(); }
             };
             PinnedBookmarksPanel.Children.Add(button);
         }
@@ -1406,12 +1338,14 @@ public sealed partial class MainWindow : Window
 
     private void BookmarkSection_OnDragOver(object sender, DragEventArgs e)
     {
+        if (!AppServices.Settings.Current.BookmarkDragReorderEnabled) return;
         if (e.DataView.Contains(StandardDataFormats.Text)) e.AcceptedOperation = DataPackageOperation.Move;
+        e.DragUIOverride.IsCaptionVisible = e.DragUIOverride.IsGlyphVisible = false;
     }
 
     private async void BookmarkSection_OnDrop(object sender, DragEventArgs e)
     {
-        if (!e.DataView.Contains(StandardDataFormats.Text)) return;
+        if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !e.DataView.Contains(StandardDataFormats.Text)) return;
         var deferral = e.GetDeferral();
         e.Handled = true;
         try
@@ -1419,10 +1353,13 @@ public sealed partial class MainWindow : Window
             var id = await e.DataView.GetTextAsync();
             var bookmark = AppServices.Settings.Current.Bookmarks.FirstOrDefault(x => x.Id == id);
             if (bookmark is null) return;
-            var firstVisible = SidebarBookmarks().FirstOrDefault(x => x != bookmark);
+            var visible = SidebarBookmarks().Take(_visiblePinnedCount).Where(x => x != bookmark).ToArray();
+            var before = e.GetPosition(PinnedBookmarksPanel).Y < 0;
+            var anchor = before ? visible.FirstOrDefault() : visible.LastOrDefault();
             bookmark.ShowInSidebar = true;
             AppServices.Settings.Current.Bookmarks.Remove(bookmark);
-            var destination = firstVisible is null ? 0 : AppServices.Settings.Current.Bookmarks.IndexOf(firstVisible);
+            var destination = anchor is null ? AppServices.Settings.Current.Bookmarks.Count :
+                AppServices.Settings.Current.Bookmarks.IndexOf(anchor) + (before ? 0 : 1);
             AppServices.Settings.Current.Bookmarks.Insert(Math.Max(0, destination), bookmark);
             await AppServices.Settings.SaveAsync();
             RefreshPinnedBookmarks();
@@ -1718,7 +1655,7 @@ public sealed partial class MainWindow : Window
             _bookmarkManagerWindow?.RefreshAppearance();
             RefreshPinnedBookmarks();
             StatusText.Text = restartRequired
-                ? "设置已保存；数据目录、连接或缓存更改将在重启应用后生效"
+                ? "设置已应用；部分更改将在重启程序后生效。"
                 : "设置已保存";
             if (extensionFailure) StatusText.Text += "；" + LocalizationService.Translate("部分插件未能加载，请在实验性功能中查看详情。", AppServices.Settings.Current.Language);
         };

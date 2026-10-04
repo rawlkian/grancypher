@@ -92,13 +92,13 @@
                     Background="{StaticResource SidebarBrush}"
                     BorderBrush="{StaticResource HairlineBrush}"
                     BorderThickness="1,0,0,0">
-                    <Grid>
+                    <Grid x:Name="SidebarGrid">
                         <Grid.RowDefinitions>
                             <RowDefinition x:Name="UpperSectionRow" Height="*" MinHeight="56" />
                             <RowDefinition x:Name="SectionDividerRow" Height="6" />
                             <RowDefinition x:Name="LowerSectionRow" Height="*" MinHeight="56" />
-                            <RowDefinition Height="1" />
-                            <RowDefinition Height="Auto" />
+                            <RowDefinition x:Name="NavigationDividerRow" Height="6" />
+                            <RowDefinition x:Name="BottomSectionRow" Height="*" />
                         </Grid.RowDefinitions>
 
                         <ScrollViewer x:Name="BookmarkSectionHost" Grid.Row="0" VerticalScrollMode="Disabled"
@@ -133,12 +133,7 @@
                         </StackPanel>
                         </ScrollViewer>
 
-                        <Grid x:Name="BookmarkFunctionDivider" Grid.Row="1" Background="Transparent"
-                            PointerPressed="BookmarkFunctionDivider_OnPointerPressed"
-                            PointerMoved="BookmarkFunctionDivider_OnPointerMoved"
-                            PointerReleased="BookmarkFunctionDivider_OnPointerReleased"
-                            PointerCanceled="BookmarkFunctionDivider_OnPointerCanceled"
-                            PointerCaptureLost="BookmarkFunctionDivider_OnPointerCaptureLost">
+                        <Grid x:Name="BookmarkFunctionDivider" Grid.Row="1" Background="Transparent">
                             <Border Height="2" Width="18" CornerRadius="1" VerticalAlignment="Center"
                                 Background="{StaticResource HairlineBrush}" />
                         </Grid>
@@ -205,9 +200,13 @@
                         </StackPanel>
                         </ScrollViewer>
 
-                        <Border Grid.Row="3" Height="1" Background="{StaticResource HairlineBrush}" />
+                        <Grid x:Name="NavigationDivider" Grid.Row="3" Background="Transparent">
+                            <Border Height="2" Width="18" CornerRadius="1" VerticalAlignment="Center" Background="{StaticResource HairlineBrush}" />
+                        </Grid>
 
-                        <StackPanel x:Name="SystemSection" Grid.Row="4" Margin="0,3,0,4">
+                        <ScrollViewer x:Name="NavigationSectionHost" Grid.Row="4" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"
+                            SizeChanged="SidebarSectionHost_OnSizeChanged">
+                        <StackPanel x:Name="SystemSection" Margin="0,3,0,4">
                             <Button x:Name="QuickAccessButton"
                                 Style="{StaticResource SidebarButtonStyle}"
                                 Click="QuickAccessButton_OnClick"
@@ -239,6 +238,7 @@
                                 Text="就绪"
                                 Visibility="Collapsed" />
                         </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Border>
 

@@ -1,4 +1,5 @@
 using GranblueBrowser.Models;
+using GranblueBrowser.Controls;
 using GranblueBrowser.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,8 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, ButtonBase> _toolButtons = [];
     private readonly Dictionary<string, string> _toolNames = [];
     private bool _toolDraggingInitialized;
+    private bool _navigationDraggingInitialized;
+    private int _visibleNavigationCount = -1;
 
     private void RebuildToolButtons()
     {
@@ -65,6 +68,11 @@ public sealed partial class MainWindow
             }
         foreach (var id in order.Where(_toolButtons.ContainsKey)) FunctionSection.Children.Add(_toolButtons[id]);
         FunctionSection.Children.Add(MoreButton);
+        if (!_navigationDraggingInitialized)
+        {
+            foreach (var (id, _, button, _) in NavigationButtons()) ConfigureToolDrag(button, id, navigation: true);
+            _navigationDraggingInitialized = true;
+        }
         RefreshFunctionButtons();
     }
 
@@ -78,6 +86,7 @@ public sealed partial class MainWindow
 
     private void LayoutToolButtons()
     {
+        LayoutNavigationButtons();
         var capacity = FunctionSectionHost.ActualHeight <= 0
             ? int.MaxValue : Math.Max(1, (int)Math.Floor((FunctionSectionHost.ActualHeight - 3 * SidebarScale) / (25 * SidebarScale)));
         var remaining = capacity - 1;
@@ -90,10 +99,46 @@ public sealed partial class MainWindow
         MoreButton.Visibility = Visibility.Visible;
     }
 
-    private void ConfigureToolDrag(ButtonBase button, string id)
+    private IEnumerable<(string Id, string Name, Button Button, SidebarIconKind Icon)> NavigationButtons()
     {
-        button.CanDrag = true;
-        button.AllowDrop = true;
+        var items = new (string Id, string Name, Button Button, SidebarIconKind Icon)[]
+        {
+            ("navigation:quick-access", "速达", QuickAccessButton, SidebarIconKind.QuickAccess),
+            ("navigation:back", "返回上一页", BackButton, SidebarIconKind.Back),
+            ("navigation:reload", "刷新页面", ReloadButton, SidebarIconKind.Reload),
+            ("navigation:home", "打开主页", HomeButton, SidebarIconKind.Home)
+        };
+        foreach (var id in AppServices.Settings.Current.NavigationOrder.Concat(items.Select(item => item.Id)).Distinct())
+            if (items.FirstOrDefault(item => item.Id == id) is var item && item.Button is not null) yield return item;
+    }
+
+    private void LayoutNavigationButtons()
+    {
+        var visibleCount = 0;
+        var buttons = NavigationButtons().ToArray();
+        SystemSection.Children.Clear();
+        foreach (var (id, _, button, _) in buttons)
+        {
+            var show = !AppServices.Settings.Current.HiddenTools.Contains(id);
+            button.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show) visibleCount++;
+            SystemSection.Children.Add(button);
+        }
+        SystemSection.Children.Add(StatusText);
+        SystemSection.Visibility = visibleCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_visibleNavigationCount != visibleCount) { _visibleNavigationCount = visibleCount; ApplyBookmarkSectionLayout(); }
+    }
+
+    private void ConfigureToolDrag(ButtonBase button, string id, bool navigation = false)
+    {
+        var format = navigation ? "Grancypher.NavigationId" : ToolDragFormat;
+        bool Allowed() => !AppServices.Settings.Current.SidebarLayoutLocked;
+        bool Valid(string value) => navigation ? SidebarLayoutPolicy.NavigationIds.Contains(value) : _toolButtons.ContainsKey(value);
+        List<string> Order() => navigation ? AppServices.Settings.Current.NavigationOrder : AppServices.Settings.Current.ToolOrder;
+        bool After(double y) => SidebarLayoutPolicy.InsertAfter(navigation
+            ? NavigationButtons().FirstOrDefault(item => item.Button.Visibility == Visibility.Visible).Id == id
+            : Order().FirstOrDefault(value => _toolButtons.TryGetValue(value, out var entry) && entry.Visibility == Visibility.Visible) == id, y, button.ActualHeight);
+        button.CanDrag = button.AllowDrop = Allowed();
         ButtonDragStarter.Attach(button, ex =>
         {
             AppServices.Log($"Toolbar drag failed: {ex}");
@@ -101,31 +146,32 @@ public sealed partial class MainWindow
         });
         button.DragStarting += (_, args) =>
         {
-            args.Data.SetData(ToolDragFormat, id);
+            if (!Allowed()) { args.Cancel = true; return; }
+            args.Data.SetData(format, id);
             args.Data.RequestedOperation = DataPackageOperation.Move;
         };
         button.DragOver += (_, args) =>
         {
-            if (!args.DataView.Contains(ToolDragFormat)) return;
+            if (!Allowed() || !args.DataView.Contains(format)) return;
             args.Handled = true;
             args.AcceptedOperation = DataPackageOperation.Move;
-            var after = args.GetPosition(button).Y >= button.ActualHeight / 2;
+            var after = After(args.GetPosition(button).Y);
             button.BorderBrush = (Brush)Application.Current.Resources["GranblueAccentBrush"];
             button.BorderThickness = after ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
-            args.DragUIOverride.Caption = LocalizationService.Translate(after ? "移到图标后" : "移到图标前", AppServices.Settings.Current.Language);
+            args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
         };
         button.DragLeave += (_, _) => button.BorderThickness = new Thickness(0);
         button.Drop += async (_, args) =>
         {
-            if (!args.DataView.Contains(ToolDragFormat)) return;
-            var after = args.GetPosition(button).Y >= button.ActualHeight / 2;
+            if (!Allowed() || !args.DataView.Contains(format)) return;
+            var after = After(args.GetPosition(button).Y);
             var deferral = args.GetDeferral();
             args.Handled = true;
             try
             {
-                var source = await args.DataView.GetDataAsync(ToolDragFormat) as string;
-                var order = AppServices.Settings.Current.ToolOrder;
-                if (source is null || source == id || !_toolButtons.ContainsKey(source)) return;
+                var source = await args.DataView.GetDataAsync(format) as string;
+                var order = Order();
+                if (source is null || source == id || !Valid(source) || !Allowed()) return;
                 order.Remove(source);
                 order.Insert(order.IndexOf(id) + (after ? 1 : 0), source);
                 await AppServices.Settings.SaveAsync();
@@ -138,31 +184,43 @@ public sealed partial class MainWindow
 
     private async Task ShowToolManagerAsync()
     {
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "勾选的图标显示在工具区，其余收纳到更多菜单。可直接拖动工具区图标调整顺序。更多始终在最下方。", TextWrapping = TextWrapping.Wrap });
-        var choices = new Dictionary<string, CheckBox>();
+        var items = new List<IconManagerItem>();
+        foreach (var (id, name, _, icon) in NavigationButtons())
+            items.Add(new(id, name, "导航区", ColorfulIcons.Create(icon, 22), ToolPinned(id)));
         foreach (var id in AppServices.Settings.Current.ToolOrder.Where(_toolButtons.ContainsKey))
         {
-            var choice = new CheckBox { Content = _toolNames[id], IsChecked = ToolPinned(id) };
-            choices[id] = choice;
-            panel.Children.Add(choice);
+            UIElement icon;
+            if (id.StartsWith("extension:"))
+            {
+                var entry = AppServices.Settings.Current.Extensions.First(x => "extension:" + x.Id == id);
+                icon = BookmarkVisuals.Create(new Bookmark { Title = entry.Name, IconSource = entry.IconPath }, 22);
+            }
+            else icon = ColorfulIcons.Create(id switch
+            {
+                "accounts" => SidebarIconKind.Accounts, "split" => SidebarIconKind.Split,
+                "fit" => SidebarIconKind.Fit, "top" => SidebarIconKind.Pin, _ => SidebarIconKind.Settings
+            }, 22);
+            items.Add(new(id, _toolNames[id], id.StartsWith("extension:") ? "插件" : "工具区", icon, ToolPinned(id)));
         }
+        var panel = new IconManagerPanel(items, AppServices.Settings.Current.Language,
+            Math.Clamp(RootGrid.ActualHeight - 220, 220, 560), RootGrid.ActualWidth);
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot, Title = "图标管理", PrimaryButtonText = "保存", CloseButtonText = "取消",
-            Content = new ScrollViewer { Content = panel, MaxHeight = 460 }, RequestedTheme = RootGrid.ActualTheme
+            DefaultButton = ContentDialogButton.Primary,
+            Content = panel, RequestedTheme = RootGrid.ActualTheme
         };
         LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var settings = AppServices.Settings.Current;
-        foreach (var (id, choice) in choices)
+        foreach (var (id, choice) in panel.Choices)
         {
             if (id.StartsWith("extension:"))
             {
                 var entry = settings.Extensions.FirstOrDefault(x => "extension:" + x.Id == id);
-                if (entry is not null) entry.PinnedToToolbar = choice.IsChecked == true;
+                if (entry is not null) entry.PinnedToToolbar = choice.IsOn;
             }
-            else if (choice.IsChecked == true) settings.HiddenTools.Remove(id);
+            else if (choice.IsOn) settings.HiddenTools.Remove(id);
             else if (!settings.HiddenTools.Contains(id)) settings.HiddenTools.Add(id);
         }
         await AppServices.Settings.SaveAsync();
@@ -174,7 +232,7 @@ public sealed partial class MainWindow
     {
         foreach (var id in AppServices.Settings.Current.ToolOrder.Where(_toolButtons.ContainsKey))
         {
-            if (_toolButtons[id].Visibility == Visibility.Visible) continue;
+            if (!ToolPinned(id) || _toolButtons[id].Visibility == Visibility.Visible) continue;
             if (id is "top" or "split")
             {
                 var toggle = new ToggleMenuFlyoutItem { Text = _toolNames[id], IsChecked = ((ToggleButton)_toolButtons[id]).IsChecked == true };

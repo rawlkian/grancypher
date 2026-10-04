@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
 
@@ -7,7 +6,7 @@ namespace GranblueBrowser.Services;
 
 internal static class ButtonDragStarter
 {
-    public static void Attach(ButtonBase button, Action<Exception> failed)
+    public static void Attach(UIElement button, Action<Exception> failed)
     {
         uint? pointerId = null;
         Point start = default;
@@ -17,13 +16,13 @@ internal static class ButtonDragStarter
         button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             var point = args.GetCurrentPoint(button);
-            if (!point.Properties.IsLeftButtonPressed || dragging) return;
+            if (!button.CanDrag || !point.Properties.IsLeftButtonPressed || dragging) return;
             pointerId = args.Pointer.PointerId;
             start = point.Position;
         }), true);
         button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(async (_, args) =>
         {
-            if (dragging || pointerId != args.Pointer.PointerId) return;
+            if (!button.CanDrag || dragging || pointerId != args.Pointer.PointerId) return;
             var point = args.GetCurrentPoint(button);
             if (!point.Properties.IsLeftButtonPressed) { pointerId = null; return; }
             if (Math.Abs(point.Position.X - start.X) < 5 && Math.Abs(point.Position.Y - start.Y) < 5) return;

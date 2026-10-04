@@ -132,7 +132,8 @@ public sealed class SettingsService
         }
         settings.ManualProxy = settings.ManualProxy.Trim();
         settings.PacUrl = settings.PacUrl?.Trim() ?? string.Empty;
-        settings.SidebarSectionRatio = Math.Clamp(settings.SidebarSectionRatio, 0.15, 0.85);
+        settings.SidebarSectionRatio = double.IsFinite(settings.SidebarSectionRatio) ? Math.Clamp(settings.SidebarSectionRatio, 0.15, 0.85) : .5;
+        SidebarLayoutPolicy.Normalize(settings);
         settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, 28, 68);
         settings.BookmarkBarScale = double.IsFinite(settings.BookmarkBarScale)
             ? Math.Clamp(settings.BookmarkBarScale, .75, 2) : 1;

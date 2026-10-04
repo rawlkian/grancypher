@@ -50,8 +50,8 @@ public sealed class ExtensionService
     {
         if (IsTarou(entry))
         {
-            try { TarouCompatibilityService.Prepare(entry); }
-            catch (Exception ex) { AppServices.Log($"Tarou realtime compatibility unavailable: {ex.Message}"); }
+            // Do not load an unadapted worker: it could attach a native debugger and show a warning.
+            TarouCompatibilityService.Prepare(entry);
             return entry.FolderPath;
         }
         if (entry.AllowUserScripts && _userScriptsBridge is null)

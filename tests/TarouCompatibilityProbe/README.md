@@ -27,12 +27,16 @@ This conflates the host's CDP session with the extension's own subscription, los
 
 The app installs an inert runtime message listener into Tarou's background script, saving
 `background.js.grancypher-backup` beforehand. Keeping the original extension path preserves its
-ID and storage. The original Chrome debugger path is unchanged. Only overwrite-style battle
+ID and storage. The v3 adapter detects WebView2 in the game tab's main world and avoids native
+extension debugger attach/Network.enable there, independently of the silent-debugger switch.
+Ordinary Chrome still delegates to the original debugger API; failed host detection never
+falls back to a native attach. The probe checks real host detection, native Chrome delegation,
+and failure handling. Only overwrite-style battle
 snapshots and validated member joins are forwarded by the host; chat is not replayed.
 Member joins use Tarou's user-ID deduplication and are processed separately so duplicate
 members cannot block HP or contribution updates in the same packet. The probe verifies
 late participants appear without a refresh and repeated joins do not add duplicate rows.
-The v2 listener replaces the previous Grancypher v1 listener on startup.
+The v3 listener replaces previous Grancypher v1/v2 listeners on startup.
 The production forwarding currently requires an open Grancypher Tarou panel.
 
 The integration probe verifies the data chain, not a real account's battle or visual layout.

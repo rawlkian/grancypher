@@ -227,7 +227,7 @@ internal sealed class FloatingBookmarkWindow : Window
             entries.Add(new Entry(RowKind.Handle, null, "拖动书签栏", string.Empty, 0));
 
         var full = IsFull(settings);
-        var signature = $"{settings.Language}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|{BookmarkScale}|" +
+        var signature = $"{settings.Language}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|{settings.BookmarkDragReorderEnabled}|{BookmarkScale}|" +
             string.Join('|', entries.Select(entry =>
                 $"{entry.Kind}:{entry.Bookmark?.Id}:{entry.Title}:{entry.Bookmark?.IconSource}:{entry.OverflowSkip}"));
         if (signature != _layoutSignature)
@@ -281,8 +281,8 @@ internal sealed class FloatingBookmarkWindow : Window
             BorderBrush = handle ? Brush("HairlineBrush") : null,
             Padding = !handle ? new Thickness(7 * BookmarkScale, 0, 7 * BookmarkScale, 0) : new Thickness(0),
             Background = handle ? Brush("ButtonSelectedBrush") : TransparentBrush(),
-            CanDrag = entry.Kind == RowKind.Bookmark,
-            AllowDrop = true,
+            CanDrag = entry.Kind == RowKind.Bookmark && AppServices.Settings.Current.BookmarkDragReorderEnabled,
+            AllowDrop = AppServices.Settings.Current.BookmarkDragReorderEnabled,
             Tag = entry.Kind,
             Child = CreateContent(entry, full)
         };
@@ -300,10 +300,12 @@ internal sealed class FloatingBookmarkWindow : Window
         }
         row.DragOver += (_, args) =>
         {
-            if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+            if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !args.DataView.Contains(StandardDataFormats.Text)) return;
+            args.Handled = true;
             args.AcceptedOperation = DataPackageOperation.Move;
+            args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
             if (entry.Bookmark is null) return;
-            var after = args.GetPosition(row).Y > row.ActualHeight / 2;
+            var after = SidebarLayoutPolicy.InsertAfter(AppServices.Settings.Current.Bookmarks.FirstOrDefault(bookmark => bookmark.ShowInSidebar && bookmark.ParentId is null)?.Id == entry.Bookmark.Id, args.GetPosition(row).Y, row.ActualHeight);
             row.BorderBrush = Brush("GranblueAccentBrush");
             row.BorderThickness = after ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
         };
@@ -311,15 +313,17 @@ internal sealed class FloatingBookmarkWindow : Window
         row.Drop += async (_, args) => await DropOnRowAsync(row, entry, args);
         if (entry.Bookmark is { } dragged)
         {
+            ButtonDragStarter.Attach(row, ex => AppServices.Log($"Bookmark drag failed: {ex}"));
             void StartDrag(DragStartingEventArgs args)
             {
+                if (!AppServices.Settings.Current.BookmarkDragReorderEnabled) { args.Cancel = true; return; }
                 args.Data.SetText(dragged.Id);
                 args.Data.RequestedOperation = DataPackageOperation.Move;
             }
             row.DragStarting += (_, args) => StartDrag(args);
             if (row.Child is UIElement child)
             {
-                child.CanDrag = true;
+                child.CanDrag = AppServices.Settings.Current.BookmarkDragReorderEnabled;
                 child.DragStarting += (_, args) => StartDrag(args);
             }
         }
@@ -353,7 +357,7 @@ internal sealed class FloatingBookmarkWindow : Window
 
     private async Task DropOnRowAsync(Border row, Entry entry, DragEventArgs args)
     {
-        if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+        if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !args.DataView.Contains(StandardDataFormats.Text)) return;
         var deferral = args.GetDeferral();
         args.Handled = true;
         try
@@ -367,10 +371,12 @@ internal sealed class FloatingBookmarkWindow : Window
             var list = AppServices.Settings.Current.Bookmarks;
             var source = list.FirstOrDefault(bookmark => bookmark.Id == id);
             if (source is null || source == target) return;
+            var insertAfter = SidebarLayoutPolicy.InsertAfter(list.FirstOrDefault(bookmark => bookmark.ShowInSidebar && bookmark.ParentId is null)?.Id == target.Id,
+                args.GetPosition(row).Y, row.ActualHeight);
             source.ShowInSidebar = true;
             list.Remove(source);
             list.Insert(list.IndexOf(target) +
-                (args.GetPosition(row).Y > row.ActualHeight / 2 ? 1 : 0), source);
+                (insertAfter ? 1 : 0), source);
             await AppServices.Settings.SaveAsync();
             _owner.FloatingBookmarksChanged();
         }
@@ -582,13 +588,15 @@ internal sealed class FloatingBookmarkWindow : Window
 
     private void OnDragOver(object sender, DragEventArgs args)
     {
+        if (!AppServices.Settings.Current.BookmarkDragReorderEnabled) return;
+        args.DragUIOverride.IsCaptionVisible = args.DragUIOverride.IsGlyphVisible = false;
         if (args.DataView.Contains(StandardDataFormats.Text))
             args.AcceptedOperation = DataPackageOperation.Move;
     }
 
     private async void OnDrop(object sender, DragEventArgs args)
     {
-        if (!args.DataView.Contains(StandardDataFormats.Text)) return;
+        if (!AppServices.Settings.Current.BookmarkDragReorderEnabled || !args.DataView.Contains(StandardDataFormats.Text)) return;
         var deferral = args.GetDeferral();
         args.Handled = true;
         try { await _owner.PinFloatingBookmarkAsync(await args.DataView.GetTextAsync()); }

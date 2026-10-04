@@ -35,12 +35,40 @@ Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
 var zoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
 var extensionSettings = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
+var legacySidebar = JsonSerializer.Deserialize<AppSettings>("{\"BookmarksAboveTools\":false,\"SidebarSectionRatio\":0.7}")!;
+SettingsService.Normalize(legacySidebar);
+Check(legacySidebar.SidebarSectionOrder.SequenceEqual(new[] { SidebarSection.Tools, SidebarSection.Bookmarks, SidebarSection.Navigation }) &&
+    Math.Abs(legacySidebar.SidebarSectionWeights[SidebarSection.Bookmarks] / legacySidebar.SidebarSectionWeights[SidebarSection.Tools] - 7d / 3) < .000001,
+    "legacy sidebar section order and bookmark/tool proportions migrate without losing preferences");
+var damagedSidebar = new AppSettings
+{
+    SidebarSectionOrder = [SidebarSection.Navigation, SidebarSection.Navigation, (SidebarSection)99],
+    NavigationOrder = ["navigation:home", "unknown", "navigation:home"],
+    SidebarSectionWeights = new() { [SidebarSection.Tools] = double.NaN, [(SidebarSection)99] = 1 }
+};
+SettingsService.Normalize(damagedSidebar);
+Check(damagedSidebar.SidebarSectionOrder.Count == 3 && damagedSidebar.SidebarSectionOrder[0] == SidebarSection.Navigation &&
+    damagedSidebar.NavigationOrder.Count == 4 && damagedSidebar.NavigationOrder[0] == "navigation:home" &&
+    damagedSidebar.SidebarSectionWeights.Count == 3 && damagedSidebar.SidebarSectionWeights.Values.All(double.IsFinite),
+    "incomplete or invalid sidebar settings recover all sections and navigation icons");
+Check(!SidebarLayoutPolicy.InsertAfter(true, 1, 24) && SidebarLayoutPolicy.InsertAfter(true, 23, 24) &&
+    SidebarLayoutPolicy.InsertAfter(false, 1, 24), "only the first visible item accepts a before drop");
+Check(SidebarLayoutPolicy.ClampDivider(900, 400, 30, SidebarLayoutPolicy.NavigationMinimum(4, 2)) == 186 &&
+    SidebarLayoutPolicy.ClampDivider(-50, 400, SidebarLayoutPolicy.NavigationMinimum(4, 2), 30) == 214,
+    "navigation minimum applies on either side of the divider at maximum scale");
 await extensionSettings.LoadAsync();
 Check(!extensionSettings.Current.ChromeExtensionsEnabled && !JsonSerializer.Deserialize<AppSettings>("{}")!.ChromeExtensionsEnabled,
     "Chrome extension experiment defaults off for both old and new settings");
+Check(extensionSettings.Current.SilentDebuggerExtensionApiEnabled && JsonSerializer.Deserialize<AppSettings>("{}")!.SilentDebuggerExtensionApiEnabled,
+    "Silent debugger defaults on for new profiles and older settings without the property");
+extensionSettings.Current.SilentDebuggerExtensionApiEnabled = false;
 extensionSettings.Current.ChromeExtensionsEnabled = true;
+extensionSettings.Current.SidebarSectionOrder = [SidebarSection.Navigation, SidebarSection.Tools, SidebarSection.Bookmarks];
+extensionSettings.Current.NavigationOrder = ["navigation:home", "navigation:reload", "navigation:back", "navigation:quick-access"];
+extensionSettings.Current.SidebarLayoutLocked = true;
+extensionSettings.Current.BookmarkDragReorderEnabled = false;
 extensionSettings.Current.ToolOrder = ["settings", "top", "more", "settings", "accounts"];
-extensionSettings.Current.HiddenTools = ["fit", "more", "fit"];
+extensionSettings.Current.HiddenTools = ["fit", "more", "fit", "navigation:back", "navigation:home"];
 extensionSettings.Current.Extensions.Add(new BrowserExtensionEntry { FolderPath = "C:\\probe", PinnedToToolbar = false,
     SiteAccess = ExtensionSiteAccess.SelectedSites, AllowedSites = ["https://example.com/*"], AllowUserScripts = true,
     GrantedOptionalPermissions = ["downloads"], ManifestKey = "test-public-key" });
@@ -48,7 +76,12 @@ await extensionSettings.SaveAsync();
 var restartedExtensions = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
 await restartedExtensions.LoadAsync();
 Check(restartedExtensions.Current.ChromeExtensionsEnabled && restartedExtensions.Current.ToolOrder.SequenceEqual(new[] { "settings", "top", "accounts" }) &&
-    restartedExtensions.Current.HiddenTools.SequenceEqual(new[] { "fit" }), "toolbar order and visibility persist while More stays outside the configurable list");
+    restartedExtensions.Current.HiddenTools.SequenceEqual(new[] { "fit", "navigation:back", "navigation:home" }), "toolbar and navigation visibility persist while More stays outside the configurable list");
+Check(!restartedExtensions.Current.SilentDebuggerExtensionApiEnabled, "Explicit silent debugger off survives settings reload");
+Check(restartedExtensions.Current.SidebarLayoutLocked && !restartedExtensions.Current.BookmarkDragReorderEnabled &&
+    restartedExtensions.Current.SidebarSectionOrder.SequenceEqual(extensionSettings.Current.SidebarSectionOrder) &&
+    restartedExtensions.Current.NavigationOrder.SequenceEqual(extensionSettings.Current.NavigationOrder),
+    "three section order, navigation order and independent layout/bookmark locks persist");
 var savedExtension = restartedExtensions.Current.Extensions.Single();
 Check(!savedExtension.PinnedToToolbar && savedExtension.AllowUserScripts && savedExtension.SiteAccess == ExtensionSiteAccess.SelectedSites &&
     savedExtension.AllowedSites.SequenceEqual(new[] { "https://example.com/*" }) && savedExtension.GrantedOptionalPermissions.Contains("downloads") &&

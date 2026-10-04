@@ -7,8 +7,8 @@
     <AssemblyName>Grancypher</AssemblyName>
     <Product>Grancypher</Product>
     <Title>Grancypher</Title>
-    <Version>0.4.0</Version>
-    <InformationalVersion>0.4.0</InformationalVersion>
+    <Version>0.4.1</Version>
+    <InformationalVersion>0.4.1</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\GranblueLogo.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -30,6 +30,8 @@
     <Content Include="Assets\GranblueLogo.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\GranblueLogoTransparent.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\packaging\Prerequisites.txt" Link="Prerequisites.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\..\packaging\Test-GrancypherEnvironment.ps1" Link="Test-GrancypherEnvironment.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\..\packaging\Check-Grancypher.cmd" Link="Check-Grancypher.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />

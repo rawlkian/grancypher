@@ -33,6 +33,15 @@ public sealed partial class SettingsWindow : Window
     private bool _changingExtensions;
     private bool _applyingSettings;
     private bool _restartPending;
+    private static readonly SidebarSection[][] SidebarLayouts =
+    [
+        [SidebarSection.Bookmarks, SidebarSection.Tools, SidebarSection.Navigation],
+        [SidebarSection.Bookmarks, SidebarSection.Navigation, SidebarSection.Tools],
+        [SidebarSection.Tools, SidebarSection.Bookmarks, SidebarSection.Navigation],
+        [SidebarSection.Tools, SidebarSection.Navigation, SidebarSection.Bookmarks],
+        [SidebarSection.Navigation, SidebarSection.Bookmarks, SidebarSection.Tools],
+        [SidebarSection.Navigation, SidebarSection.Tools, SidebarSection.Bookmarks]
+    ];
     private readonly DispatcherTimer _cacheStatsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _refreshingCacheStats;
     private string _selectedProfileDirectory = AppServices.ConfigurationDirectory;
@@ -70,17 +79,6 @@ public sealed partial class SettingsWindow : Window
         _presenter = AppWindow.Presenter as OverlappedPresenter;
         _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
         _presenter?.IsMaximizable = false;
-        var workArea = DisplayArea.GetFromWindowId(owner.Id, DisplayAreaFallback.Primary).WorkArea;
-        var scale = settings.HighDpiOptimizationEnabled
-            ? WindowInterop.GetDpiScale(WindowNative.GetWindowHandle(this)) : 1;
-        var windowWidth = Math.Min((int)Math.Ceiling(1050 * scale), Math.Max(1, workArea.Width - 24));
-        var windowHeight = Math.Min((int)Math.Ceiling(780 * scale), Math.Max(1, workArea.Height - 24));
-        AppWindow.Resize(new SizeInt32(windowWidth, windowHeight));
-        AppWindow.Move(new PointInt32(
-            Math.Clamp(owner.Position.X + (owner.Size.Width - windowWidth) / 2,
-                workArea.X, workArea.X + workArea.Width - windowWidth),
-            Math.Clamp(owner.Position.Y + (owner.Size.Height - windowHeight) / 2,
-                workArea.Y, workArea.Y + workArea.Height - windowHeight)));
 
         HomeUrlBox.Text = settings.HomeUrl;
         LanguageBox.SelectedIndex = (int)settings.Language;
@@ -99,7 +97,10 @@ public sealed partial class SettingsWindow : Window
         BookmarkBarScaleSlider.Value = settings.BookmarkBarScale;
         BookmarkBarScaleText.Text = $"{settings.BookmarkBarScale:P0}";
         BookmarkBarModeBox.SelectedIndex = (int)settings.BookmarkBarMode;
-        BookmarkOrderBox.SelectedIndex = settings.BookmarksAboveTools ? 0 : 1;
+        SidebarLayoutPolicy.Normalize(settings);
+        SidebarOrderBox.SelectedIndex = Math.Max(0, Array.FindIndex(SidebarLayouts, order => order.SequenceEqual(settings.SidebarSectionOrder)));
+        SidebarLayoutLockedBox.IsOn = settings.SidebarLayoutLocked;
+        BookmarkDragReorderBox.IsOn = settings.BookmarkDragReorderEnabled;
         BookmarkFloatSideBox.SelectedIndex = (int)settings.BookmarkFloatSide;
         BookmarkFloatDisplayBox.SelectedIndex = (int)settings.BookmarkFloatDisplay;
         BookmarkEmbeddedDisplayBox.SelectedIndex = (int)settings.BookmarkEmbeddedDisplay;
@@ -127,6 +128,7 @@ public sealed partial class SettingsWindow : Window
         ShowCustomAccent(!AccentPresets.Any(x => x.Hex.Equals(settings.AccentColor, StringComparison.OrdinalIgnoreCase)));
         RefreshTarouSettings();
         InitializeChromeExtensions();
+        SilentDebuggerExtensionApiBox.IsOn = settings.SilentDebuggerExtensionApiEnabled;
         AppServices.Extensions.Changed += OnExtensionsChanged;
         Closed += (_, _) =>
         {
@@ -171,12 +173,33 @@ public sealed partial class SettingsWindow : Window
         AppearanceService.Apply(settings, RootGrid);
         UpdateMaterialPreview();
         LocalizationService.Apply(RootGrid, settings.Language);
+        SetInitialSize(owner);
         RootGrid.Loaded += async (_, _) =>
         {
             LocalizationService.Apply(RootGrid, _settings.Language);
             await RefreshCacheDashboardAsync();
             _cacheStatsTimer.Start();
         };
+    }
+
+    private void SetInitialSize(AppWindow owner)
+    {
+        var workArea = DisplayArea.GetFromWindowId(owner.Id, DisplayAreaFallback.Primary).WorkArea;
+        var dpiScale = WindowInterop.GetDpiScale(Microsoft.UI.Win32Interop.GetWindowFromWindowId(owner.Id));
+        var preferredScale = _settings.HighDpiOptimizationEnabled ? dpiScale : 1;
+        var navigation = (FrameworkElement)SettingsNavigationScrollViewer.Content;
+        navigation.Measure(new Windows.Foundation.Size(160, double.PositiveInfinity));
+        // Include the title, action bar, borders and breathing room. Navigation
+        // must fit at the real DPI even when game window DPI optimization is off.
+        var navigationHeight = (navigation.DesiredSize.Height + 26 + 46 + 2 + 16) * dpiScale;
+        var width = Math.Min((int)Math.Ceiling(1050 * preferredScale), Math.Max(1, workArea.Width - 24));
+        var height = Math.Min((int)Math.Ceiling(Math.Max(720 * preferredScale, navigationHeight)), Math.Max(1, workArea.Height - 24));
+        AppWindow.Resize(new SizeInt32(width, height));
+        AppWindow.Move(new PointInt32(
+            Math.Clamp(owner.Position.X + (owner.Size.Width - width) / 2,
+                workArea.X, workArea.X + workArea.Width - width),
+            Math.Clamp(owner.Position.Y + (owner.Size.Height - height) / 2,
+                workArea.Y, workArea.Y + workArea.Height - height)));
     }
 
     public event Func<bool, Task>? SettingsSaved;
@@ -290,9 +313,9 @@ public sealed partial class SettingsWindow : Window
         var target = section switch
         {
             "General" => GeneralGroup,
-            "Interaction" => InteractionGroup,
             "Connection" => ConnectionGroup,
             "Appearance" => AppearanceGroup,
+            "Sidebar" => SidebarGroup,
             "Bookmarks" => BookmarksGroup,
             "Extensions" => ExtensionsGroup,
             "UserScripts" => UserScriptsGroup,
@@ -301,19 +324,18 @@ public sealed partial class SettingsWindow : Window
             "Privacy" => PrivacyGroup,
             _ => null
         };
-        target?.StartBringIntoView();
+        target?.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
     }
 
     private void BookmarkOptions_OnChanged(object sender, SelectionChangedEventArgs e) => UpdateBookmarkOptions();
 
     private void UpdateBookmarkOptions()
     {
-        if (IntegratedBookmarkOptions is null || FloatingBookmarkOptions is null || EmbeddedBookmarkOptions is null ||
+        if (FloatingBookmarkOptions is null || EmbeddedBookmarkOptions is null ||
             BookmarkFloatShowIconsBox is null) return;
         var floating = BookmarkBarModeBox.SelectedIndex == 1;
         var integrated = BookmarkBarModeBox.SelectedIndex == 0;
         var embedded = BookmarkBarModeBox.SelectedIndex is 2 or 3;
-        IntegratedBookmarkOptions.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
         BookmarkSizeOptions.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
         FloatingBookmarkOptions.Visibility = floating ? Visibility.Visible : Visibility.Collapsed;
         EmbeddedBookmarkOptions.Visibility = embedded ? Visibility.Visible : Visibility.Collapsed;
@@ -1043,6 +1065,7 @@ public sealed partial class SettingsWindow : Window
                            !string.Equals(_settings.ManualProxy, newProxy, StringComparison.OrdinalIgnoreCase) ||
                            !string.Equals(_settings.PacUrl, newPacUrl, StringComparison.OrdinalIgnoreCase);
         var cacheChanged = _settings.LocalCacheEnabled != LocalCacheEnabledBox.IsOn;
+        var silentDebuggerChanged = _settings.SilentDebuggerExtensionApiEnabled != SilentDebuggerExtensionApiBox.IsOn;
         string cookiesDirectory, cacheDirectory;
         try
         {
@@ -1130,7 +1153,10 @@ public sealed partial class SettingsWindow : Window
         _settings.SidebarWidth = (int)Math.Round(SidebarWidthSlider.Value);
         _settings.BookmarkBarScale = BookmarkBarScaleSlider.Value;
         _settings.BookmarkBarMode = (BookmarkBarMode)Math.Max(0, BookmarkBarModeBox.SelectedIndex);
-        _settings.BookmarksAboveTools = BookmarkOrderBox.SelectedIndex != 1;
+        _settings.SidebarSectionOrder = SidebarLayouts[Math.Clamp(SidebarOrderBox.SelectedIndex, 0, SidebarLayouts.Length - 1)].ToList();
+        _settings.BookmarksAboveTools = _settings.SidebarSectionOrder.IndexOf(SidebarSection.Bookmarks) < _settings.SidebarSectionOrder.IndexOf(SidebarSection.Tools);
+        _settings.SidebarLayoutLocked = SidebarLayoutLockedBox.IsOn;
+        _settings.BookmarkDragReorderEnabled = BookmarkDragReorderBox.IsOn;
         _settings.BookmarkFloatSide = (BookmarkFloatSide)Math.Max(0, BookmarkFloatSideBox.SelectedIndex);
         _settings.BookmarkFloatDisplay = (BookmarkFloatDisplay)Math.Max(0, BookmarkFloatDisplayBox.SelectedIndex);
         _settings.BookmarkEmbeddedDisplay = (BookmarkFloatDisplay)Math.Max(0, BookmarkEmbeddedDisplayBox.SelectedIndex);
@@ -1164,6 +1190,7 @@ public sealed partial class SettingsWindow : Window
             { Name = x.Name, Address = x.Address, ContentType = x.ContentType, Base64 = x.Base64 }).ToList()
         }).ToList();
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
+        _settings.SilentDebuggerExtensionApiEnabled = SilentDebuggerExtensionApiBox.IsOn;
         _settings.MemoryCacheEnabled = MemoryCacheEnabledBox.IsOn;
         _settings.BackgroundCacheDownloadsPaused = BackgroundCachePausedBox.IsOn;
         _settings.PagePrefetchEnabled = PagePrefetchEnabledBox.IsOn;
@@ -1185,7 +1212,7 @@ public sealed partial class SettingsWindow : Window
                 AppServices.Profiles.ScheduleCacheCopy(AppServices.ProfileName, AppServices.CurrentCacheDirectory, cacheDirectory);
             else if (cacheLocationChanged)
                 AppServices.Profiles.CancelCacheCopy(AppServices.ProfileName);
-            _restartPending |= proxyChanged || cacheChanged || directoryChanged;
+            _restartPending |= proxyChanged || cacheChanged || directoryChanged || silentDebuggerChanged;
             var restartRequired = _restartPending;
             if (SettingsSaved is { } save) await save(restartRequired);
             else await AppServices.Settings.SaveAsync();
@@ -1208,13 +1235,15 @@ public sealed partial class SettingsWindow : Window
                 Application.Current.Exit();
                 return;
             }
-            if (cacheLocationChanged || proxyChanged)
+            if (cacheLocationChanged || proxyChanged || silentDebuggerChanged)
             {
                 var confirmation = new ContentDialog
                 {
                     XamlRoot = RootGrid.XamlRoot,
                     Title = T("需要重启程序"),
-                    Content = T(cacheLocationChanged
+                    Content = T(silentDebuggerChanged
+                            ? "扩展静默调试设置将在重启后生效。点击确定后程序将自动重启。"
+                            : cacheLocationChanged
                             ? "新缓存目录将在重启后生效。点击确定后程序将自动重启。"
                             : "代理设置将在重启后生效。点击确定后程序将自动重启。"),
                     PrimaryButtonText = T("确定"),

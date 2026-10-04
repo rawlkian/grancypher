@@ -27,6 +27,11 @@ public sealed class AppSettings
     public BookmarkBarMode BookmarkBarMode { get; set; } = BookmarkBarMode.Integrated;
     public bool BookmarksAboveTools { get; set; } = true;
     public double SidebarSectionRatio { get; set; } = 0.5;
+    public List<SidebarSection> SidebarSectionOrder { get; set; } = [];
+    public Dictionary<SidebarSection, double> SidebarSectionWeights { get; set; } = [];
+    public bool SidebarLayoutLocked { get; set; }
+    public bool BookmarkDragReorderEnabled { get; set; } = true;
+    public List<string> NavigationOrder { get; set; } = ["navigation:quick-access", "navigation:back", "navigation:reload", "navigation:home"];
     public BookmarkFloatSide BookmarkFloatSide { get; set; } = BookmarkFloatSide.Opposite;
     public BookmarkFloatDisplay BookmarkFloatDisplay { get; set; } = BookmarkFloatDisplay.Icons;
     public BookmarkFloatDisplay BookmarkEmbeddedDisplay { get; set; } = BookmarkFloatDisplay.Icons;
@@ -81,6 +86,7 @@ public sealed class AppSettings
     public List<string> ExtensionFolders { get; set; } = [];
     public List<BrowserExtensionEntry> Extensions { get; set; } = [];
     public bool ChromeExtensionsEnabled { get; set; }
+    public bool SilentDebuggerExtensionApiEnabled { get; set; } = true;
     public List<string> ToolOrder { get; set; } = [];
     public List<string> HiddenTools { get; set; } = [];
     public List<Bookmark> Bookmarks { get; set; } =
@@ -92,6 +98,7 @@ public sealed class AppSettings
 }
 
 public enum BookmarkBarMode { Integrated, Floating, Top, Bottom }
+public enum SidebarSection { Bookmarks, Tools, Navigation }
 public enum BookmarkFloatSide { Opposite, Left, Right }
 public enum BookmarkFloatDisplay { Icons, Full }
 

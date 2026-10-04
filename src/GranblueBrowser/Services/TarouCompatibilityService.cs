@@ -9,7 +9,8 @@ namespace GranblueBrowser.Services;
 internal static class TarouCompatibilityService
 {
     private const string LegacyMarker = "\n/* Grancypher WebSocket bridge v1 */";
-    private const string Marker = "\n/* Grancypher WebSocket bridge v2 */";
+    private const string PreviousMarker = "\n/* Grancypher WebSocket bridge v2 */";
+    private const string Marker = "\n/* Grancypher WebSocket bridge v3 */";
     public const string MessageType = "grancypher:tarou:websocket";
     private static readonly ConditionalWeakTable<CoreWebView2, object> Registered = new();
 
@@ -28,11 +29,15 @@ internal static class TarouCompatibilityService
         var bridge = BuildBridge(handler.Groups["handler"].Value);
         var legacyBridge = source.IndexOf(LegacyMarker, StringComparison.Ordinal);
         if (legacyBridge >= 0) source = source[..legacyBridge];
+        var previousBridge = source.IndexOf(PreviousMarker, StringComparison.Ordinal);
+        if (previousBridge >= 0) source = source[..previousBridge];
+        source = Regex.Replace(source, @"\bchrome\s*\.\s*debugger\s*\.\s*attach\b", "__grancypherTarouDebuggerAttach");
+        source = Regex.Replace(source, @"\bchrome\s*\.\s*debugger\s*\.\s*sendCommand\b", "__grancypherTarouDebuggerSendCommand");
         // Preserve a recoverable copy without changing Chrome's extension identity.
         var backup = path + ".grancypher-backup";
         if (!File.Exists(backup)) File.Copy(path, backup);
         var temporary = path + ".grancypher-" + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temporary, source + Marker + "\n" + bridge);
+        File.WriteAllText(temporary, source + Marker + "\n" + TarouSilentDebuggerScript.Source + "\n" + bridge);
         File.Move(temporary, path, overwrite: true);
         AppServices.Log("Tarou WebSocket compatibility listener installed; restart existing browser instances to reload it.");
     }

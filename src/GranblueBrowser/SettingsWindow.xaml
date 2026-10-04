@@ -65,6 +65,9 @@
                     Background="{StaticResource SidebarBrush}"
                     BorderBrush="{StaticResource HairlineBrush}"
                     BorderThickness="0,0,1,0">
+                    <ScrollViewer x:Name="SettingsNavigationScrollViewer"
+                        VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="10,16" Spacing="4">
                         <TextBlock
                             Text="设置"
@@ -73,16 +76,17 @@
                             FontWeight="SemiBold"
                             Foreground="{StaticResource SecondaryTextBrush}" />
                         <Button Content="常规" Tag="General" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
-                        <Button Content="操作优化" Tag="Interaction" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="连接" Tag="Connection" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="外观" Tag="Appearance" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
-                        <Button Content="书签栏" Tag="Bookmarks" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <Button Content="侧栏" Tag="Sidebar" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                        <Button Content="书签" Tag="Bookmarks" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="太郎" Tag="Extensions" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="用户脚本" Tag="UserScripts" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="快捷键" Tag="Shortcuts" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="实验性功能" Tag="Experimental" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         <Button Content="数据与缓存" Tag="Privacy" Click="NavigationButton_OnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                     </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <ScrollViewer x:Name="SettingsScrollViewer" Grid.Column="1" VerticalScrollBarVisibility="Auto">
@@ -105,12 +109,6 @@
                                 </ComboBox>
                                 <TextBlock Text="主页地址" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBox x:Name="HomeUrlBox" PlaceholderText="https://game.granbluefantasy.jp/" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="InteractionGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="操作优化" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
                                 <ToggleSwitch x:Name="ContextMenusEnabledBox" Header="启用网页右键菜单" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="开启后可使用 WebView2 的默认右键菜单。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="ElementDraggingEnabledBox" Header="允许拖拽图片等网页元素" OffContent="关闭" OnContent="开启" />
@@ -145,18 +143,6 @@
                                 <TextBlock Text="默认开启。页面加载时根据游戏画布宽度自动收窄窗口；关闭后仍会裁剪 Mobage 条，切换游戏 Size 档位时仍会自动适配，也可随时使用侧栏的重新适配按钮。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <CheckBox x:Name="AutoFlipDockedPanelsBox" Content="边缘空间不足时，附属面板自动换边" />
                                 <TextBlock Text="默认开启，应用后生效。主窗口靠近屏幕边缘时，下太郎、吸附的悬浮书签栏等面板会自动移到空间较充足的一侧。关闭后保持选定侧的贴边吸附和宽度，空间不足时允许部分超出屏幕。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <TextBlock Text="侧边菜单栏" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <ComboBox x:Name="SidebarSideBox" HorizontalAlignment="Stretch">
-                                    <ComboBoxItem Content="右侧" />
-                                    <ComboBoxItem Content="左侧" />
-                                </ComboBox>
-                                <TextBlock Text="侧栏宽度" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <Grid ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <Slider x:Name="SidebarWidthSlider" Minimum="28" Maximum="68" StepFrequency="2" ValueChanged="SidebarWidthSlider_OnValueChanged" />
-                                    <TextBlock x:Name="SidebarWidthText" Grid.Column="1" Width="52" Text="34 px" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
-                                </Grid>
-                                <TextBlock Text="范围 28–68 px，侧栏按钮和聚合书签按宽度等比例缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="颜色模式" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="ColorModeBox" HorizontalAlignment="Stretch">
                                     <ComboBoxItem Content="亮色" />
@@ -191,9 +177,40 @@
                             </StackPanel>
                         </Border>
 
+                        <Border x:Name="SidebarGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="侧栏" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <TextBlock Text="侧边菜单栏" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ComboBox x:Name="SidebarSideBox" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="右侧" />
+                                    <ComboBoxItem Content="左侧" />
+                                </ComboBox>
+                                <TextBlock Text="侧栏宽度" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <Slider x:Name="SidebarWidthSlider" Minimum="28" Maximum="68" StepFrequency="2" ValueChanged="SidebarWidthSlider_OnValueChanged" />
+                                    <TextBlock x:Name="SidebarWidthText" Grid.Column="1" Width="52" Text="34 px" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+                                </Grid>
+                                <TextBlock Text="范围 28–68 px，侧栏按钮和聚合书签按宽度等比例缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="区域顺序（从上到下）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ComboBox x:Name="SidebarOrderBox" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="书签 → 工具 → 导航" />
+                                    <ComboBoxItem Content="书签 → 导航 → 工具" />
+                                    <ComboBoxItem Content="工具 → 书签 → 导航" />
+                                    <ComboBoxItem Content="工具 → 导航 → 书签" />
+                                    <ComboBoxItem Content="导航 → 书签 → 工具" />
+                                    <ComboBoxItem Content="导航 → 工具 → 书签" />
+                                </ComboBox>
+                                <TextBlock Text="书签栏未聚合到侧栏时省略书签区；导航按钮全部隐藏时省略导航区。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ToggleSwitch x:Name="SidebarLayoutLockedBox" Header="锁定侧栏布局" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="锁定后不能拖动分隔线或调整工具、导航图标顺序；书签排序由书签中的独立开关控制。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="BookmarksGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="书签栏" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <TextBlock Text="书签" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="BookmarkDragReorderBox" Header="允许拖拽书签排序" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="独立控制书签区的拖拽排序，不受锁定侧栏布局影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="显示方式" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="BookmarkBarModeBox" HorizontalAlignment="Stretch" SelectionChanged="BookmarkOptions_OnChanged">
                                     <ComboBoxItem Content="聚合到侧边菜单" />
@@ -201,13 +218,6 @@
                                     <ComboBoxItem Content="置于游戏浏览器顶部" />
                                     <ComboBoxItem Content="置于游戏浏览器底部" />
                                 </ComboBox>
-                                <StackPanel x:Name="IntegratedBookmarkOptions" Spacing="7">
-                                    <TextBlock Text="书签区与工具区顺序" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                    <ComboBox x:Name="BookmarkOrderBox" HorizontalAlignment="Stretch">
-                                        <ComboBoxItem Content="书签在上" />
-                                        <ComboBoxItem Content="工具在上" />
-                                    </ComboBox>
-                                </StackPanel>
                                 <StackPanel x:Name="BookmarkSizeOptions" Spacing="5">
                                     <TextBlock Text="书签栏大小" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                     <Grid ColumnSpacing="10">
@@ -332,6 +342,8 @@
                         <Border x:Name="ExperimentalGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="实验性功能" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="SilentDebuggerExtensionApiBox" Header="扩展静默调试" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="默认开启。隐藏其它插件通过 chrome.debugger 附加网页时的调试提示，并允许附加扩展后台页面。点击应用或保存后，重启程序生效。太郎始终通过宿主静默接收战斗数据，不受此开关影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="ChromeExtensionsEnabledBox" Header="Chrome 插件支持" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="从包含 manifest.json 的插件目录添加。开关和插件管理即时生效；关闭后暂停其它插件，保留配置，太郎仍可独立使用。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Button x:Name="AddChromeExtensionButton" Content="添加插件目录…" Click="AddChromeExtensionButton_OnClick" HorizontalAlignment="Left" />

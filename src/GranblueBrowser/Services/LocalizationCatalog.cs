@@ -7,6 +7,16 @@ public static partial class LocalizationService
     // Keys are the original Simplified Chinese UI strings. User content is not included here.
     private static readonly Dictionary<string, string[]> Strings = new(StringComparer.Ordinal)
     {
+        ["有新版本可用"] = ["有新版本可用", "An update is available", "新しいバージョンがあります"],
+        ["当前版本"] = ["目前版本", "Current version", "現在のバージョン"],
+        ["最新版本"] = ["最新版本", "New version", "新しいバージョン"],
+        ["更新内容"] = ["更新內容", "What's new", "更新内容"],
+        ["更新"] = ["更新", "Update", "更新"],
+        ["跳过此版本"] = ["略過此版本", "Skip version", "このバージョンをスキップ"],
+        ["我知道了"] = ["我知道了", "Got it", "確認しました"],
+        ["更新会先下载并校验，安装前再由你确认。"] = ["更新會先下載並驗證，安裝前再由你確認。", "The update downloads and is verified first. You'll confirm before installation.", "更新をダウンロードして検証し、インストール前にもう一度確認します。"],
+        ["跳过后不再提醒此版本；有更新的版本时会再次提醒。"] = ["略過後不再提醒此版本；有更新的版本時會再次提醒。", "Skip this version to stop its reminders. You'll be notified when a newer version is available.", "このバージョンの通知を停止します。さらに新しいバージョンが公開されると再び通知します。"],
+        ["打开发布页查看本次更新详情。"] = ["開啟發佈頁查看本次更新詳細資訊。", "Open the release page for details about this update.", "リリースページで更新の詳細を確認できます。"],
         ["部分插件未能加载，请在实验性功能中查看详情。"] = ["部分外掛未能載入，請在實驗性功能中查看詳細資料。", "Some extensions could not load. See Experimental features for details.", "読み込めない拡張機能があります。実験的機能で詳細を確認してください。"],
         ["实验性功能"] = ["實驗性功能", "Experimental features", "実験的機能"],
         ["扩展静默调试"] = ["擴充功能靜默偵錯", "Silent extension debugging", "拡張機能のサイレントデバッグ"],

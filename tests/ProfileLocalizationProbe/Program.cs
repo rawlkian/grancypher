@@ -35,6 +35,20 @@ Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
 var zoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
 var extensionSettings = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
+var skippedUpdates = new SettingsService(Path.Combine(testDirectory, "skipped-update-profile"));
+await skippedUpdates.LoadAsync();
+Check(skippedUpdates.Current.SkippedStartupUpdateVersion == string.Empty,
+    "new profiles have no skipped update version");
+skippedUpdates.Current.SkippedStartupUpdateVersion = "0.4.2";
+await skippedUpdates.SaveAsync();
+var reloadedUpdates = new SettingsService(Path.Combine(testDirectory, "skipped-update-profile"));
+await reloadedUpdates.LoadAsync();
+await extensionSettings.LoadAsync();
+Check(reloadedUpdates.Current.SkippedStartupUpdateVersion == "0.4.2" && extensionSettings.Current.SkippedStartupUpdateVersion == string.Empty,
+    "skipped update version survives reload and stays isolated between profiles");
+var invalidSkip = new AppSettings { SkippedStartupUpdateVersion = "invalid version" };
+SettingsService.Normalize(invalidSkip);
+Check(invalidSkip.SkippedStartupUpdateVersion == string.Empty, "invalid skipped version recovers to no skipped update");
 var legacySidebar = JsonSerializer.Deserialize<AppSettings>("{\"BookmarksAboveTools\":false,\"SidebarSectionRatio\":0.7}")!;
 SettingsService.Normalize(legacySidebar);
 Check(legacySidebar.SidebarSectionOrder.SequenceEqual(new[] { SidebarSection.Tools, SidebarSection.Bookmarks, SidebarSection.Navigation }) &&

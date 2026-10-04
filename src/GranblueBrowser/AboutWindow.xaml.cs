@@ -106,13 +106,18 @@ public sealed partial class AboutWindow : Window
 
     private void CancelUpdateButton_OnClick(object sender, RoutedEventArgs e) => _updateCancellation?.Cancel();
 
-    private async void InstallUpdateButton_OnClick(object sender, RoutedEventArgs e)
+    private async void InstallUpdateButton_OnClick(object sender, RoutedEventArgs e) => await DownloadAndInstallUpdateAsync();
+
+    public async Task DownloadAndInstallUpdateAsync()
     {
-        if (_release?.Asset is not { } asset) return;
+        if (_release?.Asset is not { } asset || _closed || _updateCancellation is not null) return;
         CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = false;
         _updateCancellation = new();
         try
         {
+            while (RootGrid.XamlRoot is null && !_closed)
+                await Task.Delay(50, _updateCancellation.Token);
+            if (_closed) return;
             if (_downloadedPackage is null)
             {
                 UpdateProgress.Value = 0;

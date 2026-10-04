@@ -105,6 +105,8 @@ public sealed class SettingsService
 
     public static void Normalize(AppSettings settings)
     {
+        settings.SkippedStartupUpdateVersion = Version.TryParse(settings.SkippedStartupUpdateVersion, out var skippedUpdate)
+            ? skippedUpdate.ToString() : string.Empty;
         settings.PrimaryBrowserZoom = double.IsFinite(settings.PrimaryBrowserZoom)
             ? Math.Clamp(settings.PrimaryBrowserZoom, .5, 2.5) : 1;
         settings.SecondaryBrowserZoom = double.IsFinite(settings.SecondaryBrowserZoom)

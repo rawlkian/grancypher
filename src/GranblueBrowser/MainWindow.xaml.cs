@@ -111,6 +111,9 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _startupUpdateCancellation.Cancel();
+            _startupUpdateDialog?.Hide();
+            _startupUpdateCancellation.Dispose();
             _sidebarMinimumSize.Dispose();
             AppServices.Debug("Main window closing.");
             _windowSnap.Dispose();

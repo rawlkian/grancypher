@@ -22,11 +22,6 @@ public sealed partial class MainWindow
         {
             if (_extensionHostClosed) return;
             var entries = AppServices.Settings.Current.Extensions.Where(x => !ExtensionService.IsTarou(x) && ExtensionService.IsEffective(x)).ToArray();
-            if (!entries.Any(x => x.ExtensionId == "jlgkpaicikihijadgifklkbpdajbkhjo"))
-            {
-                await PrimaryBrowser.SetExtensionCursorAsync("", _hwnd);
-                await SecondaryBrowser.SetExtensionCursorAsync("", _hwnd);
-            }
             foreach (var id in _extensionControllers.Keys.ToArray())
             {
                 if (entries.Any(x => x.Id == id && x.LoadedFolderPath == _extensionControllers[id].Folder)) continue;

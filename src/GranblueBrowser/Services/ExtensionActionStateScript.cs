@@ -70,25 +70,9 @@ internal static class ExtensionActionStateScript
               const context=canvas.getContext('2d');context.fillStyle=value;context.fillRect(0,0,1,1);
               return Array.from(context.getImageData(0,0,1,1).data);
             };
-            let cursorUrl='';
-            if(chrome.runtime.id==='jlgkpaicikihijadgifklkbpdajbkhjo'){
-              const normal=(await chrome.storage.sync.get('normal')).normal;
-              const selected=normal?.cursorimg||'';
-              const allowed=selected.startsWith(chrome.runtime.getURL('image/cursors/'))||selected.startsWith('data:image/');
-              const uri=new URL(source);
-              const disabled=normal?.site_blacklist?.includes(uri.hostname);
-              const permitted=['http:','https:'].includes(uri.protocol)&&await chrome.permissions.contains({origins:[uri.origin+'/*']}).catch(()=>false);
-              if(selected&&allowed&&!disabled&&permitted){
-                if(globalThis.__grancypherCursorSource!==selected){
-                  const response=await fetch(selected);
-                  if(response.ok){const blob=await response.blob();globalThis.__grancypherCursorImage=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});globalThis.__grancypherCursorSource=selected;}
-                }
-                cursorUrl=globalThis.__grancypherCursorImage||'';
-              }
-            }
             if(source===globalThis.__grancypherActionSource)chrome.webview.postMessage({
               type:'grancypher:extension-action',token:{{{JsonSerializer.Serialize(token)}}},command:'state',
-              state:{iconUrl,text,background:color(background),foreground:color(foreground),title,cursorUrl}});
+              state:{iconUrl,text,background:color(background),foreground:color(foreground),title}});
           }catch(error){console.debug('Action state:',error);}
           finally{globalThis.__grancypherActionReading=false;}
         })();

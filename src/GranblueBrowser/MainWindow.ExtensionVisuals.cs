@@ -36,8 +36,6 @@ public sealed partial class MainWindow
 
     private async Task ApplyExtensionVisualAsync(BrowserExtensionEntry entry, JsonElement state)
     {
-        if (entry.ExtensionId == "jlgkpaicikihijadgifklkbpdajbkhjo" && state.TryGetProperty("cursorUrl", out var cursor))
-            await ActiveBrowser.SetExtensionCursorAsync(cursor.GetString() ?? "", _hwnd);
         if (_extensionVisualStates.TryGetValue(entry.Id, out var previous) && previous.GetRawText() == state.GetRawText() &&
             _toolButtons.TryGetValue("extension:" + entry.Id, out var existing) && existing.Tag is ExtensionActionVisualTag rendered && rendered.Signature == state.GetRawText()) return;
         _extensionVisualStates[entry.Id] = state.Clone();

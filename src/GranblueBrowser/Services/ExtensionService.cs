@@ -366,7 +366,8 @@ public sealed class ExtensionService
             entry.OptionsPage = StringValue(options, "page");
         var iconValue = action is { } actionWithIcon && actionWithIcon.TryGetProperty("default_icon", out var actionIcon)
             ? actionIcon : manifest.TryGetProperty("icons", out var manifestIcon) ? manifestIcon : default;
-        var iconRelative = IconValue(iconValue);
+        // Manifest paths are extension URLs: a leading slash means the extension root.
+        var iconRelative = IconValue(iconValue).Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var iconPath = string.IsNullOrWhiteSpace(iconRelative) ? string.Empty : Path.GetFullPath(Path.Combine(folder, iconRelative));
         entry.IconPath = iconPath.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase) && File.Exists(iconPath) ? iconPath : string.Empty;
@@ -390,7 +391,7 @@ public sealed class ExtensionService
         if (icon.ValueKind != JsonValueKind.Object) return string.Empty;
         return icon.EnumerateObject()
             .Where(x => x.Value.ValueKind == JsonValueKind.String)
-            .OrderByDescending(x => int.TryParse(x.Name, out var size) ? size : 0)
+            .OrderBy(x => Math.Abs((int.TryParse(x.Name, out var size) ? size : 0) - 32))
             .Select(x => x.Value.GetString() ?? string.Empty)
             .FirstOrDefault() ?? string.Empty;
     }

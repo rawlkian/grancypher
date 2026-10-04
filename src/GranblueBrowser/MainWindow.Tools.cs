@@ -116,15 +116,18 @@ public sealed partial class MainWindow
     {
         var visibleCount = 0;
         var buttons = NavigationButtons().ToArray();
-        SystemSection.Children.Clear();
+        var orderedChildren = buttons.Select(item => (UIElement)item.Button).Append(StatusText).ToArray();
+        if (!SystemSection.Children.SequenceEqual(orderedChildren))
+        {
+            SystemSection.Children.Clear();
+            foreach (var child in orderedChildren) SystemSection.Children.Add(child);
+        }
         foreach (var (id, _, button, _) in buttons)
         {
             var show = !AppServices.Settings.Current.HiddenTools.Contains(id);
             button.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (show) visibleCount++;
-            SystemSection.Children.Add(button);
         }
-        SystemSection.Children.Add(StatusText);
         SystemSection.Visibility = visibleCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_visibleNavigationCount != visibleCount) { _visibleNavigationCount = visibleCount; ApplyBookmarkSectionLayout(); }
     }

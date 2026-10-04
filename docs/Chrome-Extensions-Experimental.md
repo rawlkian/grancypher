@@ -51,7 +51,9 @@ Popup 根据 body 的可见尺寸确定窗口大小，保留插件自定义的�
 
 动态工具区图标同时接受插件内相对路径和完整的 `chrome-extension://` 地址，完整地址不再重复拼接。图标加载失败仅回退到默认图标，脚本数量、标题等其它状态仍继续更新。
 
-CrxMouse 7.7.0 的自定义光标增加了页面样式兼容和 WinUI 原生光标桥接。网页设置 CSS 图片光标后，WinUI WebView2 可能仍显示默认箭头；宿主读取已选择的图片，通过 `IInputCursorStaticsInterop.CreateFromHCursor` 创建 WinUI `InputCursor` 并应用到网页控件。命中测试保证只作用于当前网页区域，离开网页或取消选择时恢复原光标。仅在插件有网站权限且当前网站未被排除时启用，不改写源插件目录。
+工具栏默认图标按扩展根目录解析 `action.default_icon` / `browser_action.default_icon` / `page_action.default_icon`，支持以 `/` 开头的扩展根路径及多尺寸字典，选择接近显示尺寸的图片；没有 action 图标时读取 manifest 的 `icons`。路径不得越出扩展目录。动态图片继续通过通用 `setIcon` 接口同步，不依赖插件名称或 ID，遵循 [Chrome action API](https://developer.chrome.com/docs/extensions/reference/api/action)。
+
+鼠标指针使用通用 CSS 适配：读取当前鼠标目标最终生效的 `cursor` 样式，保留 CSS 层叠、普通／悬停图像切换、热点与图片回退顺序；不读取插件私有 storage，也不按插件 ID 注入强制覆盖样式。支持数据图片、可读取的图片 URL 和 SVG 图片转换，通过 `IInputCursorStaticsInterop.CreateFromHCursor` 同步为 WinUI 原生指针。离开网页、清除样式或导航时恢复原指针，未变化的样式不重复创建。扩展仍必须有原生网站权限，其 CSS 未生效时宿主不会替它强行启用。规范参见 [CSS cursor](https://www.w3.org/TR/css-ui-4/#cursor)。
 
 ## 验证
 
@@ -59,7 +61,7 @@ CrxMouse 7.7.0 的自定义光标增加了页面样式兼容和 WinUI 原生光�
 
 在 WebView2 Runtime **154.0.4258.53** 上，已通过 **Tampermonkey 5.4.1** 的真实脚本安装、获准页面执行和 `GM_setValue` / `GM_getValue` 读写测试。这一用例不代表全部 GM API 或其它插件已通过验证。
 
-另外覆盖动态 ImageData / 后台路径图标、按页面设置与清空角标，以及真实 CrxMouse 7.7.0 的光标选择、图片加载、控件样式覆盖和取消选择。`tests/ExtensionPopupProbe` 验证异步菜单、滚动区域的固定高度、首次显示透明度及管理页打开过程。
+另外覆盖动态 ImageData / 后台路径图标、按页面设置与清空角标，以及真实 CrxMouse 7.7.0 的光标选择、图片加载、CSS 层叠和取消选择。`tests/ExtensionPopupProbe` 验证异步菜单、滚动区域的固定高度、首次显示透明度及管理页打开过程。
 
 `tests/ExtensionHostProbe` 编译完整的程序窗口代码，以独立测试账户和本地网页响应验证实际工具区绘制的角标像素、正式 DPI 设置下的窗口视口与 CrxMouse 面板高度、真实油猴弹窗和 HTTP 页面中的用户脚本菜单，以及光标取消后的释放。光标显示测试临时置顶自己的窗口，确认鼠标目标属于测试网页后短暂移动指针，通过 `GetCursorInfo` 比较系统实际显示的光标像素与所选图片，随后恢复指针位置；不点击网页、不访问用户游戏账户。运行时必须传入 `--profile codex-extension-host-20261003-probe`。
 

@@ -19,6 +19,7 @@ public partial class App : GranblueBrowser.App
         try
         {
             if (!AppServices.ProfileName.StartsWith("codex-extension-host-") || !AppServices.ProfileName.EndsWith("-probe")) throw new Exception("An isolated --profile codex-extension-host-*-probe is required");
+            if (Environment.GetCommandLineArgs().Contains("--custom-cursor-probe")) { await RunCustomCursorProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--startup-update-probe")) { await RunStartupUpdateProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--icon-manager-probe")) { await RunIconManagerProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--sidebar-layout-probe")) { await RunSidebarLayoutProbeAsync(); return; }

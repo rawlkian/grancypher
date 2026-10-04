@@ -6,6 +6,7 @@ Run on Windows with WinUI 3 and WebView2 installed:
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-layout-probe --sidebar-layout-probe
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-icons-probe --icon-manager-probe
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-update-probe --startup-update-probe
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-cursor-probe --custom-cursor-probe
 ```
 
 Each probe requires its own `codex-extension-host-*-probe` profile and only writes that profile.
@@ -25,3 +26,9 @@ light/dark/compact localization, dialog sequencing, and browser closure.
 A loopback server serves a synthetic ZIP to the real downloader. The probe verifies the
 download, SHA-256 and extraction, then postpones the install confirmation; it never installs
 or runs the fixture executable. Reminder screenshots remain in the isolated profile.
+
+The Custom Cursor probe reads only the installed extension source path from the default profile,
+then loads that extension into an isolated profile. It verifies root-relative manifest icons,
+the actual Windows cursor bitmap, normal/hover cursor switching, hotspots, disable/restore,
+generic CSS cursors, fallback images, SVG, child frames, caching and navigation reset. It restores the mouse position after its
+display check and refuses to move the cursor when the fixture page is covered.

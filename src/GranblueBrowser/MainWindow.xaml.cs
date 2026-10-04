@@ -69,6 +69,8 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
+        PrimaryBrowser.InitializePageCursor(_hwnd);
+        SecondaryBrowser.InitializePageCursor(_hwnd);
         _sidebarMinimumSize = new SidebarMinimumSizeController(_hwnd, MinimumSidebarHeight);
         _mouseShortcutDispatcher = DispatcherQueue;
         _mouseShortcuts = new MouseShortcutListener(_hwnd, QueueMouseShortcut);
@@ -111,6 +113,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            CompositionTarget.Rendering -= ApplyPendingSectionDivider;
             _startupUpdateCancellation.Cancel();
             _startupUpdateDialog?.Hide();
             _startupUpdateCancellation.Dispose();
@@ -998,18 +1001,27 @@ public sealed partial class MainWindow : Window
         return item;
     }
 
-    private void RefreshPinnedBookmarks()
+    private string? _pinnedBookmarkLayoutSignature;
+    private void RefreshPinnedBookmarks(bool layoutOnly = false)
     {
-        _floatingBookmarks?.RefreshBookmarks();
-        RefreshEmbeddedBookmarks();
+        if (!layoutOnly)
+        {
+            _floatingBookmarks?.RefreshBookmarks();
+            RefreshEmbeddedBookmarks();
+            _pinnedBookmarkLayoutSignature = null;
+        }
         var pinned = SidebarBookmarks();
         if (AppServices.Settings.Current.BookmarkBarMode != BookmarkBarMode.Integrated)
         {
+            _pinnedBookmarkLayoutSignature = null;
             _visiblePinnedCount = 0;
             PinnedBookmarksPanel.Children.Clear();
             return;
         }
         var capacity = AvailableBookmarkSlots();
+        var signature = $"{capacity}:{SidebarScale}:{AppServices.Settings.Current.BookmarkDragReorderEnabled}:" + string.Join(',', pinned.Select(bookmark => bookmark.Id));
+        if (layoutOnly && _pinnedBookmarkLayoutSignature == signature) return;
+        _pinnedBookmarkLayoutSignature = signature;
         AddBookmarkButton.Visibility = capacity >= 3 || pinned.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
         var headerCount = AddBookmarkButton.Visibility == Visibility.Visible ? 2 : 1;

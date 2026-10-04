@@ -13,6 +13,7 @@ internal sealed class WebViewCursorBridge
 {
     private nint _cursor;
     private string _image = "";
+    private int _hotspotX, _hotspotY;
     private int _revision;
     private bool _inside;
     private InputCursor? _inputCursor;
@@ -45,25 +46,34 @@ internal sealed class WebViewCursorBridge
         view.Unloaded += (_, _) => { lock (_cursorGate) _desiredCursor = 0; Restore(); Release(); _image = ""; _revision++; };
     }
 
-    public async Task SetImageAsync(string image)
+    public async Task SetImageAsync(string image, int hotspotX = 0, int hotspotY = 0)
     {
-        if (_image == image) return;
+        if (_image == image && _hotspotX == hotspotX && _hotspotY == hotspotY) return;
         _image = image;
+        _hotspotX = hotspotX; _hotspotY = hotspotY;
         var revision = ++_revision;
         nint cursor = 0;
-        if (image.StartsWith("data:image/", StringComparison.Ordinal))
+        try
         {
-            using var stream = new InMemoryRandomAccessStream();
-            using var writer = new DataWriter(stream);
-            writer.WriteBytes(Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]));
-            await writer.StoreAsync(); stream.Seek(0);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            if (decoder.PixelWidth is > 0 and <= 256 && decoder.PixelHeight is > 0 and <= 256)
+            if (image.Length <= 262144 && image.StartsWith("data:image/", StringComparison.Ordinal))
             {
-                var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                    new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-                cursor = CreateCursor((int)decoder.PixelWidth, (int)decoder.PixelHeight, pixels.DetachPixelData());
+                using var stream = new InMemoryRandomAccessStream();
+                using var writer = new DataWriter(stream);
+                writer.WriteBytes(Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]));
+                await writer.StoreAsync(); stream.Seek(0);
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                if (decoder.PixelWidth is > 0 and <= 256 && decoder.PixelHeight is > 0 and <= 256)
+                {
+                    var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                        new BitmapTransform(), ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+                    cursor = CreateCursor((int)decoder.PixelWidth, (int)decoder.PixelHeight, pixels.DetachPixelData(), hotspotX, hotspotY);
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            // A bad or unsupported image must release the previous custom cursor.
+            AppServices.Debug($"Cursor image decode failed: {ex.Message}");
         }
         if (revision != _revision) { if (cursor != 0) DestroyCursor(cursor); return; }
         lock (_cursorGate) _desiredCursor = cursor;
@@ -111,6 +121,9 @@ internal sealed class WebViewCursorBridge
             // Composition WebView2 may retain its native arrow even after the
             // XAML property changes. Apply the same cursor to the UI thread too.
             SetCursor(_cursor);
+            // Refresh on the composition input window's own cursor queue as well.
+            // This is asynchronous so a busy input thread cannot stall XAML layout.
+            SendNotifyMessage(window, 0x20, window, new nint(1 | (0x200 << 16)));
         }
         else Restore();
     }
@@ -181,7 +194,7 @@ internal sealed class WebViewCursorBridge
         }
     }
 
-    internal static nint CreateCursor(int width, int height, byte[] pixels)
+    internal static nint CreateCursor(int width, int height, byte[] pixels, int hotspotX = 0, int hotspotY = 0)
     {
         var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
         var color = CreateDIBSection(0, ref info, 0, out var bits, 0, 0);
@@ -190,7 +203,8 @@ internal sealed class WebViewCursorBridge
         {
             if (color == 0 || mask == 0) return 0;
             Marshal.Copy(pixels, 0, bits, pixels.Length);
-            var icon = new IconInfo { Color = color, Mask = mask };
+            var icon = new IconInfo { Color = color, Mask = mask,
+                HotspotX = (uint)Math.Clamp(hotspotX, 0, width - 1), HotspotY = (uint)Math.Clamp(hotspotY, 0, height - 1) };
             return CreateIconIndirect(ref icon);
         }
         finally { if (color != 0) DeleteObject(color); if (mask != 0) DeleteObject(mask); }
@@ -214,6 +228,7 @@ internal sealed class WebViewCursorBridge
     [DllImport("user32.dll")] private static extern nint SetCursor(nint cursor);
     [DllImport("user32.dll")] private static extern nint LoadCursor(nint instance, nint resource);
     [DllImport("user32.dll")] private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
+    [DllImport("user32.dll")] private static extern bool SendNotifyMessage(nint window, uint message, nint wParam, nint lParam);
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(nint window, ref NativePoint point);

@@ -37,7 +37,8 @@ public partial class App
         await Until(() => Task.FromResult(root.XamlRoot is not null && root.ActualHeight > 0));
         await Task.Delay(400);
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); Console.WriteLine("PASS: " + message); }
-        void Call(string method) => typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_window, null);
+        void Call(string method) => typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_window,
+            method == "RefreshPinnedBookmarks" ? [false] : null);
         var hosts = new Dictionary<SidebarSection, ScrollViewer>
         {
             [SidebarSection.Bookmarks] = Field<ScrollViewer>(_window, "BookmarkSectionHost"),
@@ -58,6 +59,12 @@ public partial class App
         Call("ApplyBookmarkSectionLayout");
         root.UpdateLayout();
         await Task.Delay(200);
+        var navigationChildren = Field<StackPanel>(_window, "SystemSection").Children.ToArray();
+        var bookmarkChildren = Field<StackPanel>(_window, "PinnedBookmarksPanel").Children.ToArray();
+        for (var repeat = 0; repeat < 20; repeat++) Call("RefreshSidebarSections");
+        Check(Field<StackPanel>(_window, "SystemSection").Children.SequenceEqual(navigationChildren) &&
+            Field<StackPanel>(_window, "PinnedBookmarksPanel").Children.SequenceEqual(bookmarkChildren),
+            "layout refresh preserves existing navigation and bookmark visuals while capacity is unchanged");
         Point Screen(FrameworkElement element, double y = .5)
         {
             var p = element.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(element.ActualWidth / 2, element.ActualHeight * y));

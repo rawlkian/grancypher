@@ -4,6 +4,7 @@ using GranblueBrowser.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace GranblueBrowser;
@@ -14,6 +15,8 @@ public sealed partial class MainWindow
     private int _sectionDividerUpperIndex;
     private double[] _sectionDividerStartHeights = [];
     private List<SidebarSection> _activeSidebarSections = [];
+    private bool _sidebarRefreshQueued;
+    private double? _pendingSectionDividerHeight;
     private RowDefinition[] SidebarRows => [UpperSectionRow, LowerSectionRow, BottomSectionRow];
     private void InitializeSidebarDividers()
     {
@@ -69,11 +72,20 @@ public sealed partial class MainWindow
         foreach (var button in _toolButtons.Values.Concat(NavigationButtons().Select(item => item.Button)))
             button.CanDrag = button.AllowDrop = !settings.SidebarLayoutLocked;
         BookmarkFunctionDivider.IsHitTestVisible = NavigationDivider.IsHitTestVisible = !settings.SidebarLayoutLocked;
-        DispatcherQueue.TryEnqueue(RefreshSidebarSections);
+        QueueSidebarRefresh();
     }
 
-    private void SidebarSectionHost_OnSizeChanged(object sender, SizeChangedEventArgs e) => DispatcherQueue.TryEnqueue(RefreshSidebarSections);
-    private void RefreshSidebarSections() { RefreshFunctionButtons(); RefreshPinnedBookmarks(); }
+    private void SidebarSectionHost_OnSizeChanged(object sender, SizeChangedEventArgs e) => QueueSidebarRefresh();
+    private void QueueSidebarRefresh()
+    {
+        if (_sidebarRefreshQueued) return;
+        _sidebarRefreshQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _sidebarRefreshQueued = false;
+            if (!_extensionHostClosed) RefreshSidebarSections();
+        });
+    }
+    private void RefreshSidebarSections() { RefreshFunctionButtons(); RefreshPinnedBookmarks(layoutOnly: true); }
 
     private void BookmarkFunctionDivider_OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -86,6 +98,8 @@ public sealed partial class MainWindow
         _sectionDividerStartCursor = cursor;
         _sectionDividerStartHeights = SidebarRows.Select(row => row.ActualHeight).ToArray();
         foreach (var (row, height) in SidebarRows.Zip(_sectionDividerStartHeights)) row.Height = new GridLength(height);
+        _pendingSectionDividerHeight = null;
+        CompositionTarget.Rendering += ApplyPendingSectionDivider;
         e.Handled = true;
     }
 
@@ -102,9 +116,20 @@ public sealed partial class MainWindow
         var delta = (cursor.Y - _sectionDividerStartCursor.Y) / RootGrid.XamlRoot.RasterizationScale;
         var upper = SidebarLayoutPolicy.ClampDivider(_sectionDividerStartHeights[index] + delta, total,
             rows[index].MinHeight, rows[index + 1].MinHeight);
+        _pendingSectionDividerHeight = upper;
+        e.Handled = true;
+    }
+
+    private void ApplyPendingSectionDivider(object? sender, object e)
+    {
+        if (_pendingSectionDividerHeight is not { } upper) return;
+        _pendingSectionDividerHeight = null;
+        var index = _sectionDividerUpperIndex;
+        var rows = SidebarRows;
+        var total = _sectionDividerStartHeights[index] + _sectionDividerStartHeights[index + 1];
+        if (Math.Abs(rows[index].Height.Value - upper) < .05) return;
         rows[index].Height = new GridLength(upper);
         rows[index + 1].Height = new GridLength(total - upper);
-        e.Handled = true;
     }
 
     private void BookmarkFunctionDivider_OnPointerReleased(object sender, PointerRoutedEventArgs e) => StopSectionDividerDrag(e.Pointer);
@@ -122,6 +147,10 @@ public sealed partial class MainWindow
 
     private void FinishSectionDividerDrag()
     {
+        ApplyPendingSectionDivider(this, EventArgs.Empty);
+        CompositionTarget.Rendering -= ApplyPendingSectionDivider;
+        // Settle the final frame once so saved proportions match the pointer release.
+        RootGrid.UpdateLayout();
         _sectionDividerPointerId = null;
         _activeSectionDivider = null;
         var rows = SidebarRows;

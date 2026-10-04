@@ -51,8 +51,7 @@ public sealed partial class BrowserPane : UserControl
     public double? LastGameViewportWidth { get; private set; }
     public CoreWebView2Profile? Profile => GameView.CoreWebView2?.Profile;
     private WebViewCursorBridge? _extensionCursorBridge;
-    internal Task SetExtensionCursorAsync(string image, nint owner)
-        => (_extensionCursorBridge ??= new WebViewCursorBridge(GameView, owner)).SetImageAsync(image);
+    internal void InitializePageCursor(nint owner) => _extensionCursorBridge ??= new WebViewCursorBridge(GameView, owner);
 
     private void GameView_OnGotFocus(object sender, RoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
     private void GameView_OnPointerPressed(object sender, PointerRoutedEventArgs e) => Activated?.Invoke(this, EventArgs.Empty);
@@ -98,6 +97,7 @@ public sealed partial class BrowserPane : UserControl
             GameView.CoreWebView2.SourceChanged += (_, _) => AddressChanged?.Invoke(this, CurrentUri);
             GameView.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
             GameView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            GameView.CoreWebView2.FrameCreated += (_, args) => AttachPageCursorFrame(args.Frame);
             GameView.CoreWebView2.ProcessFailed += (_, args) =>
             {
                 AppServices.Log($"WebView2 process failed: {args.ProcessFailedKind}");
@@ -106,6 +106,11 @@ public sealed partial class BrowserPane : UserControl
             AppServices.Debug($"WebView2 initialized; version={environment.BrowserVersionString}.");
 
             await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
+            await GameView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(PageCursorScript.Source);
+            GameView.CoreWebView2.NavigationStarting += async (_, _) =>
+            {
+                if (_extensionCursorBridge is { } bridge) await bridge.SetImageAsync("");
+            };
             _interactionRegistration = await PageCustomizationService.RegisterInteractionSettingsAsync(
                 GameView.CoreWebView2, AppServices.Settings.Current.ElementDraggingEnabled);
             await RefreshZoomRegistrationAsync();
@@ -371,6 +376,12 @@ public sealed partial class BrowserPane : UserControl
         }
 
         const string shortcutPrefix = "grancypher:shortcut:";
+        const string cursorPrefix = "grancypher:page-cursor:";
+        if (message.StartsWith(cursorPrefix, StringComparison.Ordinal))
+        {
+            _ = ApplyPageCursorAsync(message[cursorPrefix.Length..]);
+            return;
+        }
         const string zoomPrefix = "grancypher:zoom:";
         if (message.StartsWith(zoomPrefix, StringComparison.Ordinal))
         {
@@ -446,6 +457,34 @@ public sealed partial class BrowserPane : UserControl
                 GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: false));
             }
         }
+    }
+
+    private void AttachPageCursorFrame(CoreWebView2Frame frame)
+    {
+        frame.WebMessageReceived += (sender, args) =>
+        {
+            try
+            {
+                const string prefix = "grancypher:page-cursor:";
+                var message = args.TryGetWebMessageAsString();
+                if (message.StartsWith(prefix, StringComparison.Ordinal)) _ = ApplyPageCursorAsync(message[prefix.Length..]);
+            }
+            catch (ArgumentException) { }
+        };
+        frame.FrameCreated += (_, args) => AttachPageCursorFrame(args.Frame);
+    }
+
+    private async Task ApplyPageCursorAsync(string payload)
+    {
+        if (payload.Length > 262144 || _extensionCursorBridge is not { } bridge) return;
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var state = document.RootElement;
+            await bridge.SetImageAsync(state.GetProperty("image").GetString() ?? "",
+                state.GetProperty("x").GetInt32(), state.GetProperty("y").GetInt32());
+        }
+        catch (Exception ex) { AppServices.Debug($"Page cursor unavailable: {ex.Message}"); }
     }
 
     private void LogUserScriptError(string payload, string source)

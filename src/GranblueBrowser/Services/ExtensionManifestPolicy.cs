@@ -152,13 +152,6 @@ internal static class ExtensionManifestPolicy
         if (entry.AllowUserScripts && bridge is not null && entry.Permissions.Concat(entry.OptionalPermissions).Contains("userScripts"))
             bootstrap += PrepareUserScripts(entry, destination, manifest, bridge);
         InstallBootstrap(destination, manifest, bootstrap, registeredWorker);
-        // Keep this adaptation within CrxMouse's existing content-script scope.
-        // It requires no extra host permissions or manifest registration changes.
-        if (entry.ExtensionId == "jlgkpaicikihijadgifklkbpdajbkhjo")
-        {
-            var contentScript = Path.Combine(destination, "contentRedesign.js");
-            if (File.Exists(contentScript)) File.AppendAllText(contentScript, "\n;" + ExtensionCursorCompatibilityScript.Source);
-        }
         File.WriteAllText(manifestPath + ".tmp", manifest.ToJsonString());
         File.Move(manifestPath + ".tmp", manifestPath, true);
         return destination;

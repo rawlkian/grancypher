@@ -7,8 +7,8 @@
     <AssemblyName>Grancypher</AssemblyName>
     <Product>Grancypher</Product>
     <Title>Grancypher</Title>
-    <Version>0.4.2</Version>
-    <InformationalVersion>0.4.2</InformationalVersion>
+    <Version>0.4.3</Version>
+    <InformationalVersion>0.4.3</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\GranblueLogo.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>

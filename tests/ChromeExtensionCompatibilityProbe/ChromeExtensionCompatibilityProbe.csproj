@@ -12,7 +12,6 @@
     <Compile Include="../../src/GranblueBrowser/Models/*.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionManifestPolicy.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionActionStateScript.cs" />
-    <Compile Include="../../src/GranblueBrowser/Services/ExtensionCursorCompatibilityScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptsBridge.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptRuntime.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionService.cs" />

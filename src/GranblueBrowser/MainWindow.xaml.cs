@@ -20,6 +20,7 @@ namespace GranblueBrowser;
 
 public sealed partial class MainWindow : Window
 {
+    private readonly SidebarMenuLayerController _sidebarMenuLayer;
     private readonly nint _hwnd;
     private readonly WindowSnapController _windowSnap;
     private readonly SidebarMinimumSizeController _sidebarMinimumSize;
@@ -69,6 +70,7 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
+        _sidebarMenuLayer = new SidebarMenuLayerController(_hwnd);
         PrimaryBrowser.InitializePageCursor(_hwnd);
         SecondaryBrowser.InitializePageCursor(_hwnd);
         _sidebarMinimumSize = new SidebarMinimumSizeController(_hwnd, MinimumSidebarHeight);
@@ -113,6 +115,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _sidebarMenuLayer.Dispose();
             CompositionTarget.Rendering -= ApplyPendingSectionDivider;
             _startupUpdateCancellation.Cancel();
             _startupUpdateDialog?.Hide();
@@ -127,6 +130,7 @@ public sealed partial class MainWindow : Window
             _extensionHostClosed = true;
             _extensionVisualTimer?.Stop();
             AppServices.Extensions.UserScriptMessageHandler = null;
+            _captureHelperView?.Close();
             foreach (var controller in _extensionControllers.Values) controller.View.Close();
             _extensionControllers.Clear();
             foreach (var entry in AppServices.Settings.Current.Extensions) BrowserPopupService.CloseExtensionWindows(entry.ExtensionId);
@@ -1497,6 +1501,9 @@ public sealed partial class MainWindow : Window
                 await OpenExtensionPageAsync(entry, "src/views/sidePanel/main.html", compact: true, reuse: true);
             else
             {
+                var target = await SetExtensionTargetAsync(entry);
+                if (target.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    _captureBroker?.Grant(entry, target.GetProperty("id").GetInt32());
                 var popup = await GetExtensionPopupAsync(entry);
                 AppServices.Debug($"Extension action popup resolved: {entry.Name}; hasPopup={!string.IsNullOrWhiteSpace(popup)}.");
                 if (!string.IsNullOrWhiteSpace(popup)) await OpenExtensionPageAsync(entry, popup, compact: true);

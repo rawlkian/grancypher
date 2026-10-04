@@ -50,6 +50,7 @@ public sealed partial class BrowserPane : UserControl
     public double? LastGameContentWidth { get; private set; }
     public double? LastGameViewportWidth { get; private set; }
     public CoreWebView2Profile? Profile => GameView.CoreWebView2?.Profile;
+    internal CoreWebView2? CoreWebView => GameView.CoreWebView2;
     private WebViewCursorBridge? _extensionCursorBridge;
     internal void InitializePageCursor(nint owner) => _extensionCursorBridge ??= new WebViewCursorBridge(GameView, owner);
 

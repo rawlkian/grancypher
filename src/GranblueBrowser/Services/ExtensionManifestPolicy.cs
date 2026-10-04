@@ -149,8 +149,24 @@ internal static class ExtensionManifestPolicy
         CopyDirectory(source, destination);
         entry.ActionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var bootstrap = BuildActionBridge(entry.ActionToken);
+        bootstrap += ExtensionBookmarksScript.Build(entry.ActionToken);
+        bootstrap += ExtensionTabAudioScript.Build(entry.ActionToken);
         if (entry.AllowUserScripts && bridge is not null && entry.Permissions.Concat(entry.OptionalPermissions).Contains("userScripts"))
             bootstrap += PrepareUserScripts(entry, destination, manifest, bridge);
+        // Keep host transport messages out of the extension's business listeners.
+        // An async listener that returns undefined can otherwise win the native
+        // sendMessage response race before our controller answers.
+        bootstrap += "\n(()=>{const token=" + System.Text.Json.JsonSerializer.Serialize(entry.ActionToken) + ";" + """
+            const event=chrome.runtime.onMessage,add=event.addListener.bind(event),remove=event.removeListener.bind(event),has=event.hasListener.bind(event),wrappers=new WeakMap();
+            const channels=new Set(['grancypher:extension-action','grancypher:bookmarks','grancypher:tab-audio']);
+            event.addListener=listener=>{let wrapper=wrappers.get(listener);if(!wrapper){wrapper=(message,sender,reply)=>{
+              if(sender.id===chrome.runtime.id&&message?.token===token&&channels.has(message.type))return;
+              return listener(message,sender,reply);
+            };wrappers.set(listener,wrapper);}add(wrapper);};
+            event.removeListener=listener=>remove(wrappers.get(listener)||listener);
+            event.hasListener=listener=>has(wrappers.get(listener)||listener);
+            })();
+            """;
         InstallBootstrap(destination, manifest, bootstrap, registeredWorker);
         File.WriteAllText(manifestPath + ".tmp", manifest.ToJsonString());
         File.Move(manifestPath + ".tmp", manifestPath, true);
@@ -254,6 +270,7 @@ internal static class ExtensionManifestPolicy
             };
           }
           let targetTab;
+          globalThis.__grancypherSetActionTarget=tab=>{targetTab=tab;};
           chrome.runtime.onMessage.addListener((message,sender,reply)=>{
             if(sender.id!==chrome.runtime.id || message?.type!==channel || message.token!==__grancypherActionToken)return;
             if(message.command==='target'){targetTab=message.tab;reply({ok:true});return;}

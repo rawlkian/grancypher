@@ -20,6 +20,9 @@ public partial class App : GranblueBrowser.App
         {
             if (!AppServices.ProfileName.StartsWith("codex-extension-host-") || !AppServices.ProfileName.EndsWith("-probe")) throw new Exception("An isolated --profile codex-extension-host-*-probe is required");
             if (Environment.GetCommandLineArgs().Contains("--custom-cursor-probe")) { await RunCustomCursorProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--bookmarks-probe")) { await RunBookmarksHostProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--menu-audio-probe")) { await RunSidebarMenuAudioProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--volume-probe")) { await RunVolumeHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--startup-update-probe")) { await RunStartupUpdateProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--icon-manager-probe")) { await RunIconManagerProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--sidebar-layout-probe")) { await RunSidebarLayoutProbeAsync(); return; }
@@ -171,7 +174,15 @@ public partial class App : GranblueBrowser.App
             Console.WriteLine("PASS: clearing CrxMouse selection releases the native cursor");
         }
         catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
-        finally{_window?.Close();Exit();}
+        finally
+        {
+            _window?.Close();
+            // The SDK's native Application.Exit crashes after this two-pane
+            // probe. Capture teardown is asserted before closing the window;
+            // terminate the isolated test process without exercising that API.
+            if (Environment.GetCommandLineArgs().Contains("--volume-probe")) Environment.Exit(Environment.ExitCode);
+            else Exit();
+        }
     }
     private static T Field<T>(object owner,string name)=>(T)owner.GetType().GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(owner)!;
     private static async Task Until(Func<Task<bool>> predicate){for(var i=0;i<100;i++){if(await predicate())return;await Task.Delay(100);}throw new TimeoutException();}

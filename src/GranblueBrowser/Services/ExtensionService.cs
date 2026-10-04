@@ -39,6 +39,7 @@ public sealed class ExtensionService
         var settings = AppServices.Settings.Current;
         foreach (var extension in await profile.GetBrowserExtensionsAsync())
         {
+            if (extension.Id == ExtensionCaptureBroker.ExtensionId) continue;
             if (settings.Extensions.Any(x => x.ExtensionId == extension.Id && x.Enabled &&
                     (IsTarou(x) || settings.ChromeExtensionsEnabled))) continue;
             await extension.EnableAsync(false);
@@ -104,11 +105,17 @@ public sealed class ExtensionService
         entry.IsLoading = true;
         try
         {
+            if (entry.ExtensionId == ExtensionCaptureBroker.ExtensionId) throw new InvalidOperationException("This extension identity is reserved for the host capture bridge.");
             var previous = await FindAsync(profile, entry);
             if (previous is not null) await previous.EnableAsync(false);
             entry.IsLoaded = false;
             ReadManifest(entry);
             var folder = PrepareFolder(entry, restore && previous is not null);
+            if (entry.ExtensionId == ExtensionCaptureBroker.ExtensionId)
+            {
+                entry.ExtensionId = string.Empty;
+                throw new InvalidOperationException("This extension identity is reserved for the host capture bridge.");
+            }
             if (AppServices.Settings.Current.Extensions.Any(x => x.Id != entry.Id && x.ExtensionId == entry.ExtensionId))
             {
                 entry.ExtensionId = string.Empty; // A failed copy must never disable or remove the existing owner.

@@ -193,7 +193,7 @@ public static class UserScriptService
         "GM_registerMenuCommand", "GM_unregisterMenuCommand",
         "GM_getResourceText", "GM_getResourceURL", "GM.addStyle", "GM.getValue", "GM.setValue", "GM.deleteValue",
         "GM.listValues", "GM.openInTab", "GM.getResourceText", "GM.getResourceUrl",
-        "GM.registerMenuCommand", "GM.unregisterMenuCommand"
+        "GM.registerMenuCommand", "GM.unregisterMenuCommand", "GM_audio", "GM.audio"
     };
 
     public static bool HasUnsupportedPrivilege(string source) => MetadataAll(source, "grant")
@@ -202,6 +202,8 @@ public static class UserScriptService
     public static async Task<List<string>> RegisterAsync(CoreWebView2 webView, IEnumerable<UserScriptEntry> scripts)
     {
         var ids = new List<string>();
+        var audio = UserScriptAudioBridge.For(webView);
+        audio.Clear();
         foreach (var script in scripts.Where(s => s.Enabled))
         {
             try
@@ -211,14 +213,14 @@ public static class UserScriptService
                 else if (MetadataAll(script.Source, "require").Length > 0 || MetadataAll(script.Source, "resource").Length > 0)
                     throw new InvalidOperationException("旧脚本缺少本地文件路径，无法准备依赖。");
                 if (string.IsNullOrWhiteSpace(script.Source)) continue;
-                ids.Add(await webView.AddScriptToExecuteOnDocumentCreatedAsync(BuildScript(script)));
+                ids.Add(await webView.AddScriptToExecuteOnDocumentCreatedAsync(BuildScript(script, audio.Add(script))));
             }
             catch (Exception ex) { AppServices.Log($"Userscript {script.Name} registration failed: {ex}"); }
         }
         return ids;
     }
 
-    private static string BuildScript(UserScriptEntry script)
+    private static string BuildScript(UserScriptEntry script, string audioToken = "")
     {
         var definition = new
         {
@@ -339,7 +341,9 @@ public static class UserScriptService
                     }));
                     return true;
                   };
+                  {{(audioToken.Length > 0 ? UserScriptAudioBridge.Build(audioToken) : "")}}
                   const GM = {
+                    {{(audioToken.Length > 0 ? "audio: GM_audio," : "")}}
                     getValue: async (key, fallback) => GM_getValue(key, fallback),
                     setValue: async (key, value) => GM_setValue(key, value),
                     deleteValue: async key => GM_deleteValue(key),

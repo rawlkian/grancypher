@@ -32,7 +32,7 @@ internal sealed partial class ProbeForm : Form
         Width = 500; Height = 400; ShowInTaskbar = false; WindowState = FormWindowState.Minimized;
         Controls.Add(_view);
         Controls.Add(_manager);
-        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
+        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else if (File.ReadAllText(Path.Combine(realExtensionDirectory, "manifest.json")).Contains("Shortkeys")) await RunShortkeysAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
     }
 
     private async Task NavigateAsync(string url)
@@ -77,7 +77,7 @@ internal sealed partial class ProbeForm : Form
         var manifest = """
             {"manifest_version":3,"name":"Grancypher compatibility probe","version":"1.0.0",
              "action":{"default_popup":"popup.html"},"background":{"service_worker":"worker/background.js"},
-             "permissions":["storage","scripting","userScripts","cookies"],
+             "permissions":["storage","scripting","userScripts","cookies","bookmarks"],
              "optional_permissions":["downloads"],"host_permissions":["<all_urls>"],
              "optional_host_permissions":["https://*/*"],
              "content_scripts":[{"matches":["https://*.example.com/path/*"],"js":["static.js"]},
@@ -98,7 +98,7 @@ internal sealed partial class ProbeForm : Form
             chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(message.visualPath){chrome.action.setIcon({path:{16:'icon.png',32:'icon.png'}});reply({ok:true});}});
             """);
         var entry = new BrowserExtensionEntry { FolderPath = source, AllowUserScripts = true,
-            Permissions = ["storage", "scripting", "userScripts", "cookies"], SiteAccess = ExtensionSiteAccess.SelectedSites,
+            Permissions = ["storage", "scripting", "userScripts", "cookies", "bookmarks"], SiteAccess = ExtensionSiteAccess.SelectedSites,
             RequestedSites = ["<all_urls>"],
             AllowedSites = ["https://example.com/*", "https://sub.example.com/*"], GrantedOptionalPermissions = ["downloads"] };
         var policy = ExtensionManifestPolicy.Apply(JsonNode.Parse(manifest)!.AsObject(), entry);
@@ -115,7 +115,7 @@ internal sealed partial class ProbeForm : Form
         var stableId = entry.ExtensionId;
         Assert(File.ReadAllText(Path.Combine(source, "manifest.json")) == manifest, "Original manifest changed");
         var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_root, "profile"),
-            new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true });
+            new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true, AdditionalBrowserArguments = "--allowlisted-extension-id=" + ExtensionCaptureBroker.ExtensionId });
         await _view.EnsureCoreWebView2Async(environment);
         await _manager.EnsureCoreWebView2Async(environment);
         var core = _view.CoreWebView2;
@@ -135,6 +135,10 @@ internal sealed partial class ProbeForm : Form
         {
             using var document = JsonDocument.Parse(args.WebMessageAsJson);
             var message = document.RootElement;
+            if (message.GetProperty("type").GetString() == "grancypher:tab-audio")
+                _manager.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "grancypher:tab-audio", requestId = message.GetProperty("requestId").GetString(), value = new Dictionary<string, object>() }));
+            if (message.GetProperty("type").GetString() == "grancypher:bookmarks" && message.GetProperty("token").GetString() == entry.ActionToken)
+                _manager.CoreWebView2.PostWebMessageAsJson(ExtensionBookmarks.Reply(entry, ProbeBookmarks, message).ToJsonString());
             if (message.GetProperty("type").GetString() == "grancypher:userscript-port")
                 await bridge.Runtime.DeliverPortAsync(message.GetProperty("portId").GetString()!, message.GetProperty("message"), message.GetProperty("closed").GetBoolean());
         };
@@ -146,6 +150,7 @@ internal sealed partial class ProbeForm : Form
             return document.RootElement.Clone();
         };
         await NavigateAsync($"chrome-extension://{entry.ExtensionId}/popup.html");
+        await RunBookmarksProbeAsync(entry);
         Assert((await EvaluateAsync("typeof chrome.userScripts")).GetValue<string>() == "object", "Compatibility API missing");
         await RunActionVisualProbeAsync(entry);
         await EvaluateAsync("chrome.runtime.sendMessage({type:'grancypher:extension-action',token:" + JsonSerializer.Serialize(entry.ActionToken) + ",command:'click',tab:{id:37,url:'https://example.com/'}})");

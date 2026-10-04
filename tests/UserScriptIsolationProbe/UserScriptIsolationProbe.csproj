@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Services/UserScriptService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/UserScriptAudioBridge.cs" />
     <Compile Include="../../src/GranblueBrowser/Models/UserScriptEntry.cs" />
   </ItemGroup>
   <!-- This probe uses WinForms; the package also adds an unused WPF reference. -->

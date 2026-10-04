@@ -26,6 +26,22 @@
 
 普通插件在账户目录 `Extensions` 下加载独立快照，源目录不被改写。保存 manifest 公钥以稳定扩展 ID，重载时保持原生 storage 的身份。使用不同快照路径避免 WebView2 文件监视器在修改 manifest 时自动卸载插件。旧快照目前保留用于诊断；重新加载会产生新的快照。插件自行更新源目录后需要点击重新加载，不提供商店安装、CRX 安装或自动更新。
 
+## 书签读取接口
+
+声明 `bookmarks` 权限的插件可通过标准 `chrome.bookmarks.getTree`、`getSubTree`、`getChildren`、`get` 和 `search` 读取当前账户的 Grancypher 书签。可选权限需要先在插件管理中授予；每次请求都会重新检查权限和启用状态。书签包含未固定在侧栏的项目，保留稳定 ID、文件夹层级及同级顺序。数据不会与其它账户混合，也不读取 Chromium 独立的空书签库。
+
+支持 callback 和 Promise；查询错误通过 callback 期间的 `runtime.lastError` 或 Promise 拒绝返回。`search` 的字符串查询按标题和网址搜索，对象中的 `title`、`url` 为精确匹配。修改书签的方法目前返回只读错误；原书签数据未记录创建时间，`getRecent` 返回明确的未支持错误。书签变更事件尚未桥接，插件可重新读取获取最新数据。采用 [Chrome bookmarks API](https://developer.chrome.com/docs/extensions/reference/api/bookmarks)，无需针对插件名称或身份单独适配。
+
+## 标签页音频与静音
+
+`chrome.tabs.update(tabId, { muted })` 现在同步到对应 Grancypher 网页的真实 WebView2 音频输出，`tabs.get` / `tabs.query` 读取相应 `audible` 与 `mutedInfo`。标签页通过 Chromium 的 target ID 对应到宿主网页，同网址的双网页也不会混淆。其它 tabs / windows 能力仍由 WebView2 提供；音频字段的 `tabs.onUpdated` 事件尚未桥接。
+
+声明并获准 `tabCapture` 的扩展在用户点击工具区入口后，可以通过标准 `getMediaStreamId` → `getUserMedia` 获取真实网页音频，或通过 `tabCapture.capture({audio:true,video:false}, callback)` 获取流；保留 callback / Promise 和 `runtime.lastError` 语义，支持 `getCapturedTabs` 与 `onStatusChanged`。服务 worker 和 offscreen 文档使用同一扩展的接口，不需要根据插件名称、ID 或私有配置适配。权限校验在宿主执行，未点击入口、权限撤销、停用或重载后拒绝旧授权；停止音轨和停用扩展会释放捕获。
+
+WebView2 未将宿主工具区点击视为原生 Chrome 的 activeTab 授权，因此只有宿主自有的内部扩展具有原生捕获许可，再以一次性流标识向已授权扩展传递音频；第三方扩展不进入启动白名单。内部辅助扩展的 `debugger.getTargets` 只用于标签身份映射，不调用 `debugger.attach`。音频通过本地 WebRTC 传输，会带来编码和延迟差异。当前只支持音频，不支持视频捕获、`consumerTabId` 或附加的音频约束；这些能力不能视为完整 Chrome 等价实现。参考 [Chrome tabCapture API](https://developer.chrome.com/docs/extensions/reference/api/tabCapture)。
+
+内置用户脚本支持声明 `@grant GM_audio` 或 `@grant GM.audio` 后调用 `setMute`、`getState`、`addStateChangeListener` 与 `removeStateChangeListener`，支持 callback 和 Promise，静音作用于整个网页输出，包含 HTML 媒体与 Web Audio。接口遵循 [Tampermonkey GM_audio 文档](https://www.tampermonkey.net/documentation.php#api:GM_audio.setMute)。通过油猴扩展运行的脚本使用扩展自身 GM 实现，并通过上述标准 tabs 静音接口到达宿主；没有 grant 的脚本仍需遵循网页原生音频图连接关系。
+
 ## 用户脚本接口
 
 插件声明 `userScripts` 权限后，可另外启用「用户脚本兼容支持（实验）」。WebView2 未提供原生 `chrome.userScripts` 时，宿主提供以下兼容方法：
@@ -47,7 +63,7 @@
 - 每个注册脚本的代码在独立函数内启动；同一世界的 `globalThis` 共享，顶层词法声明的跨脚本行为与 Chrome 有差异。
 - 工具区每 750 毫秒同步当前页面的 badge、颜色、标题和动态图标，支持全局状态、按 tab 设置以及清空角标。动态 `setIcon` 支持路径、多尺寸路径和 ImageData；图标快照使用插件已有的 storage 权限。扩展快捷键尚未桥接；`tabs` / `windows` 等其它 API 仍依赖 WebView2。通用面板、商店及浏览器内部管理页不保证兼容。
 
-Popup 根据 body 的可见尺寸确定窗口大小，保留插件自定义的滚动区域，不把滚动区域内隐藏的内容计入窗口高度。自动居中的 `auto` 边距不计入尺寸，避免边距随视口扩大、反复取消首次显示。首次加载时窗口保持透明，完成尺寸测量和绘制后再显示。菜单归属于主窗口，显示时同步主窗口实际置顶状态并提升菜单层级，避免已有焦点的菜单仍被主窗口遮挡。
+Popup 根据 body 的可见尺寸确定窗口大小，保留插件自定义的滚动区域，不把滚动区域内隐藏的内容计入窗口高度。自动居中的 `auto` 边距不计入尺寸，避免边距随视口扩大、反复取消首次显示。首次加载时窗口保持透明，完成尺寸测量和绘制后再显示。主窗口所属的菜单显示时临时提升其原生窗口层级，避免太郎等置顶窗口遮挡；关闭菜单后恢复原层级，不改变主窗口永久置顶设置。
 
 动态工具区图标同时接受插件内相对路径和完整的 `chrome-extension://` 地址，完整地址不再重复拼接。图标加载失败仅回退到默认图标，脚本数量、标题等其它状态仍继续更新。
 
@@ -68,3 +84,7 @@ Popup 根据 body 的可见尺寸确定窗口大小，保留插件自定义的�
 附加参数 `--sidebar-probe` 使用真实鼠标点击主窗口工具区图标，连续验证置顶、取消置顶和再次置顶时的菜单层级、用户脚本菜单和尺寸，并检查油猴角标像素、切换页面后的数量清除及恢复、油猴启停后的动态图标。此模式保留独立配置，再次以相同测试 profile 启动新进程时验证已有插件恢复，避免每次重新安装掩盖启动问题。鼠标目标必须属于测试窗口，检测到覆盖或鼠标位置被改变时停止点击。`--user-data-probe` 用于事先复制到独立测试配置中的两份用户脚本数据，不读取真实账户 Cookies；不得直接对用户的 Default profile 运行测试。
 
 参考：[Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts)、[WebView2 browser extensions](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-extensions)。
+
+`--bookmarks-probe` 验证正式窗口控制页及后台 worker 的当前账户书签读取、实时数据和权限撤销。`--menu-audio-probe` 验证侧栏菜单与置顶窗口真正重叠时的点击层级、GM 音频 callback / Promise / 监听语义及零增益 Web Audio 输出。`--volume-probe` 使用本地正弦波响应验证真实 Volume Master 2.4.0 的 250% 增益、非零音频信号与零音量，并以不同身份的标准扩展验证捕获授权、回调错误、状态事件、停止音轨及停用清理。
+
+双网页音频测试完成断言并关闭窗口后结束隔离测试进程，绕过 Windows App SDK 在此测试环境中 `Application.Exit` 的原生崩溃；它验证捕获清理，不验证该 SDK 退出 API。

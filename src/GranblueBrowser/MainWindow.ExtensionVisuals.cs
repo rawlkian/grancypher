@@ -27,7 +27,11 @@ public sealed partial class MainWindow
             foreach (var entry in AppServices.Settings.Current.Extensions.Where(ExtensionService.IsEffective).ToArray())
             {
                 if (!_extensionControllers.TryGetValue(entry.Id, out var controller)) continue;
-                try { await controller.View.CoreWebView2.ExecuteScriptAsync(ExtensionActionStateScript.Build(source, entry.ActionToken)); }
+                try
+                {
+                    var tabId = _captureBroker is not null && ActiveBrowser.CoreWebView is { } view ? await _captureBroker.GetTabIdAsync(view) : null;
+                    await controller.View.CoreWebView2.ExecuteScriptAsync(ExtensionActionStateScript.Build(source, entry.ActionToken, tabId));
+                }
                 catch (Exception ex) { AppServices.Debug($"Action state unavailable: {entry.Name}: {ex.Message}"); }
             }
         };

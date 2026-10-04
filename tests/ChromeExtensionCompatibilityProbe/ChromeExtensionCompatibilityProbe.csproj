@@ -11,6 +11,11 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Models/*.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionManifestPolicy.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/ExtensionBookmarks.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/ExtensionBookmarksScript.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/ExtensionCaptureBroker.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/HostCaptureIdentity.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/ExtensionTabAudioScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionActionStateScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptsBridge.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptRuntime.cs" />

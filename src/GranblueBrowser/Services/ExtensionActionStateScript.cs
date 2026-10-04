@@ -4,7 +4,7 @@ namespace GranblueBrowser.Services;
 
 internal static class ExtensionActionStateScript
 {
-    public static string Build(string source, string token) => $$$"""
+    public static string Build(string source, string token, int? tabId = null) => $$$"""
         globalThis.__grancypherActionSource={{{JsonSerializer.Serialize(source)}}};
         (async()=>{
           if(globalThis.__grancypherActionReading)return;
@@ -13,9 +13,10 @@ internal static class ExtensionActionStateScript
           try{
             const action=chrome.action||chrome.browserAction||chrome.pageAction;
             if(!action)return;
-            const tab=(await chrome.tabs.query({})).find(t=>t.url===source);
+            const nativeId={{{JsonSerializer.Serialize(tabId)}}};
+            const tab=(await chrome.tabs.query({})).find(t=>nativeId===null?t.url===source:t.id===nativeId);
             const scope=tab?{tabId:tab.id}:{};
-            if(tab)await chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{{JsonSerializer.Serialize(token)}}},command:'target',tab}).catch(()=>{});
+            if(tab){globalThis.__grancypherSetActionTarget?.(tab);await chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{{JsonSerializer.Serialize(token)}}},command:'target',tab}).catch(()=>{});}
             const storage=chrome.storage?.session||chrome.storage?.local;
             const keys=['__grancypherActionIcon:global','__grancypherActionIcon:'+tab?.id];
             for(const method of ['setBadgeText','setBadgeBackgroundColor','setBadgeTextColor','setTitle'])

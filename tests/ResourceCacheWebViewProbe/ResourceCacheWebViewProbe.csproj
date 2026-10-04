@@ -23,6 +23,7 @@
     <Compile Include="../../src/GranblueBrowser/Services/GbfResourceContentValidator.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/GbfResourceMemoryCache.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/UserScriptService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/UserScriptAudioBridge.cs" />
     <Compile Include="../../src/GranblueBrowser/Models/UserScriptEntry.cs" />
   </ItemGroup>
 </Project>

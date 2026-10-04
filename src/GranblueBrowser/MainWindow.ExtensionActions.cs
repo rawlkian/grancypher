@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, ExtensionController> _extensionControllers = [];
     private readonly SemaphoreSlim _extensionControllerGate = new(1, 1);
     private bool _extensionHostClosed;
+    private WebView2? _captureHelperView;
+    private ExtensionCaptureBroker? _captureBroker;
+    private readonly Dictionary<int, CoreWebView2> _audioTabs = [];
 
     private async Task RefreshExtensionControllersAsync()
     {
@@ -22,6 +25,8 @@ public sealed partial class MainWindow
         {
             if (_extensionHostClosed) return;
             var entries = AppServices.Settings.Current.Extensions.Where(x => !ExtensionService.IsTarou(x) && ExtensionService.IsEffective(x)).ToArray();
+            if (entries.Length > 0) await EnsureCaptureHelperAsync();
+            if (_captureBroker is not null) await _captureBroker.StopDisabledAsync();
             foreach (var id in _extensionControllers.Keys.ToArray())
             {
                 if (entries.Any(x => x.Id == id && x.LoadedFolderPath == _extensionControllers[id].Folder)) continue;
@@ -41,7 +46,7 @@ public sealed partial class MainWindow
                     if (_extensionHostClosed) throw new ObjectDisposedException(nameof(MainWindow));
                     view.CoreWebView2.Settings.IsStatusBarEnabled = false;
                     view.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
-                    view.CoreWebView2.WebMessageReceived += async (sender, args) => await OnExtensionActionMessageAsync(entry, args);
+                    view.CoreWebView2.WebMessageReceived += async (sender, args) => await OnExtensionActionMessageAsync(entry, args, sender);
                     var url = $"chrome-extension://{entry.ExtensionId}/grancypher-compat/controller.html";
                     // EnableAsync may return before the extension resource loader
                     // is ready. Wait for a successful navigation, with bounded retries.
@@ -98,48 +103,65 @@ public sealed partial class MainWindow
 
     private async Task<string> GetExtensionPopupAsync(BrowserExtensionEntry entry)
     {
-        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        await EnsureCaptureHelperAsync();
+        var tabId = ActiveBrowser.CoreWebView is { } view ? await _captureBroker!.GetTabIdAsync(view) : null;
         var result = await ExecuteExtensionAsync(entry, $$"""
             (async()=>{
-              const tabs=await chrome.tabs.query({});const tab=tabs.find(t=>t.url==={{source}});
+              const tabs=await chrome.tabs.query({});const tab=tabs.find(t=>t.id==={{JsonSerializer.Serialize(tabId)}});
               return (chrome.action || chrome.browserAction || chrome.pageAction)?.getPopup(tab?{tabId:tab.id}:{}) ?? '';
             })()
             """);
         return result.ValueKind == JsonValueKind.String ? result.GetString() ?? string.Empty : entry.PopupPage;
     }
 
-    private async Task SetExtensionTargetAsync(BrowserExtensionEntry entry)
+    private async Task<JsonElement> SetExtensionTargetAsync(BrowserExtensionEntry entry)
     {
-        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        await EnsureCaptureHelperAsync();
+        var tabId = ActiveBrowser.CoreWebView is { } view ? await _captureBroker!.GetTabIdAsync(view) : null;
         var token = JsonSerializer.Serialize(entry.ActionToken);
-        await ExecuteExtensionAsync(entry, $$"""
+        var result = await ExecuteExtensionAsync(entry, $$"""
             (async()=>{
-              const tab=(await chrome.tabs.query({})).find(t=>t.url==={{source}});
-              if(tab)await chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{token}},command:'target',tab});
+              const tab=(await chrome.tabs.query({})).find(t=>t.id==={{JsonSerializer.Serialize(tabId)}});
+              if(tab){globalThis.__grancypherSetActionTarget(tab);await chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{token}},command:'target',tab}).catch(()=>null);}
+              return tab;
             })()
             """);
+        if (result.ValueKind == JsonValueKind.Object && ActiveBrowser.CoreWebView is { } core)
+            _audioTabs[result.GetProperty("id").GetInt32()] = core;
+        return result;
     }
 
     private async Task TriggerExtensionActionAsync(BrowserExtensionEntry entry)
     {
-        var source = JsonSerializer.Serialize(ActiveBrowser.CurrentUri?.AbsoluteUri ?? string.Empty);
+        var target = await SetExtensionTargetAsync(entry);
         var token = JsonSerializer.Serialize(entry.ActionToken);
         await ExecuteExtensionAsync(entry, $$"""
             (async()=>{
-              const tabs=await chrome.tabs.query({});
-              const tab=tabs.find(t=>t.url==={{source}}) || tabs.find(t=>t.active && !t.url?.startsWith('chrome-extension:')) || tabs[0] || {};
+              const tab={{target.GetRawText()}} || {};
               return chrome.runtime.sendMessage({type:'grancypher:extension-action',token:{{token}},command:'click',tab});
             })()
             """);
     }
 
-    private async Task OnExtensionActionMessageAsync(BrowserExtensionEntry entry, CoreWebView2WebMessageReceivedEventArgs args)
+    private async Task OnExtensionActionMessageAsync(BrowserExtensionEntry entry, CoreWebView2WebMessageReceivedEventArgs args, CoreWebView2 core)
     {
         try
         {
             if (!ExtensionService.IsEffective(entry) || args.Source != $"chrome-extension://{entry.ExtensionId}/grancypher-compat/controller.html") return;
             using var document = JsonDocument.Parse(args.WebMessageAsJson);
             var message = document.RootElement;
+            if (message.TryGetProperty("type", out var audioType) && audioType.GetString() == "grancypher:tab-audio" &&
+                message.TryGetProperty("token", out var audioToken) && audioToken.GetString() == entry.ActionToken)
+            {
+                await HandleExtensionAudioAsync(entry, core, message);
+                return;
+            }
+            if (message.TryGetProperty("type", out var bookmarkType) && bookmarkType.GetString() == "grancypher:bookmarks" &&
+                message.TryGetProperty("token", out var bookmarkToken) && bookmarkToken.GetString() == entry.ActionToken)
+            {
+                core.PostWebMessageAsJson(ExtensionBookmarks.Reply(entry, AppServices.Settings.Current.Bookmarks, message).ToJsonString());
+                return;
+            }
             if (message.TryGetProperty("type", out var portType) && portType.GetString() == "grancypher:userscript-port" &&
                 message.TryGetProperty("token", out var portToken) && portToken.GetString() == entry.ActionToken)
             {

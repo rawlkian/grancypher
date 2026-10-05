@@ -154,7 +154,7 @@ public sealed partial class ProfileManagerWindow : Window
         var name = new TextBox { Header = T("用户配置名"), Text = Label(profile), MaxLength = 48 };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(name);panel.Children.Add(new TextBlock { Text = T("仅更改显示名称，不改变用户配置目录、Cookies 或启动标识。"), TextWrapping = TextWrapping.Wrap });panel.Children.Add(error);
+        panel.Children.Add(name);panel.Children.Add(new TextBlock { Text = T("配置名不能重复。改名不会改变资料目录、Cookies 或固定标识。使用 --profile 按名称启动时，请改用新配置名。"), TextWrapping = TextWrapping.Wrap });panel.Children.Add(error);
         var dialog = Dialog("修改配置名", panel, "保存");
         dialog.PrimaryButtonClick += (_, click) => { try { AppServices.Profiles.Rename(profile, name.Text); } catch (Exception ex) { error.Text = T(ex.Message);click.Cancel = true; } };
         await dialog.ShowAsync();RefreshProfiles();

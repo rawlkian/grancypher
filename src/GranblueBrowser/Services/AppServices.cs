@@ -6,6 +6,7 @@ public static class AppServices
     private static FileStream? _profileLease;
     public static ProfileService Profiles { get; } = new(AppContext.BaseDirectory);
     public static string ProfileName { get; } = ReadProfileName();
+    public static string? ProfileSelectionError { get; private set; }
     private static string SettingsFileName => "settings.json";
     public static string ConfigurationDirectory => Profiles.ProfileDirectory(ProfileName);
     public static string DefaultDataDirectory { get; } = Path.Combine(
@@ -81,7 +82,12 @@ public static class AppServices
 
     private static string ReadProfileName()
     {
-        return Profiles.ResolveStartupProfile(Environment.GetCommandLineArgs().Skip(1));
+        try { return Profiles.ResolveStartupProfile(Environment.GetCommandLineArgs().Skip(1)); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            ProfileSelectionError = ex.Message;
+            return Profiles.StartupProfileName;
+        }
     }
 
     private static bool TryMigrateLegacySettings(string destination)

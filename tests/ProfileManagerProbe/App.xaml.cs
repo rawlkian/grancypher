@@ -65,8 +65,13 @@ public sealed partial class App : Application
             AppServices.Settings.Current.Language = AppLanguage.SimplifiedChinese;manager.RefreshAppearance();
             typeof(ProfileManagerWindow).GetMethod("CreateButton_OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager, [null, new RoutedEventArgs()]);await Task.Delay(300);
             var dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(popup => Tree(popup.Child)).OfType<ContentDialog>().First();
-            ((StackPanel)dialog.Content).Children.OfType<TextBox>().First().Text = "新增自动启动测试";
-            var primary = Tree(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton");Invoke(primary);await Task.Delay(450);
+            var createName = ((StackPanel)dialog.Content).Children.OfType<TextBox>().First();
+            createName.Text = " 主账号 ";
+            var primary = Tree(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton");Invoke(primary);await Task.Delay(100);
+            Check(launched.Count == 0 && AppServices.Profiles.List().Count == 6 &&
+                ((StackPanel)dialog.Content).Children.OfType<TextBlock>().Any(text => text.Text == "该账户配置已存在。"),
+                "duplicate name stays in the add dialog without creating or launching another profile");
+            createName.Text = "新增自动启动测试";Invoke(primary);await Task.Delay(450);
             Check(launched.Count == 1 && AppServices.Profiles.DisplayName(launched[0]) == "新增自动启动测试",
                 "creating a profile from the real manager dialog immediately calls launch with its stable identity");
             AppServices.Profiles.SetStartupProfile(current);manager.RefreshAppearance();
@@ -76,7 +81,13 @@ public sealed partial class App : Application
             var rename = (Task)typeof(ProfileManagerWindow).GetMethod("RenameAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager, [current])!;
             await Task.Delay(250);
             dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(popup => Tree(popup.Child)).OfType<ContentDialog>().First();
-            ((StackPanel)dialog.Content).Children.OfType<TextBox>().First().Text = "主账号已重命名";
+            var renameName = ((StackPanel)dialog.Content).Children.OfType<TextBox>().First();
+            renameName.Text = "远征账号";
+            Invoke(Tree(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton"));await Task.Delay(100);
+            Check(!rename.IsCompleted && AppServices.Profiles.DisplayName(current) == "主账号" &&
+                ((StackPanel)dialog.Content).Children.OfType<TextBlock>().Any(text => text.Text == "该账户配置已存在。"),
+                "duplicate rename shows an inline error and preserves the existing name");
+            renameName.Text = "主账号已重命名";
             Invoke(Tree(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton"));await rename;
             Check(AppServices.Profiles.DisplayName(current) == "主账号已重命名" && AppServices.Profiles.ProfileDirectory(current) == originalDirectory &&
                 AppServices.Profiles.StartupProfileName == current, "native rename dialog preserves data and the selected default identity");

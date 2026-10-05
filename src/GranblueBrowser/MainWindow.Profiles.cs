@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         panel.Children.Add(name);
         panel.Children.Add(new TextBlock
         {
-            Text = ProfileText("仅更改显示名称，不改变用户配置目录、Cookies 或启动标识。"), TextWrapping = TextWrapping.Wrap
+            Text = ProfileText("配置名不能重复。改名不会改变资料目录、Cookies 或固定标识。使用 --profile 按名称启动时，请改用新配置名。"), TextWrapping = TextWrapping.Wrap
         });
         panel.Children.Add(error);
         var dialog = new ContentDialog

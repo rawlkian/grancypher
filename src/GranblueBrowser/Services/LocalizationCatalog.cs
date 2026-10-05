@@ -7,6 +7,8 @@ public static partial class LocalizationService
     // Keys are the original Simplified Chinese UI strings. User content is not included here.
     private static readonly Dictionary<string, string[]> Strings = new(StringComparer.Ordinal)
     {
+        ["存在多个同名配置，请在用户配置管理中改名，或使用配置固定标识启动。"] = ["存在多個同名設定檔，請在使用者設定檔管理中改名，或使用設定檔固定識別碼啟動。", "Multiple profiles share this name. Rename them in Profile manager or launch using a profile's fixed identifier.", "同名のプロファイルが複数あります。管理画面で名前を変更するか、固定識別子で起動してください。"],
+        ["无法启动用户配置"] = ["無法啟動使用者設定檔", "Unable to launch profile", "プロファイルを起動できません"],
         ["打开新窗口"] = ["開啟新視窗", "Open new window", "新しいウィンドウを開く"],
         ["启动此配置"] = ["啟動此設定檔", "Launch profile", "このプロファイルを起動"],
         ["用户配置管理…"] = ["使用者設定檔管理…", "Manage profiles…", "プロファイルの管理…"],
@@ -282,7 +284,7 @@ public static partial class LocalizationService
         ["更改用户配置名"] = ["變更使用者設定名稱", "Rename user profile", "ユーザープロファイル名を変更"],
         ["用户配置名"] = ["使用者設定名稱", "User profile name", "ユーザープロファイル名"],
         ["用户配置名须为 1–48 个字符，不能包含控制字符。"] = ["使用者設定名稱須為 1–48 個字元，不能包含控制字元。", "Profile names must be 1–48 characters without control characters.", "プロファイル名は1～48文字で、制御文字は使用できません。"],
-        ["仅更改显示名称，不改变用户配置目录、Cookies 或启动标识。"] = ["僅變更顯示名稱，不變更使用者設定目錄、Cookie 或啟動識別。", "Only the display name changes; the profile folder, cookies and launch identifier stay unchanged.", "表示名のみ変更します。プロファイルフォルダー、Cookie、起動識別子は変わりません。"],
+        ["配置名不能重复。改名不会改变资料目录、Cookies 或固定标识。使用 --profile 按名称启动时，请改用新配置名。"] = ["設定檔名稱不能重複。改名不會變更資料目錄、Cookies 或固定識別碼。使用 --profile 依名稱啟動時，請改用新的設定檔名稱。", "Profile names must be unique. Renaming keeps the data folder, cookies and fixed identifier unchanged. When launching by name with --profile, use the new name.", "プロファイル名は重複できません。名前を変更してもデータフォルダー、Cookies、固定識別子は変わりません。--profile で名前を指定して起動する場合は、新しい名前を使用してください。"],
         ["当前配置：{0}（启动标识：{1}）。显示名称不影响用户配置目录。"] = ["目前設定：{0}（啟動識別：{1}）。顯示名稱不影響使用者設定目錄。", "Current profile: {0} (launch identifier: {1}). The display name does not affect the profile folder.", "現在のプロファイル：{0}（起動識別子：{1}）。表示名はプロファイルフォルダーに影響しません。"],
         ["配置目录已有 Cookies 资料，无法自动合并，请先检查两个目录。"] = ["設定目錄已有 Cookie 資料，無法自動合併，請先檢查兩個目錄。", "The profile folder already contains cookies. Check both folders before merging.", "プロファイルフォルダーに既存のCookieがあります。自動結合できないため、両方のフォルダーを確認してください。"],
         ["Grancypher · 资料迁移"] = ["Grancypher · 資料移轉", "Grancypher · Data transfer", "Grancypher · データ移行"],

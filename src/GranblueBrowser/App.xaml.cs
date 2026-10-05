@@ -60,6 +60,11 @@ public partial class App : Application
         try
         {
             var commandLine = Environment.GetCommandLineArgs();
+            if (AppServices.ProfileSelectionError is { } profileError)
+            {
+                await ShowProfileSelectionErrorAsync(profileError);
+                return;
+            }
             if (commandLine.Contains("--migrate-data", StringComparer.OrdinalIgnoreCase))
             {
                 await RunMigrationAsync(commandLine);
@@ -119,6 +124,32 @@ public partial class App : Application
             AppServices.Log($"App.OnLaunched failed: {ex}");
             throw;
         }
+    }
+
+    private async Task ShowProfileSelectionErrorAsync(string message)
+    {
+        var language = AppServices.Settings.Current.Language;
+        var root = new Microsoft.UI.Xaml.Controls.Grid
+        {
+            Background = (Microsoft.UI.Xaml.Media.Brush)Resources["AppSurfaceBrush"]
+        };
+        var window = new Window { Title = LocalizationService.Translate("无法启动用户配置", language), Content = root };
+        var loaded = new TaskCompletionSource();
+        root.Loaded += (_, _) => loaded.TrySetResult();
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(540, 280));
+        AppearanceService.Apply(AppServices.Settings.Current, root);
+        window.Activate();
+        await loaded.Task;
+        try
+        {
+            await new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                XamlRoot = root.XamlRoot, Title = LocalizationService.Translate("无法启动用户配置", language),
+                Content = LocalizationService.Translate(message, language),
+                CloseButtonText = LocalizationService.Translate("关闭", language), RequestedTheme = root.ActualTheme
+            }.ShowAsync();
+        }
+        finally { window.Close(); Exit(); }
     }
 
     private async Task RunMigrationAsync(string[] commandLine)

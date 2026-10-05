@@ -38,6 +38,40 @@ var startupProfiles = new ProfileService(Path.Combine(testDirectory, "startup-ap
 Check(startupProfiles.StartupProfileName == ProfileService.DefaultProfile, "missing startup preference uses initial default");
 var firstStartup = startupProfiles.CreateNamedProfile("启动配置 A", AppLanguage.SimplifiedChinese);
 var secondStartup = startupProfiles.CreateNamedProfile("启动配置 B", AppLanguage.SimplifiedChinese);
+var originalNames = startupProfiles.List().ToArray();
+Check(startupProfiles.ResolveStartupProfile(["--profile", "  启动配置 A  "]) == firstStartup &&
+    startupProfiles.ResolveStartupProfile(["--profile", "启动配置 b"]) == secondStartup &&
+    startupProfiles.List().SequenceEqual(originalNames), "CLI display names with spaces and case differences resolve existing identities without creating profiles");
+Check(!Directory.Exists(Path.Combine(startupData, "Profiles", "启动配置 A")), "display-name launch does not create a shadow directory");
+Reject(() => startupProfiles.CreateNamedProfile(" 启动配置 a ", AppLanguage.English), "named creation rejects duplicate names after trimming and ignoring case");
+Reject(() => startupProfiles.Rename(secondStartup, "启动配置 A"), "rename rejects another profile's display name");
+Reject(() => startupProfiles.Rename(secondStartup, firstStartup), "rename rejects another profile's fixed identity");
+Reject(() => startupProfiles.CreateNamedProfile("默认配置", AppLanguage.English), "initial translated display name cannot be duplicated");
+startupProfiles.Rename(firstStartup, " 启动配置 a ");
+Check(startupProfiles.DisplayName(firstStartup) == "启动配置 a", "same profile may keep its own name with normalized whitespace and casing");
+var legacyName = "LegacyLaunch";
+startupProfiles.Create(legacyName, AppLanguage.English);
+startupProfiles.Rename(legacyName, "旧配置 / 游戏");
+Check(startupProfiles.ResolveStartupProfile(["--profile", "旧配置 / 游戏"]) == legacyName &&
+    startupProfiles.ResolveStartupProfile(["--profile", "legacylaunch"]) == legacyName,
+    "renamed legacy profiles accept both display label and original launch identity");
+Reject(() => startupProfiles.CreateNamedProfile("LegacyLaunch", AppLanguage.English), "creation cannot shadow a renamed legacy identity");
+var testIdentity = startupProfiles.CreateNamedProfile("Test", AppLanguage.English);
+Reject(() => startupProfiles.Create("test", AppLanguage.English), "legacy creation cannot duplicate a named profile's display label");
+Check(startupProfiles.ResolveStartupProfile(["--profile", "test"]) == testIdentity, "reported Test launch opens the existing named profile");
+var oldShadow = Path.Combine(startupData, "Profiles", "Test");Directory.CreateDirectory(oldShadow);
+File.WriteAllText(Path.Combine(oldShadow, "settings.json"), "{}");
+Reject(() => startupProfiles.ResolveStartupProfile(["--profile", "Test"]), "already duplicated display names fail safely rather than choosing the wrong account");
+Check(startupProfiles.ResolveStartupProfile(["--profile", testIdentity]) == testIdentity, "fixed identity remains an unambiguous recovery option for older duplicate labels");
+startupProfiles.Rename("Test", "旧的空白配置");
+Check(startupProfiles.ResolveStartupProfile(["--profile", "Test"]) == testIdentity, "renaming the old shadow restores display-name launch to the intended profile");
+var concurrent = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+{
+    try { return new ProfileService(Path.Combine(testDirectory, "startup-app"), startupData).CreateNamedProfile("并发新增", AppLanguage.English); }
+    catch (Exception ex) when (ex is IOException or InvalidOperationException) { return null; }
+})));
+Check(concurrent.Count(result => result is not null) == 1 && startupProfiles.List().Count(profile => startupProfiles.DisplayName(profile) == "并发新增") == 1,
+    "concurrent profile creation cannot publish duplicate display names");
 using (startupProfiles.AcquireLease(firstStartup)) startupProfiles.SetStartupProfile(firstStartup);
 Check(new ProfileService(Path.Combine(testDirectory, "startup-app"), startupData).StartupProfileName == firstStartup,
     "default selection persists and allows an active profile");

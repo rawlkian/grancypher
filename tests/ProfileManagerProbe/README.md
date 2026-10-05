@@ -9,3 +9,5 @@ dotnet run --project tests/ProfileManagerProbe -r win-x64
 ```
 
 The launch callback records profile identities instead of starting real browser processes. No installed profile data or account cookies are read or changed. Default startup selection and persistence are covered by `tests/ProfileLocalizationProbe`.
+
+The real add and rename dialogs also reject duplicate labels with inline errors. Retrying with a unique label succeeds and creation launches only once.

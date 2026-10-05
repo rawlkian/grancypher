@@ -72,9 +72,45 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         {
             if (!values[index].Equals("--profile", StringComparison.OrdinalIgnoreCase)) continue;
             var name = values[index + 1].Trim();
-            if (IsValidName(name)) return ResolveName(name);
+            return ResolveProfileArgument(name);
         }
         return StartupProfileName;
+    }
+
+    public string ResolveProfileArgument(string name)
+    {
+        name = ValidateDisplayName(name);
+        var profiles = List();
+        var identity = profiles.FirstOrDefault(profile => profile.Equals(name, StringComparison.OrdinalIgnoreCase));
+        // Explicit generated identities remain usable when older labels are duplicated.
+        if (identity is not null && (identity == DefaultProfile ||
+            identity.StartsWith("Account_", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(identity[8..], "N", out _))) return identity;
+        var matches = profiles.Where(profile => MatchesDisplayName(profile, name)).ToArray();
+        if (matches.Length > 1)
+            throw new InvalidOperationException("存在多个同名配置，请在用户配置管理中改名，或使用配置固定标识启动。");
+        if (matches.Length == 1) return matches[0];
+        return identity ?? ResolveName(name);
+    }
+
+    private bool MatchesProfileName(string profile, string name)
+    {
+        if (profile.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+        return MatchesDisplayName(profile, name);
+    }
+
+    private bool MatchesDisplayName(string profile, string name)
+    {
+        var label = ReadLocation(profile).DisplayName;
+        if (label is not null) return label.Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
+        return profile == DefaultProfile ? Enum.GetValues<AppLanguage>().Any(language =>
+            LocalizationService.Translate("默认配置", language).Equals(name, StringComparison.OrdinalIgnoreCase)) :
+            profile.Equals(name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void EnsureUniqueDisplayName(string label, string? except = null)
+    {
+        if (List().Any(profile => !profile.Equals(except, StringComparison.OrdinalIgnoreCase) && MatchesProfileName(profile, label)))
+            throw new InvalidOperationException("该账户配置已存在。");
     }
     public static bool IsValidName(string name) => name.Length is > 0 and <= 48 &&
         name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') &&
@@ -149,6 +185,14 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     {
         name = ResolveName(name);
         displayName = ValidateDisplayName(displayName);
+        using var registryLease = AcquireStartupLease();
+        using var profileLease = AcquireLease(name);
+        EnsureUniqueDisplayName(displayName, name);
+        RenameCore(name, displayName);
+    }
+
+    private void RenameCore(string name, string displayName)
+    {
         var location = ReadLocation(name);
         location.DisplayName = displayName;
         // Labels do not change the identity used by processes, leases or folders.
@@ -166,11 +210,11 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     public string CreateNamedProfile(string displayName, AppLanguage language)
     {
         displayName = ValidateDisplayName(displayName);
-        if (List().Any(profile => (DisplayName(profile) ?? profile).Equals(displayName, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("该账户配置已存在。");
+        using var registryLease = AcquireStartupLease();
+        EnsureUniqueDisplayName(displayName);
         var identity = "Account_" + Guid.NewGuid().ToString("N");
-        Create(identity, language);
-        Rename(identity, displayName);
+        CreateCore(identity, language);
+        RenameCore(identity, displayName);
         return identity;
     }
 
@@ -536,6 +580,13 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     public void Create(string name, AppLanguage language)
     {
         name = ResolveName(name.Trim());
+        using var registryLease = AcquireStartupLease();
+        EnsureUniqueDisplayName(name);
+        CreateCore(name, language);
+    }
+
+    private void CreateCore(string name, AppLanguage language)
+    {
         if (List().Contains(name, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("该账户配置已存在。");
         using var lease = AcquireLease(name, exclusive: true);
         var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };

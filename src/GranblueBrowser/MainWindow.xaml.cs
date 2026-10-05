@@ -52,6 +52,8 @@ public sealed partial class MainWindow : Window
     private PointInt32 _lastObservedPosition;
     private double _splitLeftWidthDip;
     private double _splitRightWidthDip;
+    private int _splitTransitionRevision;
+    private bool _splitFitRequested;
     private int? _pendingSplitFitWidth;
     private uint? _splitPointerId;
     private PointInt32 _splitStartCursor;
@@ -62,6 +64,7 @@ public sealed partial class MainWindow : Window
     {
         AppServices.Log("MainWindow constructor entered.");
         InitializeComponent();
+        TarouNotificationAudio.PlayRequested += OnTarouNotificationSound;
         InitializeSidebarDividers();
         SecondaryBrowser.IsSecondaryPane = true;
         ApplyColorfulSidebarIcons();
@@ -122,12 +125,16 @@ public sealed partial class MainWindow : Window
             _startupUpdateCancellation.Dispose();
             _sidebarMinimumSize.Dispose();
             AppServices.Debug("Main window closing.");
+            _profileManagerWindow?.Close();
             _windowSnap.Dispose();
             _mouseShortcuts.Dispose();
             DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
             AppServices.Extensions.Changed -= OnExtensionsChanged;
             _extensionHostClosed = true;
+            TarouNotificationAudio.PlayRequested -= OnTarouNotificationSound;
+            _notificationAudioView?.Close();
+            BrowserPopupService.ExtensionWindowEvent -= OnExtensionWindowEvent;
             _extensionVisualTimer?.Stop();
             AppServices.Extensions.UserScriptMessageHandler = null;
             _captureHelperView?.Close();
@@ -156,6 +163,7 @@ public sealed partial class MainWindow : Window
     private void ApplyColorfulSidebarIcons()
     {
         AccountsButton.Content = ColorfulIcons.Create(SidebarIconKind.Accounts);
+        NewWindowButton.Content = ColorfulIcons.Create(SidebarIconKind.NewWindow);
         BookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.Bookmarks);
         AddBookmarkButton.Content = ColorfulIcons.Create(SidebarIconKind.Favorite);
         OverflowBookmarksButton.Content = ColorfulIcons.Create(SidebarIconKind.More);
@@ -205,7 +213,7 @@ public sealed partial class MainWindow : Window
         LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(settings.SidebarWidth) : new GridLength(1, GridUnitType.Star);
         RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(settings.SidebarWidth);
         foreach (var button in new Control[] { BookmarksButton, AddBookmarkButton, OverflowBookmarksButton,
-            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, SettingsButton,
+            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, NewWindowButton, SettingsButton,
             MoreButton, QuickAccessButton, BackButton, ReloadButton, HomeButton }) ScaleSidebarButton(button);
         foreach (var button in _toolButtons.Where(x => x.Key.StartsWith("extension:")).Select(x => x.Value)) ScaleSidebarButton(button, 14);
         BookmarkSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 3 * SidebarScale);
@@ -222,6 +230,7 @@ public sealed partial class MainWindow : Window
         AccountsFlyout.Placement = placement;
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
+        _profileManagerWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
         _floatingBookmarks?.RefreshBookmarks();
     }
@@ -304,6 +313,7 @@ public sealed partial class MainWindow : Window
                 ? "取消窗口置顶；右键设置太郎" : "窗口置顶；右键设置太郎");
         LocalizationService.Apply(RootGrid, settings.Language);
         _settingsWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _profileManagerWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _bookmarkManagerWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _aboutWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _floatingBookmarks?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
@@ -429,6 +439,7 @@ public sealed partial class MainWindow : Window
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
         _bookmarkManagerWindow?.RefreshAppearance();
+        _profileManagerWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
         await AppServices.Settings.SaveAsync();
     }
@@ -667,7 +678,7 @@ public sealed partial class MainWindow : Window
 
     private async void FitWindowToGameContent(object? sender, GameSizeChangedEventArgs e)
     {
-        var alwaysFit = e.AlwaysFit;
+        var alwaysFit = e.AlwaysFit || _splitFitRequested;
         if ((!alwaysFit && !AppServices.Settings.Current.AutoCropGameContentOnPageLoad) ||
             _fittingOnDemand || _identityDialogPanes.Count != 0) return;
         var revision = ++_fitRevision;
@@ -691,6 +702,7 @@ public sealed partial class MainWindow : Window
         if (SecondaryBrowser.Visibility == Visibility.Visible &&
             Math.Abs((SecondaryBrowser.LastGameContentWidth ?? 0) - (secondaryWidth ?? 0)) > 1.5) return;
         ResizeToKnownGameWidths(requireBothInSplit: true);
+        _splitFitRequested = false;
     }
 
     private async Task<bool> ReapplyVisibleGameCropsAsync()
@@ -737,11 +749,11 @@ public sealed partial class MainWindow : Window
         if (PrimaryBrowser.Visibility == Visibility.Visible &&
             PrimaryBrowser.LastGameContentWidth is { } primaryContent &&
             PrimaryBrowser.LastGameViewportWidth is { } primaryViewport)
-            primaryCorrectionDip = primaryContent - primaryViewport;
+            primaryCorrectionDip = (primaryContent - primaryViewport) * PrimaryBrowser.ActualWidth / primaryViewport;
         if (SecondaryBrowser.Visibility == Visibility.Visible &&
             SecondaryBrowser.LastGameContentWidth is { } secondaryContent &&
             SecondaryBrowser.LastGameViewportWidth is { } secondaryViewport)
-            secondaryCorrectionDip = secondaryContent - secondaryViewport;
+            secondaryCorrectionDip = (secondaryContent - secondaryViewport) * SecondaryBrowser.ActualWidth / secondaryViewport;
         var correctionDip = primaryCorrectionDip + secondaryCorrectionDip;
         // Measure the deficit inside each live WebView. Fixed sidebar/window-border
         // allowances vary with DPI and can alternately leave black space or clip content.
@@ -846,13 +858,43 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SplitButton_OnClick(object sender, RoutedEventArgs e)
+    private async void SplitButton_OnClick(object sender, RoutedEventArgs e)
     {
         var enabled = SplitButton.IsChecked == true;
+        var transition = ++_splitTransitionRevision;
+        ++_fitRevision;
+        SplitViewSizing.InitialFit? initialFit = null;
+        if (enabled && (PrimaryBrowser.Visibility != Visibility.Visible || SecondaryBrowser.Visibility != Visibility.Visible))
+        {
+            var source = ActiveBrowser;
+            var measuredWindowWidth = AppWindow.Size.Width;
+            var measuredPaneWidth = source.ActualWidth;
+            var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1;
+            try
+            {
+                // Measure before halving the viewport: mobile layouts may adapt immediately.
+                if (await source.ReapplyGameCropAsync() && source.LastGameContentWidth is { } content &&
+                    source.LastGameViewportWidth is { } viewport && AppWindow.Size.Width == measuredWindowWidth &&
+                    !_isFullScreen && _presenter?.State == OverlappedPresenterState.Restored)
+                    initialFit = SplitViewSizing.Measure(measuredWindowWidth, measuredPaneWidth, content, viewport, scale, 8);
+            }
+            catch (Exception ex) { AppServices.Log($"Could not measure game before opening split view: {ex}"); }
+            if (transition != _splitTransitionRevision || SplitButton.IsChecked != true) return;
+            _splitFitRequested = initialFit is not null || source.CurrentUri?.Host == "game.granbluefantasy.jp";
+            if (initialFit is { } fit)
+            {
+                _pendingSplitFitWidth = fit.WindowWidth;
+                AppWindow.Resize(new SizeInt32(fit.WindowWidth, AppWindow.Size.Height));
+            }
+        }
         AppServices.Settings.Current.StartInSplitView = enabled;
         SetSplitView(enabled);
+        if (initialFit is { } measuredFit)
+            SetSplitWidths(measuredFit.PaneTotalDip / 2, measuredFit.PaneTotalDip);
+        if (enabled && _splitFitRequested)
+            FitWindowToGameContent(this, new GameSizeChangedEventArgs(alwaysFit: true));
         _ = AppServices.Settings.SaveAsync();
-        StatusText.Text = enabled ? "双窗已开启；可点击重新适配调整窗口宽度" : "双窗已关闭";
+        StatusText.Text = enabled ? "双窗已开启" : "双窗已关闭";
     }
 
     private void SetSplitView(bool enabled)
@@ -864,6 +906,10 @@ public sealed partial class MainWindow : Window
         var newPaneAddress = source?.CurrentUri?.AbsoluteUri ?? AppServices.Settings.Current.HomeUrl;
         if (!enabled)
         {
+            ++_splitTransitionRevision;
+            ++_fitRevision;
+            _splitFitRequested = false;
+            _pendingSplitFitWidth = null;
             _splitLeftWidthDip = 0;
             _splitRightWidthDip = 0;
             PrimaryColumn.Width = new GridLength(1, GridUnitType.Star);
@@ -1658,12 +1704,15 @@ public sealed partial class MainWindow : Window
         _settingsWindow.SettingsSaved += async restartRequired =>
         {
             await AppServices.Settings.SaveAsync();
+            AppServices.BrowserAudio.SetMuted(AppServices.Settings.Current.MuteGameWindows);
             var extensionFailure = false;
             try { await AppServices.Extensions.ApplyExperimentalStateAsync(ActiveBrowser.Profile ?? PrimaryBrowser.Profile); }
             catch (Exception ex) { extensionFailure = true; AppServices.Log($"Some extensions could not apply settings: {ex}"); }
             RefreshExtensionButtons();
             await PrimaryBrowser.RefreshUserScriptsAsync();
             await SecondaryBrowser.RefreshUserScriptsAsync();
+            if (PrimaryBrowser.CoreWebView is { } primary) await TarouNotificationAudio.RegisterAsync(primary);
+            if (SecondaryBrowser.CoreWebView is { } secondary) await TarouNotificationAudio.RegisterAsync(secondary);
             await PrimaryBrowser.RefreshShortcutsAsync();
             await SecondaryBrowser.RefreshShortcutsAsync();
             await PrimaryBrowser.RefreshInteractionSettingsAsync();
@@ -1675,6 +1724,7 @@ public sealed partial class MainWindow : Window
                 FitWindowToGameContent(this, new GameSizeChangedEventArgs(alwaysFit: false));
             UpdateBookmarkBar();
             _bookmarkManagerWindow?.RefreshAppearance();
+            _profileManagerWindow?.RefreshAppearance();
             RefreshPinnedBookmarks();
             StatusText.Text = restartRequired
                 ? "设置已应用；部分更改将在重启程序后生效。"

@@ -27,6 +27,7 @@ public static class AppServices
     public static GbfResourceCacheService ResourceCache { get; private set; } =
         new(DefaultCacheDirectory);
     public static ExtensionService Extensions { get; } = new();
+    public static BrowserAudioService BrowserAudio { get; } = new();
 
     public static async Task InitializeAsync()
     {
@@ -80,14 +81,7 @@ public static class AppServices
 
     private static string ReadProfileName()
     {
-        var arguments = Environment.GetCommandLineArgs();
-        for (var index = 1; index < arguments.Length - 1; index++)
-        {
-            if (!arguments[index].Equals("--profile", StringComparison.OrdinalIgnoreCase)) continue;
-            var name = arguments[index + 1].Trim();
-            if (ProfileService.IsValidName(name)) return Profiles.ResolveName(name);
-        }
-        return "Default";
+        return Profiles.ResolveStartupProfile(Environment.GetCommandLineArgs().Skip(1));
     }
 
     private static bool TryMigrateLegacySettings(string destination)

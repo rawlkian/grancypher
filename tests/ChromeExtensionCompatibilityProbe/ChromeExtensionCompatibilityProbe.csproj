@@ -16,6 +16,7 @@
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionCaptureBroker.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/HostCaptureIdentity.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionTabAudioScript.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/ExtensionWindowsScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionActionStateScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptsBridge.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionUserScriptRuntime.cs" />

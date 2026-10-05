@@ -2,6 +2,8 @@ namespace GranblueBrowser.Models;
 
 public sealed class AppSettings
 {
+    public bool MuteGameWindows { get; set; }
+    public BrowserUserAgentMode UserAgentMode { get; set; } = BrowserUserAgentMode.Default;
     public bool CheckForUpdatesOnStartup { get; set; } = true;
     public string SkippedStartupUpdateVersion { get; set; } = string.Empty;
     public const string DefaultHomeUrl = "https://game.granbluefantasy.jp/#mypage";
@@ -88,6 +90,7 @@ public sealed class AppSettings
     public List<BrowserExtensionEntry> Extensions { get; set; } = [];
     public bool ChromeExtensionsEnabled { get; set; }
     public bool SilentDebuggerExtensionApiEnabled { get; set; } = true;
+    public BrowserGraphicsBackend GraphicsBackend { get; set; } = BrowserGraphicsBackend.Default;
     public List<string> ToolOrder { get; set; } = [];
     public List<string> HiddenTools { get; set; } = [];
     public List<Bookmark> Bookmarks { get; set; } =
@@ -99,6 +102,7 @@ public sealed class AppSettings
 }
 
 public enum BookmarkBarMode { Integrated, Floating, Top, Bottom }
+public enum BrowserGraphicsBackend { Default, Direct3D11, OpenGL }
 public enum SidebarSection { Bookmarks, Tools, Navigation }
 public enum BookmarkFloatSide { Opposite, Left, Right }
 public enum BookmarkFloatDisplay { Icons, Full }

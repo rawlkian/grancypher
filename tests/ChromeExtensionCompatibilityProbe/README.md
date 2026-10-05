@@ -12,6 +12,8 @@ It verifies actual native loading and permissions, unchanged source files, stabl
 
 The production `ExtensionService` is also exercised against the native profile: add, re-enable after editing permissions while disabled, experimental master switch, reload and removal. UI popup cleanup is recorded by a test adapter; toolbar persistence and localization are covered by `ProfileLocalizationProbe`.
 
+The worker matrix also loads and restores classic/module service workers at the extension root and in a nested directory, each with a relative dependency and independent extension identity. This checks the production wrapper import paths and preserves the registered worker URL and original source files.
+
 Optionally add an unpacked **Tampermonkey 5.4.1** directory:
 
 ```powershell

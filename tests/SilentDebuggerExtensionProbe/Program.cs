@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Diagnostics;
 using GranblueBrowser.Services;
+using GranblueBrowser.Models;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -25,6 +26,16 @@ internal sealed class ProbeApplication : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var enabled = Environment.GetCommandLineArgs().Contains("--enabled");
+        var arguments = Environment.GetCommandLineArgs();
+        var graphicsIndex = Array.IndexOf(arguments, "--graphics");
+        var graphics = graphicsIndex < 0 ? BrowserGraphicsBackend.Default
+            : arguments.ElementAtOrDefault(graphicsIndex + 1) switch
+            {
+                "default" => BrowserGraphicsBackend.Default,
+                "d3d11" => BrowserGraphicsBackend.Direct3D11,
+                "gl" => BrowserGraphicsBackend.OpenGL,
+                _ => throw new ArgumentException("Expected --graphics default, d3d11 or gl")
+            };
         var root = Path.Combine(Path.GetTempPath(), "Grancypher-SilentDebuggerProbe-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var page = new WebView2();
@@ -41,10 +52,12 @@ internal sealed class ProbeApplication : Application
                 await settings.LoadAsync();
                 if (!settings.Current.SilentDebuggerExtensionApiEnabled) throw new Exception("Expected default on");
                 settings.Current.SilentDebuggerExtensionApiEnabled = enabled;
+                settings.Current.GraphicsBackend = graphics;
                 await settings.SaveAsync();
                 var restored = new SettingsService(root);
                 await restored.LoadAsync();
                 if (restored.Current.SilentDebuggerExtensionApiEnabled != enabled) throw new Exception("Setting not restored");
+                if (restored.Current.GraphicsBackend != graphics) throw new Exception("Graphics setting not restored");
                 // The experiment must also work when the general extensions switch is off (Tarou).
                 if (restored.Current.ChromeExtensionsEnabled) throw new Exception("General extension support unexpectedly enabled");
                 var environment = await new BrowserEnvironmentService(Path.Combine(root, "profile"), Path.Combine(root, "cache"), restored).GetAsync();
@@ -79,6 +92,25 @@ internal sealed class ProbeApplication : Application
                 if (commandLine.Contains("--silent-debugger-extension-api") != enabled || !commandLine.Contains("--disk-cache-dir"))
                     throw new Exception("Unexpected actual browser arguments: " + commandLine);
                 Console.WriteLine($"PASS: saved setting and real browser switch (enabled={enabled}); runtime={environment.BrowserVersionString}");
+                var expectedAngle = graphics switch
+                {
+                    BrowserGraphicsBackend.Direct3D11 => "--use-angle=d3d11",
+                    BrowserGraphicsBackend.OpenGL => "--use-angle=gl",
+                    _ => ""
+                };
+                if (expectedAngle.Length == 0 ? commandLine.Contains("--use-angle") : !commandLine.Contains(expectedAngle))
+                    throw new Exception("Unexpected graphics argument: " + commandLine);
+                Console.WriteLine($"PASS: production environment uses saved graphics choice ({graphics}), preserves cache/debugger arguments.");
+                if (arguments.Contains("--graphics-only"))
+                {
+                    await Navigate(page.CoreWebView2, "about:blank");
+                    Console.WriteLine("Actual isolated WebGL renderer: " + await page.CoreWebView2.ExecuteScriptAsync("""
+                        (()=>{const gl=document.createElement('canvas').getContext('webgl');
+                          if(!gl)return 'WebGL unavailable';const ext=gl.getExtension('WEBGL_debug_renderer_info');
+                          return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);})()
+                        """));
+                    return;
+                }
                 var folder = Path.Combine(root, "extension");
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(Path.Combine(folder, "manifest.json"), """

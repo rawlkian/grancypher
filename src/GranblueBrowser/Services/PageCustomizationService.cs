@@ -65,6 +65,13 @@ public static class PageCustomizationService
                 *:has(+ * > #mobage-game-container) {
                     display: none !important;
                 }
+                *:has(+ * > #gree-game-container) {
+                    display: none !important;
+                }
+                /* Mobile pages can render the game directly without a platform container. */
+                body:has(> #wrapper), body > #wrapper {
+                    margin-left: 0 !important;
+                }
                 #gree-game-container, .slide-menu,
                 .SdEyhW_kE0xoDznTZ5Wr-:nth-of-type(2) {
                     margin-left: 0 !important;
@@ -83,15 +90,19 @@ public static class PageCustomizationService
             }
 
             let reportedWidth = 0;
+            const gameContainer = () => {
+                const wrapper = document.getElementById('wrapper');
+                return wrapper?.closest('#mobage-game-container, #gree-game-container') || wrapper;
+            };
             const apply = (notify = true) => {
-                const game = document.getElementById('mobage-game-container');
+                const game = gameContainer();
                 const panel = game?.parentElement;
                 const menu = panel?.previousElementSibling;
                 if (!game || !panel) return false;
 
                 const gameRect = game.getBoundingClientRect();
                 let cropped = gameRect.left <= 2;
-                if (menu && menu.parentElement === panel.parentElement) {
+                if (game.id !== 'wrapper' && menu && menu.parentElement === panel.parentElement) {
                     const menuRect = menu.getBoundingClientRect();
                     if (menuRect.width >= 40 && menuRect.width <= 100 &&
                         gameRect.left >= menuRect.right - 2) {
@@ -120,7 +131,7 @@ public static class PageCustomizationService
             // The game changes CSS zoom for its Size setting. GranBlue POPUP
             // reads the same zoom on resize; observe the zoom style as well so
             // this still works when WebView2 does not emit a window resize.
-            const zoomHostSelector = '#mobage-game-container, #gree-game-container, .slide-menu';
+            const zoomHostSelector = '#mobage-game-container, #gree-game-container, .slide-menu, #wrapper';
             let zoomElements = [];
             let lastZoom = null;
             let lastGameWidth = null;
@@ -190,8 +201,8 @@ public static class PageCustomizationService
             window.addEventListener('popstate', clearSizeRequest);
 
             function gameWidth() {
-                const game = document.getElementById('mobage-game-container');
-                const wrapper = game?.querySelector('#wrapper');
+                const game = gameContainer();
+                const wrapper = game?.id === 'wrapper' ? game : game?.querySelector('#wrapper');
                 if (!game || !wrapper) return null;
                 // Measure the actual game content. Host window chrome is accounted for
                 // separately, so only one CSS pixel is needed for fractional rounding.
@@ -215,6 +226,9 @@ public static class PageCustomizationService
 
     public static async Task<GameViewportSize?> ReapplyAsync(CoreWebView2 webView)
     {
+        // Repair a loaded document too, including mobile layouts without a platform container.
+        // The script is idempotent, so this does not install duplicate timers or listeners.
+        await webView.ExecuteScriptAsync(GameViewportScript);
         var result = await webView.ExecuteScriptAsync("""
             (() => {
                 const content = window.__grancypherFitGame?.();

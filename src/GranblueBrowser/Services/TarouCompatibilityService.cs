@@ -19,6 +19,7 @@ internal static class TarouCompatibilityService
     public static void Prepare(BrowserExtensionEntry entry)
     {
         if (!entry.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase)) return;
+        TarouNotificationAudioPatch.Prepare(entry);
         var path = Path.Combine(entry.FolderPath, "background.js");
         var source = File.ReadAllText(path);
         if (source.Contains(Marker, StringComparison.Ordinal)) return;

@@ -34,6 +34,7 @@ public sealed class BrowserExtensionEntry
     public bool IsLoading { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string ActionToken { get; set; } = string.Empty;
+    public string NotificationAudioToken { get; set; } = string.Empty;
 }
 
 public enum ExtensionSiteAccess { RequestedSites, SelectedSites, NoSites }

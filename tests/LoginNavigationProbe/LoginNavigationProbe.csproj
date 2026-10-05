@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Services/PageCustomizationService.cs" Link="PageCustomizationService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/SplitViewSizing.cs" Link="SplitViewSizing.cs" />
     <Content Include="fixtures/*.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

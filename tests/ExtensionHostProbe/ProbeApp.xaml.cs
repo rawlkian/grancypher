@@ -19,6 +19,7 @@ public partial class App : GranblueBrowser.App
         try
         {
             if (!AppServices.ProfileName.StartsWith("codex-extension-host-") || !AppServices.ProfileName.EndsWith("-probe")) throw new Exception("An isolated --profile codex-extension-host-*-probe is required");
+            if (Environment.GetCommandLineArgs().Contains("--solomonis-probe")) { await RunSolomonisHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--custom-cursor-probe")) { await RunCustomCursorProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--bookmarks-probe")) { await RunBookmarksHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--menu-audio-probe")) { await RunSidebarMenuAudioProbeAsync(); return; }

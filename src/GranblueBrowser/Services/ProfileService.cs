@@ -23,6 +23,59 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grancypher");
     private string ProfileRoot => Path.Combine(_dataDirectory, "Profiles");
     public const string DefaultProfile = "Default";
+    private string StartupProfilePath => Path.Combine(_dataDirectory, "startup-profile.json");
+
+    public string StartupProfileName
+    {
+        get
+        {
+            try
+            {
+                if (!File.Exists(StartupProfilePath)) return DefaultProfile;
+                using var document = JsonDocument.Parse(File.ReadAllText(StartupProfilePath));
+                var name = document.RootElement.GetProperty("Profile").GetString();
+                if (name is not null && IsValidName(name))
+                    return List().FirstOrDefault(profile => profile.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? DefaultProfile;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
+            return DefaultProfile;
+        }
+    }
+
+    private FileStream AcquireStartupLease()
+    {
+        var folder = Path.Combine(_dataDirectory, ".profile-locks");
+        Directory.CreateDirectory(folder);
+        return new FileStream(Path.Combine(folder, "startup-profile.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    public void SetStartupProfile(string name)
+    {
+        name = ResolveName(name);
+        using var registryLease = AcquireStartupLease();
+        using var profileLease = AcquireLease(name); // Excludes concurrent profile deletion; active profiles are allowed.
+        if (!List().Contains(name, StringComparer.OrdinalIgnoreCase)) throw new FileNotFoundException("账户配置不存在。");
+        Directory.CreateDirectory(_dataDirectory);
+        var temporary = StartupProfilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new { Profile = name }));
+            File.Move(temporary, StartupProfilePath, true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    public string ResolveStartupProfile(IEnumerable<string> arguments)
+    {
+        var values = arguments.ToArray();
+        for (var index = 0; index < values.Length - 1; index++)
+        {
+            if (!values[index].Equals("--profile", StringComparison.OrdinalIgnoreCase)) continue;
+            var name = values[index + 1].Trim();
+            if (IsValidName(name)) return ResolveName(name);
+        }
+        return StartupProfileName;
+    }
     public static bool IsValidName(string name) => name.Length is > 0 and <= 48 &&
         name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') &&
         !new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -536,7 +589,9 @@ public sealed class ProfileService(string directory, string? dataDirectory = nul
     public void Delete(string name, bool deleteCache = false)
     {
         name = ResolveName(name);
-        if (name == DefaultProfile) throw new InvalidOperationException("默认配置不能删除。");
+        using var registryLease = AcquireStartupLease();
+        if (name == DefaultProfile || name.Equals(StartupProfileName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("默认配置不能删除。");
         MigrateLegacyProfile(name);
         using var lease = AcquireLease(name, exclusive: true);
         var source = SettingsPath(name);

@@ -32,9 +32,19 @@
 
 支持 callback 和 Promise；查询错误通过 callback 期间的 `runtime.lastError` 或 Promise 拒绝返回。`search` 的字符串查询按标题和网址搜索，对象中的 `title`、`url` 为精确匹配。修改书签的方法目前返回只读错误；原书签数据未记录创建时间，`getRecent` 返回明确的未支持错误。书签变更事件尚未桥接，插件可重新读取获取最新数据。采用 [Chrome bookmarks API](https://developer.chrome.com/docs/extensions/reference/api/bookmarks)，无需针对插件名称或身份单独适配。
 
+## 插件创建的窗口
+
+标准 `chrome.windows.create` / `get` / `getCurrent` / `getLastFocused` / `getAll` / `update` / `remove` 通过已校验的插件控制页进入宿主；支持 Promise、callback 和 callback 期间的 `runtime.lastError`。后台与插件页面使用同一接口，不按插件名称、ID 或私有配置适配。支持单网页的 normal / popup 窗口、位置与尺寸、焦点请求、正常／最小化／最大化状态、`populate` 及 `getAll` 的 `windowTypes` 筛选。
+
+窗口对象保留对应网页的原生 `windowId` / `tabId`，可以继续用于 `tabs.get`、`tabs.query` 和消息发送；标签中的 URL、标题等信息仍由 Chromium 按调用插件权限提供。`onCreated`、`onBoundsChanged`、`onRemoved`、`onFocusChanged` 来自真实 WinUI 窗口生命周期，事件广播不携带其它插件有权读取的标签详情。插件停用、移除或重载时，连同其创建的 HTTP(S) / about:blank 临时窗口一起关闭。旧令牌和停用期间尚未完成的创建请求会被拒绝。
+
+兼容范围为当前主窗口和通过此接口创建的宿主窗口。一个宿主窗口当前只承载一个网页，不提供 Chrome 的多标签窗口模型；一次创建多个 URL、移动现有 tab 到新窗口、隐身、`setSelfAsOpener`、fullscreen、drawAttention 等尚未实现的选项明确返回错误。未传 URL 时打开 about:blank。其它宿主窗口、浏览器内部页面和 WebView2 的全部 tabs 能力不因此变为 Chrome 等价实现。焦点切换仍受 Windows 前台窗口规则影响。参见 [Chrome windows API](https://developer.chrome.com/docs/extensions/reference/api/windows)。
+
+模块后台包装入口使用明确的相对 import 路径，支持入口在插件根目录或子目录，并保留原后台文件的相对依赖；恢复已注册 worker 时保留包装入口 URL。适配写入加载副本，原插件源码不变。Solomonis 的原因与全链路验证见 [检查报告](Solomonis-Extension-Compatibility.md)。
+
 ## 标签页音频与静音
 
-`chrome.tabs.update(tabId, { muted })` 现在同步到对应 Grancypher 网页的真实 WebView2 音频输出，`tabs.get` / `tabs.query` 读取相应 `audible` 与 `mutedInfo`。标签页通过 Chromium 的 target ID 对应到宿主网页，同网址的双网页也不会混淆。其它 tabs / windows 能力仍由 WebView2 提供；音频字段的 `tabs.onUpdated` 事件尚未桥接。
+`chrome.tabs.update(tabId, { muted })` 现在同步到对应 Grancypher 网页的真实 WebView2 音频输出，`tabs.get` / `tabs.query` 读取相应 `audible` 与 `mutedInfo`。标签页通过 Chromium 的 target ID 对应到宿主网页，同网址的双网页也不会混淆。窗口接口按上一节桥接；其它 tabs 能力仍由 WebView2 提供，音频字段的 `tabs.onUpdated` 事件尚未桥接。
 
 声明并获准 `tabCapture` 的扩展在用户点击工具区入口后，可以通过标准 `getMediaStreamId` → `getUserMedia` 获取真实网页音频，或通过 `tabCapture.capture({audio:true,video:false}, callback)` 获取流；保留 callback / Promise 和 `runtime.lastError` 语义，支持 `getCapturedTabs` 与 `onStatusChanged`。服务 worker 和 offscreen 文档使用同一扩展的接口，不需要根据插件名称、ID 或私有配置适配。权限校验在宿主执行，未点击入口、权限撤销、停用或重载后拒绝旧授权；停止音轨和停用扩展会释放捕获。
 

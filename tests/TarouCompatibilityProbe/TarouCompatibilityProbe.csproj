@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Services/TarouCompatibilityService.cs" Link="TarouCompatibilityService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/TarouSilentDebuggerScript.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/TarouNotificationAudioPatch.cs" />
     <Compile Include="../../src/GranblueBrowser/Models/BrowserExtensionEntry.cs" Link="BrowserExtensionEntry.cs" />
     <Content Include="fixtures/socket.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

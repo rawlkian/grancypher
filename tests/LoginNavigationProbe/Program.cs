@@ -160,6 +160,41 @@ internal static class Program
                 await Task.Delay(650);
                 Check(forcedSizeChanges == beforeRouteChange,
                     "Navigation immediately after a Size click cancels its forced-fit intent");
+                core.Settings.UserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36";
+                foreach (var fixture in new[] { "game-mobile-direct.html", "game-mobile-gree.html", "game-mobile-mobage.html" })
+                {
+                    var reportsBefore = widthReports.Count;
+                    await NavigateAsync(core, () => core.Navigate("https://game.granbluefantasy.jp/" + fixture));
+                    await Task.Delay(650);
+                    var size = await PageCustomizationService.ReapplyAsync(core);
+                    Check(size is not null && Math.Abs(size.Value.ContentWidth - 481) <= 1 && widthReports.Count > reportsBefore,
+                        $"Mobile UA {fixture}: initial report and explicit measurement work at 150% zoom");
+                    var beforeRepair = forcedSizeChanges;
+                    await PageCustomizationService.ReapplyAsync(core);
+                    await PageCustomizationService.ReapplyAsync(core);
+                    Check(forcedSizeChanges == beforeRepair, "Repeated explicit measurements do not create a forced Size event");
+                    await core.ExecuteScriptAsync("document.getElementById('wrapper').style.zoom = '0.5'; document.getElementById('gree-game-container')?.style.setProperty('zoom','1')");
+                    await Task.Delay(650);
+                    var small = await PageCustomizationService.ReapplyAsync(core);
+                    Check(small is not null && Math.Abs(small.Value.ContentWidth - 161) <= 1,
+                        $"Mobile UA {fixture}: current nested zoom is measured instead of a fixed game width");
+                }
+                foreach (var scale in new[] { 1d, 1.5, 2d })
+                {
+                    var fit = SplitViewSizing.Measure((int)Math.Round(530 * scale), 480, 481, 480, scale, 8);
+                    Check(fit is { } value && value.WindowWidth == (int)Math.Round(1020 * scale) &&
+                        Math.Abs(value.PaneTotalDip - 962) < 1,
+                        $"Single-to-split sizing retains sidebar/chrome and fits two game panes at DPI {scale}");
+                }
+                var mobileFit = SplitViewSizing.Measure(370, 320, 481, 640, 1, 8);
+                Check(mobileFit is { } mobile && mobile.WindowWidth == 539 && Math.Abs(mobile.PaneTotalDip - 481) < 1,
+                    "Mobile CSS viewport is converted to actual host width before expanding split view");
+                var limit = SplitViewSizing.Measure(1200, 1000, 1200, 400, 2, 8);
+                Check(limit is { } capped && capped.WindowWidth == 4096,
+                    "Split expansion respects the existing maximum window width");
+                Check(SplitViewSizing.Measure(530, 480, 481, 0, 1, 8) is null &&
+                    SplitViewSizing.Measure(530, 480, double.NaN, 480, 1, 8) is null,
+                    "Missing or invalid live viewport does not produce a guessed resize");
                 Console.WriteLine("PASS: Login resize/navigation integration; isolated profile: " + profile);
                 exitCode = 0;
             }

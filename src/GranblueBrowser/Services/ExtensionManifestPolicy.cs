@@ -150,6 +150,7 @@ internal static class ExtensionManifestPolicy
         entry.ActionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var bootstrap = BuildActionBridge(entry.ActionToken);
         bootstrap += ExtensionBookmarksScript.Build(entry.ActionToken);
+        bootstrap += ExtensionWindowsScript.Build(entry.ActionToken);
         bootstrap += ExtensionTabAudioScript.Build(entry.ActionToken);
         if (entry.AllowUserScripts && bridge is not null && entry.Permissions.Concat(entry.OptionalPermissions).Contains("userScripts"))
             bootstrap += PrepareUserScripts(entry, destination, manifest, bridge);
@@ -158,7 +159,7 @@ internal static class ExtensionManifestPolicy
         // sendMessage response race before our controller answers.
         bootstrap += "\n(()=>{const token=" + System.Text.Json.JsonSerializer.Serialize(entry.ActionToken) + ";" + """
             const event=chrome.runtime.onMessage,add=event.addListener.bind(event),remove=event.removeListener.bind(event),has=event.hasListener.bind(event),wrappers=new WeakMap();
-            const channels=new Set(['grancypher:extension-action','grancypher:bookmarks','grancypher:tab-audio']);
+            const channels=new Set(['grancypher:extension-action','grancypher:bookmarks','grancypher:tab-audio','grancypher:windows']);
             event.addListener=listener=>{let wrapper=wrappers.get(listener);if(!wrapper){wrapper=(message,sender,reply)=>{
               if(sender.id===chrome.runtime.id&&message?.token===token&&channels.has(message.type))return;
               return listener(message,sender,reply);
@@ -208,6 +209,9 @@ internal static class ExtensionManifestPolicy
                     : Path.Combine(workerDirectory, "grancypher-loader-" + Guid.NewGuid().ToString("N")[..8] + ".js");
                 var wrapperDirectory = Path.Combine(destination, workerDirectory);
                 var bootstrap = Path.GetRelativePath(wrapperDirectory, Path.Combine(directory, "userscripts.js")).Replace('\\', '/');
+                // Module specifiers must be explicitly relative even when the
+                // worker lives at the extension root. Bare paths are packages.
+                if (!bootstrap.StartsWith('.')) bootstrap = "./" + bootstrap;
                 var workerFile = "./" + Path.GetFileName(original);
                 File.WriteAllText(Path.Combine(destination, wrapper), module
                     ? $"import {System.Text.Json.JsonSerializer.Serialize(bootstrap)};\nimport {System.Text.Json.JsonSerializer.Serialize(workerFile)};"

@@ -20,5 +20,13 @@ changes remain subject to that setting. Restoring any of the three saved presets
 after full-page or hash navigation must never emit forced fitting requests;
 navigation immediately after a Size click also cancels its forced-fit intent.
 
+Mobile UA fixtures cover Mobage, GREE and a direct `#wrapper` page without a
+platform container. Initial width reports and explicit remeasurement must work
+at current nested zoom, including the 50% preset. Repeated remeasurement must not
+emit a forced Size request. The production split sizing calculation is checked
+at 100%, 150% and 200% DPI, with a CSS viewport different from the host pane,
+the existing maximum width, and invalid/missing measurements.
+
+This probe does not click the actual WinUI split button or load UA Switcher Pro.
 No live provider or account credentials are used. This validates resize protection
 and navigation behavior, not the user's real Mobage authentication service.

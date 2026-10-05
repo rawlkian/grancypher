@@ -1,5 +1,13 @@
 # Native sidebar probes
 
+Solomonis and generic window API regression (requires an unpacked plugin directory):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-solomonis-probe --solomonis-probe "D:\extensions\gbf-solomonis-helper"
+```
+
+Uses the production MainWindow, toolbar, popup service and extension loader. Covers the real menu and map, root module worker, native window/tab identities, current/last-focused windows, bounds persistence and reload, mocked MAIN fetch/XHR → isolated relay → background → rendered party UI, session storage, mocked CDN icon encoding, and guidebook temporary-window cleanup. Two independent standard extensions verify callback/Promise errors, type filters, minimize/restore, lifecycle events and disabled-extension cleanup of about:blank windows. Game and CDN responses are mocked in an isolated profile; source plugin files are preserved. See [compatibility report](../../docs/Solomonis-Extension-Compatibility.md) for scope and limits.
+
 Run on Windows with WinUI 3 and WebView2 installed:
 
 ```powershell

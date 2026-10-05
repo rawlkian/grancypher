@@ -20,6 +20,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Models/*.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/BrowserEnvironmentService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/BrowserUserAgentService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/HostCaptureIdentity.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/SettingsService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/SidebarLayoutPolicy.cs" />

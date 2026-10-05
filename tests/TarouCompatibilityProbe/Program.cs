@@ -19,6 +19,10 @@ internal static class Program
         var temp = Path.Combine(Path.GetTempPath(), "Grancypher-Tarou-Probe-" + Guid.NewGuid().ToString("N"));
         var folder = Path.Combine(temp, "extension");
         Copy(args[0], folder);
+        // An installed folder can contain several historical host patches.
+        // Exercise preparation from its recoverable original in this test copy.
+        var originalBackup = Path.Combine(folder, "background.js.grancypher-backup");
+        if (File.Exists(originalBackup)) File.Copy(originalBackup, Path.Combine(folder, "background.js"), true);
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         var prepared = File.ReadAllText(Path.Combine(folder, "background.js"));
         if (prepared.Contains("/* Grancypher WebSocket bridge v1 */") ||

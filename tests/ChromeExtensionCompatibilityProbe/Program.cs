@@ -32,7 +32,7 @@ internal sealed partial class ProbeForm : Form
         Width = 500; Height = 400; ShowInTaskbar = false; WindowState = FormWindowState.Minimized;
         Controls.Add(_view);
         Controls.Add(_manager);
-        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else if (File.ReadAllText(Path.Combine(realExtensionDirectory, "manifest.json")).Contains("Shortkeys")) await RunShortkeysAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
+        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); await RunModuleWorkersAsync(); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else if (File.ReadAllText(Path.Combine(realExtensionDirectory, "manifest.json")).Contains("Shortkeys")) await RunShortkeysAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
     }
 
     private async Task NavigateAsync(string url)

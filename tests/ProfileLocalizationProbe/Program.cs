@@ -33,6 +33,32 @@ var configurationDirectory = Path.Combine(testDirectory, "app");
 var dataDirectory = Path.Combine(testDirectory, "data");
 Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);
+var startupData = Path.Combine(testDirectory, "startup-data");
+var startupProfiles = new ProfileService(Path.Combine(testDirectory, "startup-app"), startupData);
+Check(startupProfiles.StartupProfileName == ProfileService.DefaultProfile, "missing startup preference uses initial default");
+var firstStartup = startupProfiles.CreateNamedProfile("启动配置 A", AppLanguage.SimplifiedChinese);
+var secondStartup = startupProfiles.CreateNamedProfile("启动配置 B", AppLanguage.SimplifiedChinese);
+using (startupProfiles.AcquireLease(firstStartup)) startupProfiles.SetStartupProfile(firstStartup);
+Check(new ProfileService(Path.Combine(testDirectory, "startup-app"), startupData).StartupProfileName == firstStartup,
+    "default selection persists and allows an active profile");
+Check(startupProfiles.ResolveStartupProfile([]) == firstStartup &&
+    startupProfiles.ResolveStartupProfile(["--profile", secondStartup.ToLowerInvariant()]) == secondStartup &&
+    startupProfiles.ResolveStartupProfile(["--profile", "Default"]) == ProfileService.DefaultProfile,
+    "explicit profile arguments override default selection including original default");
+startupProfiles.Rename(firstStartup, "重命名的默认配置");
+Check(startupProfiles.StartupProfileName == firstStartup && startupProfiles.DisplayName(firstStartup) == "重命名的默认配置",
+    "renaming default preserves launch identity and data location");
+Reject(() => startupProfiles.Delete(firstStartup), "selected default cannot be deleted");
+startupProfiles.SetStartupProfile(secondStartup);
+startupProfiles.Delete(firstStartup);
+Check(!startupProfiles.List().Contains(firstStartup) && startupProfiles.StartupProfileName == secondStartup,
+    "changing default releases the former inactive default for deletion");
+Reject(() => startupProfiles.Delete(ProfileService.DefaultProfile), "original fallback profile remains protected");
+foreach (var preference in new[] { "{invalid", "{\"Profile\":\"missing\"}", "{\"Profile\":\"../unsafe\"}", "{\"Profile\":42}" })
+{
+    File.WriteAllText(Path.Combine(startupData, "startup-profile.json"), preference);
+    Check(startupProfiles.StartupProfileName == ProfileService.DefaultProfile, "invalid or stale startup preference safely falls back: " + preference);
+}
 var zoomService = new SettingsService(Path.Combine(testDirectory, "zoom-profile"));
 var extensionSettings = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
 var skippedUpdates = new SettingsService(Path.Combine(testDirectory, "skipped-update-profile"));
@@ -44,6 +70,42 @@ await skippedUpdates.SaveAsync();
 var reloadedUpdates = new SettingsService(Path.Combine(testDirectory, "skipped-update-profile"));
 await reloadedUpdates.LoadAsync();
 await extensionSettings.LoadAsync();
+Check(extensionSettings.Current.GraphicsBackend == BrowserGraphicsBackend.Default,
+    "existing profiles without graphics preference retain automatic backend");
+var graphicsSettings = new SettingsService(Path.Combine(testDirectory, "graphics-profile"));
+await graphicsSettings.LoadAsync();
+foreach (var backend in Enum.GetValues<BrowserGraphicsBackend>())
+{
+    graphicsSettings.Current.GraphicsBackend = backend;
+    await graphicsSettings.SaveAsync();
+    var restoredGraphics = new SettingsService(Path.Combine(testDirectory, "graphics-profile"));
+    await restoredGraphics.LoadAsync();
+    Check(restoredGraphics.Current.GraphicsBackend == backend && extensionSettings.Current.GraphicsBackend == BrowserGraphicsBackend.Default,
+        $"graphics choice {backend} survives reload and stays isolated between profiles");
+}
+var invalidGraphics = new AppSettings { GraphicsBackend = (BrowserGraphicsBackend)999 };
+Check(extensionSettings.Current.UserAgentMode == BrowserUserAgentMode.Default, "existing profiles keep default browser identity");
+Check(!extensionSettings.Current.MuteGameWindows, "game window mute defaults off for existing profiles");
+graphicsSettings.Current.MuteGameWindows = true;
+await graphicsSettings.SaveAsync();
+var restoredMute = new SettingsService(Path.Combine(testDirectory, "graphics-profile"));
+await restoredMute.LoadAsync();
+Check(restoredMute.Current.MuteGameWindows && !extensionSettings.Current.MuteGameWindows, "game window mute persists independently per account");
+foreach (var identity in Enum.GetValues<BrowserUserAgentMode>())
+{
+    graphicsSettings.Current.UserAgentMode = identity;
+    await graphicsSettings.SaveAsync();
+    var restoredIdentity = new SettingsService(Path.Combine(testDirectory, "graphics-profile"));
+    await restoredIdentity.LoadAsync();
+    Check(restoredIdentity.Current.UserAgentMode == identity && extensionSettings.Current.UserAgentMode == BrowserUserAgentMode.Default,
+        $"browser identity {identity} survives reload and stays isolated between profiles");
+}
+var invalidIdentity = new AppSettings { UserAgentMode = (BrowserUserAgentMode)999 };
+SettingsService.Normalize(invalidIdentity);
+Check(invalidIdentity.UserAgentMode == BrowserUserAgentMode.Default, "invalid browser identity recovers to default");
+SettingsService.Normalize(invalidGraphics);
+Check(invalidGraphics.GraphicsBackend == BrowserGraphicsBackend.Default,
+    "invalid numeric graphics backend recovers to automatic without discarding profile settings");
 Check(reloadedUpdates.Current.SkippedStartupUpdateVersion == "0.4.2" && extensionSettings.Current.SkippedStartupUpdateVersion == string.Empty,
     "skipped update version survives reload and stays isolated between profiles");
 var invalidSkip = new AppSettings { SkippedStartupUpdateVersion = "invalid version" };
@@ -81,16 +143,16 @@ extensionSettings.Current.SidebarSectionOrder = [SidebarSection.Navigation, Side
 extensionSettings.Current.NavigationOrder = ["navigation:home", "navigation:reload", "navigation:back", "navigation:quick-access"];
 extensionSettings.Current.SidebarLayoutLocked = true;
 extensionSettings.Current.BookmarkDragReorderEnabled = false;
-extensionSettings.Current.ToolOrder = ["settings", "top", "more", "settings", "accounts"];
-extensionSettings.Current.HiddenTools = ["fit", "more", "fit", "navigation:back", "navigation:home"];
+extensionSettings.Current.ToolOrder = ["settings", "top", "new-window", "more", "settings", "accounts"];
+extensionSettings.Current.HiddenTools = ["fit", "more", "fit", "new-window", "navigation:back", "navigation:home"];
 extensionSettings.Current.Extensions.Add(new BrowserExtensionEntry { FolderPath = "C:\\probe", PinnedToToolbar = false,
     SiteAccess = ExtensionSiteAccess.SelectedSites, AllowedSites = ["https://example.com/*"], AllowUserScripts = true,
     GrantedOptionalPermissions = ["downloads"], ManifestKey = "test-public-key" });
 await extensionSettings.SaveAsync();
 var restartedExtensions = new SettingsService(Path.Combine(testDirectory, "extension-settings"));
 await restartedExtensions.LoadAsync();
-Check(restartedExtensions.Current.ChromeExtensionsEnabled && restartedExtensions.Current.ToolOrder.SequenceEqual(new[] { "settings", "top", "accounts" }) &&
-    restartedExtensions.Current.HiddenTools.SequenceEqual(new[] { "fit", "navigation:back", "navigation:home" }), "toolbar and navigation visibility persist while More stays outside the configurable list");
+Check(restartedExtensions.Current.ChromeExtensionsEnabled && restartedExtensions.Current.ToolOrder.SequenceEqual(new[] { "settings", "top", "new-window", "accounts" }) &&
+    restartedExtensions.Current.HiddenTools.SequenceEqual(new[] { "fit", "new-window", "navigation:back", "navigation:home" }), "toolbar and navigation visibility persist including new window while More stays outside the configurable list");
 Check(!restartedExtensions.Current.SilentDebuggerExtensionApiEnabled, "Explicit silent debugger off survives settings reload");
 Check(restartedExtensions.Current.SidebarLayoutLocked && !restartedExtensions.Current.BookmarkDragReorderEnabled &&
     restartedExtensions.Current.SidebarSectionOrder.SequenceEqual(extensionSettings.Current.SidebarSectionOrder) &&
@@ -554,7 +616,7 @@ foreach (var (source, translations) in strings)
                   string.Format(translations[index], formatArguments), "dynamic translation: " + source);
     }
 }
-foreach (var relative in new[] { "MainWindow.Profiles.cs", "Services/ProfileService.cs" })
+foreach (var relative in new[] { "MainWindow.Profiles.cs", "ProfileManagerWindow.xaml.cs", "Services/ProfileService.cs" })
 {
     var code = File.ReadAllText(Path.Combine(args.FirstOrDefault() ?? Directory.GetCurrentDirectory(), "src", "GranblueBrowser", relative));
     foreach (Match literal in Regex.Matches(code, "\"([^\"\r\n]*[\\u4e00-\\u9fff][^\"\r\n]*)\""))
@@ -572,7 +634,7 @@ foreach (var relative in new[] { "SettingsWindow.xaml.cs", "WelcomeWindow.xaml.c
         Regex.Matches(pickerCode, @"new (?:FolderPicker|FileOpenPicker|FileSavePicker)\(AppWindow.Id\)").Count,
         "every picker uses the elevated-compatible desktop API and owning window: " + relative);
 }
-foreach (var relative in new[] { "SettingsWindow.xaml", "WelcomeWindow.xaml", "MainWindow.xaml", "AboutWindow.xaml" })
+foreach (var relative in new[] { "SettingsWindow.xaml", "WelcomeWindow.xaml", "MainWindow.xaml", "AboutWindow.xaml", "ProfileManagerWindow.xaml" })
 {
     var document = XDocument.Load(Path.Combine(workspace, "src", "GranblueBrowser", relative));
     foreach (var attr in document.Descendants().Attributes().Where(a => a.Name.LocalName is "Text" or "Header" or "Content" or "PlaceholderText" or "ToolTipService.ToolTip"))

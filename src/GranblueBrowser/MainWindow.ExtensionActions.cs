@@ -13,6 +13,7 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, ExtensionController> _extensionControllers = [];
     private readonly SemaphoreSlim _extensionControllerGate = new(1, 1);
     private bool _extensionHostClosed;
+    private bool _extensionWindowEventsRegistered;
     private WebView2? _captureHelperView;
     private ExtensionCaptureBroker? _captureBroker;
     private readonly Dictionary<int, CoreWebView2> _audioTabs = [];
@@ -20,6 +21,11 @@ public sealed partial class MainWindow
     private async Task RefreshExtensionControllersAsync()
     {
         if (_extensionHostClosed) return;
+        if (!_extensionWindowEventsRegistered)
+        {
+            BrowserPopupService.ExtensionWindowEvent += OnExtensionWindowEvent;
+            _extensionWindowEventsRegistered = true;
+        }
         await _extensionControllerGate.WaitAsync();
         try
         {
@@ -150,6 +156,15 @@ public sealed partial class MainWindow
             if (!ExtensionService.IsEffective(entry) || args.Source != $"chrome-extension://{entry.ExtensionId}/grancypher-compat/controller.html") return;
             using var document = JsonDocument.Parse(args.WebMessageAsJson);
             var message = document.RootElement;
+            if (message.ValueKind == JsonValueKind.Object && message.TryGetProperty("type", out var windowType) &&
+                windowType.GetString() == "grancypher:windows" && message.TryGetProperty("token", out var windowToken) &&
+                windowToken.GetString() == entry.ActionToken && ActiveBrowser.CoreWebView is { } ownerView)
+            {
+                var reply = await BrowserPopupService.HandleExtensionWindowRequestAsync(entry, message, this, ownerView,
+                    view => ResolveExtensionWindowTabAsync(entry, view));
+                if (!_extensionHostClosed) core.PostWebMessageAsJson(reply.ToJsonString());
+                return;
+            }
             if (message.TryGetProperty("type", out var audioType) && audioType.GetString() == "grancypher:tab-audio" &&
                 message.TryGetProperty("token", out var audioToken) && audioToken.GetString() == entry.ActionToken)
             {
@@ -194,5 +209,22 @@ public sealed partial class MainWindow
     {
         if (!ExtensionService.IsEffective(entry) || !entry.AllowUserScripts) throw new InvalidOperationException("User script permission is disabled");
         return await ExecuteExtensionAsync(entry, ExtensionUserScriptRuntime.BuildNativeMessageExpression(request, entry.ActionToken));
+    }
+
+    private async Task<JsonElement> ResolveExtensionWindowTabAsync(BrowserExtensionEntry entry, CoreWebView2 view)
+    {
+        await EnsureCaptureHelperAsync();
+        var id = await _captureBroker!.GetTabIdAsync(view) ?? throw new InvalidOperationException("Window tab is not ready.");
+        return await ExecuteExtensionAsync(entry, $"globalThis.__grancypherGetWindowTab({id})");
+    }
+
+    private void OnExtensionWindowEvent(string name, object? value)
+    {
+        if (_extensionHostClosed) return;
+        foreach (var entry in AppServices.Settings.Current.Extensions.Where(ExtensionService.IsEffective))
+            if (_extensionControllers.TryGetValue(entry.Id, out var controller))
+                try { controller.View.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                { type = "grancypher:windows", token = entry.ActionToken, @event = name, value })); }
+                catch (Exception ex) { AppServices.Debug($"Window event delivery failed: {ex.Message}"); }
     }
 }

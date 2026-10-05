@@ -90,6 +90,7 @@ public sealed partial class SettingsWindow : Window
         AutoCropGameContentBox.IsChecked = settings.AutoCropGameContentOnPageLoad;
         AutoFlipDockedPanelsBox.IsChecked = settings.AutoFlipDockedPanels;
         ContextMenusEnabledBox.IsOn = settings.ContextMenusEnabled;
+        MuteGameWindowsBox.IsOn = settings.MuteGameWindows;
         ElementDraggingEnabledBox.IsOn = settings.ElementDraggingEnabled;
         SidebarSideBox.SelectedIndex = settings.SidebarOnLeft ? 1 : 0;
         SidebarWidthSlider.Value = settings.SidebarWidth;
@@ -129,6 +130,8 @@ public sealed partial class SettingsWindow : Window
         RefreshTarouSettings();
         InitializeChromeExtensions();
         SilentDebuggerExtensionApiBox.IsOn = settings.SilentDebuggerExtensionApiEnabled;
+        GraphicsBackendBox.SelectedIndex = Enum.IsDefined(settings.GraphicsBackend) ? (int)settings.GraphicsBackend : 0;
+        UserAgentModeBox.SelectedIndex = Enum.IsDefined(settings.UserAgentMode) ? (int)settings.UserAgentMode : 0;
         AppServices.Extensions.Changed += OnExtensionsChanged;
         Closed += (_, _) =>
         {
@@ -1066,6 +1069,12 @@ public sealed partial class SettingsWindow : Window
                            !string.Equals(_settings.PacUrl, newPacUrl, StringComparison.OrdinalIgnoreCase);
         var cacheChanged = _settings.LocalCacheEnabled != LocalCacheEnabledBox.IsOn;
         var silentDebuggerChanged = _settings.SilentDebuggerExtensionApiEnabled != SilentDebuggerExtensionApiBox.IsOn;
+        var graphicsBackend = GraphicsBackendBox.SelectedIndex is >= 0 and <= 2
+            ? (BrowserGraphicsBackend)GraphicsBackendBox.SelectedIndex : BrowserGraphicsBackend.Default;
+        var graphicsBackendChanged = _settings.GraphicsBackend != graphicsBackend;
+        var userAgentMode = UserAgentModeBox.SelectedIndex is >= 0 and <= 2
+            ? (BrowserUserAgentMode)UserAgentModeBox.SelectedIndex : BrowserUserAgentMode.Default;
+        var userAgentChanged = _settings.UserAgentMode != userAgentMode;
         string cookiesDirectory, cacheDirectory;
         try
         {
@@ -1191,6 +1200,9 @@ public sealed partial class SettingsWindow : Window
         }).ToList();
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
         _settings.SilentDebuggerExtensionApiEnabled = SilentDebuggerExtensionApiBox.IsOn;
+        _settings.GraphicsBackend = graphicsBackend;
+        _settings.UserAgentMode = userAgentMode;
+        _settings.MuteGameWindows = MuteGameWindowsBox.IsOn;
         _settings.MemoryCacheEnabled = MemoryCacheEnabledBox.IsOn;
         _settings.BackgroundCacheDownloadsPaused = BackgroundCachePausedBox.IsOn;
         _settings.PagePrefetchEnabled = PagePrefetchEnabledBox.IsOn;
@@ -1212,7 +1224,7 @@ public sealed partial class SettingsWindow : Window
                 AppServices.Profiles.ScheduleCacheCopy(AppServices.ProfileName, AppServices.CurrentCacheDirectory, cacheDirectory);
             else if (cacheLocationChanged)
                 AppServices.Profiles.CancelCacheCopy(AppServices.ProfileName);
-            _restartPending |= proxyChanged || cacheChanged || directoryChanged || silentDebuggerChanged;
+            _restartPending |= proxyChanged || cacheChanged || directoryChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged;
             var restartRequired = _restartPending;
             if (SettingsSaved is { } save) await save(restartRequired);
             else await AppServices.Settings.SaveAsync();
@@ -1235,13 +1247,17 @@ public sealed partial class SettingsWindow : Window
                 Application.Current.Exit();
                 return;
             }
-            if (cacheLocationChanged || proxyChanged || silentDebuggerChanged)
+            if (cacheLocationChanged || proxyChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged)
             {
                 var confirmation = new ContentDialog
                 {
                     XamlRoot = RootGrid.XamlRoot,
                     Title = T("需要重启程序"),
-                    Content = T(silentDebuggerChanged
+                    Content = T(userAgentChanged
+                            ? "浏览器身份及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
+                            : graphicsBackendChanged
+                            ? "图形后端及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
+                            : silentDebuggerChanged
                             ? "扩展静默调试设置将在重启后生效。点击确定后程序将自动重启。"
                             : cacheLocationChanged
                             ? "新缓存目录将在重启后生效。点击确定后程序将自动重启。"

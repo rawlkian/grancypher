@@ -60,8 +60,9 @@ public sealed partial class BrowserPane : UserControl
     public async Task<bool> ReapplyGameCropAsync()
     {
         if (GameView.CoreWebView2 is not { } core) return false;
+        var navigationToken = _navigationToken;
         var width = await PageCustomizationService.ReapplyAsync(core);
-        if (width is null) return false;
+        if (width is null || navigationToken != _navigationToken) return false;
         LastGameContentWidth = width.Value.ContentWidth;
         LastGameViewportWidth = width.Value.ViewportWidth;
         return true;
@@ -79,6 +80,9 @@ public sealed partial class BrowserPane : UserControl
         {
             var environment = await AppServices.BrowserEnvironment.GetAsync();
             await GameView.EnsureCoreWebView2Async(environment);
+            AppServices.BrowserEnvironment.ConfigureUserAgent(GameView.CoreWebView2);
+            AppServices.BrowserAudio.SetMuted(AppServices.Settings.Current.MuteGameWindows);
+            AppServices.BrowserAudio.Register(GameView.CoreWebView2);
 
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(GameView.CoreWebView2);
             if (AppServices.Settings.Current.LocalCacheEnabled)
@@ -120,7 +124,8 @@ public sealed partial class BrowserPane : UserControl
             await AppServices.Extensions.LoadConfiguredAsync(GameView.CoreWebView2);
             await AppServices.Extensions.RegisterViewAsync(GameView.CoreWebView2);
             await TarouCompatibilityService.RegisterAsync(GameView.CoreWebView2);
-            await RegisterLoginDiagnosticsAsync(GameView.CoreWebView2);
+            await TarouNotificationAudio.RegisterAsync(GameView.CoreWebView2);
+            await BrowserLoginDiagnostics.RegisterAsync(GameView.CoreWebView2);
             try
             {
                 var shown = GameView.CoreWebView2.GetDevToolsProtocolEventReceiver("FedCm.dialogShown");
@@ -290,40 +295,6 @@ public sealed partial class BrowserPane : UserControl
         if (revision != _identityDialogRevision) return;
         AppServices.Debug($"Identity dialog {(visible ? "shown" : "closed")}.");
         IdentityDialogVisibilityChanged?.Invoke(this, visible);
-    }
-
-    private static async Task RegisterLoginDiagnosticsAsync(CoreWebView2 webView)
-    {
-        webView.GetDevToolsProtocolEventReceiver("Network.loadingFailed").DevToolsProtocolEventReceived += (_, args) =>
-        {
-            if (!AppServices.DebugEnabled) return;
-            try
-            {
-                using var document = JsonDocument.Parse(args.ParameterObjectAsJson);
-                var root = document.RootElement;
-                var type = root.TryGetProperty("type", out var resource) ? resource.GetString() : "unknown";
-                var error = root.TryGetProperty("errorText", out var text) ? text.GetString() : "unknown";
-                var canceled = root.TryGetProperty("canceled", out var cancel) && cancel.GetBoolean();
-                AppServices.Debug($"Network loading failed; type={type}; error={error}; canceled={canceled}.");
-            }
-            catch (JsonException) { }
-        };
-        webView.GetDevToolsProtocolEventReceiver("Audits.issueAdded").DevToolsProtocolEventReceived += (_, args) =>
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(args.ParameterObjectAsJson);
-                var issue = document.RootElement.GetProperty("issue");
-                if (issue.GetProperty("code").GetString() != "FederatedAuthRequestIssue") return;
-                var reason = issue.GetProperty("details").GetProperty("federatedAuthRequestIssueDetails")
-                    .GetProperty("federatedAuthRequestIssueReason").GetString();
-                // Only the diagnostic reason, never account details, URLs or tokens.
-                AppServices.Log($"Federated authentication issue: {reason}");
-            }
-            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
-        };
-        try { await webView.CallDevToolsProtocolMethodAsync("Audits.enable", "{}"); }
-        catch (Exception ex) { AppServices.Log($"Authentication diagnostics unavailable: {ex.Message}"); }
     }
 
     private async void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)

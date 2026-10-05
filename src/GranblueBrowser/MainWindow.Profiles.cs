@@ -7,6 +7,21 @@ namespace GranblueBrowser;
 
 public sealed partial class MainWindow
 {
+    private ProfileManagerWindow? _profileManagerWindow;
+
+    private void OpenProfileManager()
+    {
+        if (_profileManagerWindow is not null) { _profileManagerWindow.Activate(); return; }
+        _profileManagerWindow = new ProfileManagerWindow(AppWindow, LaunchProfile);
+        _profileManagerWindow.Closed += (_, _) => _profileManagerWindow = null;
+        _profileManagerWindow.Activate();
+    }
+
+    private async void NewWindowButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        try { LaunchProfile(AppServices.ProfileName); }
+        catch (Exception ex) { await ShowProfileErrorAsync(ex.Message); }
+    }
     private string ProfileText(string source) => LocalizationService.Translate(source, AppServices.Settings.Current.Language);
     private string ProfileLabel(string name) => AppServices.Profiles.DisplayName(name) ??
         (name == ProfileService.DefaultProfile ? ProfileText("默认配置") : name);
@@ -24,7 +39,7 @@ public sealed partial class MainWindow
             foreach (var name in AppServices.Profiles.List())
             {
                 var profileMenu = new MenuFlyoutSubItem { Text = ProfileLabel(name) };
-                var open = new MenuFlyoutItem { Text = ProfileText("在新窗口中打开") };
+                var open = new MenuFlyoutItem { Text = ProfileText("启动此配置") };
                 open.Click += async (_, _) =>
                 {
                     try { LaunchProfile(name); }
@@ -38,6 +53,7 @@ public sealed partial class MainWindow
                 {
                     Text = ProfileText("删除账户配置…"),
                     IsEnabled = name != ProfileService.DefaultProfile &&
+                        !name.Equals(AppServices.Profiles.StartupProfileName, StringComparison.OrdinalIgnoreCase) &&
                         !name.Equals(AppServices.ProfileName, StringComparison.OrdinalIgnoreCase) && !AppServices.Profiles.IsInUse(name)
                 };
                 delete.Click += async (_, _) => await DeleteProfileAsync(name);
@@ -45,6 +61,9 @@ public sealed partial class MainWindow
                 AccountsFlyout.Items.Add(profileMenu);
             }
             AccountsFlyout.Items.Add(new MenuFlyoutSeparator());
+            var manage = new MenuFlyoutItem { Text = ProfileText("用户配置管理…"), Icon = new SymbolIcon(Symbol.People) };
+            manage.Click += (_, _) => OpenProfileManager();
+            AccountsFlyout.Items.Add(manage);
             var create = new MenuFlyoutItem { Text = ProfileText("新建账户配置…") };
             create.Click += async (_, _) => await CreateProfileAsync();
             AccountsFlyout.Items.Add(create);
@@ -107,12 +126,18 @@ public sealed partial class MainWindow
             PrimaryButtonText = ProfileText("新建"), CloseButtonText = ProfileText("取消"), DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = RootGrid.ActualTheme
         };
+        string? created = null;
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            try { AppServices.Profiles.CreateNamedProfile(name.Text, AppServices.Settings.Current.Language); }
+            try
+            {
+                created = AppServices.Profiles.CreateNamedProfile(name.Text, AppServices.Settings.Current.Language);
+            }
             catch (Exception ex) { error.Text = ProfileText(ex.Message); args.Cancel = true; }
         };
-        await dialog.ShowAsync();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || created is null) return;
+        try { LaunchProfile(created); }
+        catch (Exception ex) { await ShowProfileErrorAsync(ex.Message); }
     }
 
     private async Task DeleteProfileAsync(string name)

@@ -122,6 +122,8 @@ public sealed class SettingsService
         settings.MaterialStrength = double.IsFinite(settings.MaterialStrength)
             ? Math.Clamp(settings.MaterialStrength, 0, 1) : 1;
         if (!Enum.IsDefined(settings.Language)) settings.Language = AppLanguage.SimplifiedChinese;
+        if (!Enum.IsDefined(settings.GraphicsBackend)) settings.GraphicsBackend = BrowserGraphicsBackend.Default;
+        if (!Enum.IsDefined(settings.UserAgentMode)) settings.UserAgentMode = BrowserUserAgentMode.Default;
         settings.LastTransparentOpacity = Math.Clamp(settings.LastTransparentOpacity, 0.35, 0.99);
         settings.WindowWidth = Math.Clamp(settings.WindowWidth, 180, 4096);
         settings.WindowHeight = Math.Clamp(settings.WindowHeight, 480, 4096);

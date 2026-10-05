@@ -13,7 +13,7 @@ using WinRT.Interop;
 
 namespace GranblueBrowser.Services;
 
-internal static class BrowserPopupService
+internal static partial class BrowserPopupService
 {
     // WinUI windows need a managed reference for their entire lifetime.
     private static readonly HashSet<BrowserPopupWindow> OpenWindows = [];
@@ -125,7 +125,8 @@ internal static class BrowserPopupService
     {
         if (string.IsNullOrWhiteSpace(extensionId)) return;
         var prefix = $"chrome-extension://{extensionId}/";
-        foreach (var popup in OpenWindows.Where(x => x.WebView?.Source?.StartsWith(prefix, StringComparison.Ordinal) == true).ToArray())
+        var owned = ExtensionWindows.Values.Where(x => x.OwnerExtensionId == extensionId).Select(x => x.Window).ToHashSet();
+        foreach (var popup in OpenWindows.Where(x => owned.Contains(x) || x.WebView?.Source?.StartsWith(prefix, StringComparison.Ordinal) == true).ToArray())
             popup.Close();
     }
 
@@ -169,7 +170,7 @@ internal static class BrowserPopupService
 
             // Reusing the opener's environment/profile preserves window.opener and cookies.
             await popup.InitializeAsync(environment);
-            args.NewWindow = popup.WebView;
+            AppServices.BrowserEnvironment.AttachPopup(args, popup.WebView);
         }
         catch (Exception ex)
         {
@@ -535,6 +536,8 @@ internal static class BrowserPopupService
         {
             await _browser.EnsureCoreWebView2Async(environment);
             var webView = _browser.CoreWebView2;
+            AppServices.BrowserEnvironment.ConfigureUserAgent(webView);
+            await BrowserLoginDiagnostics.RegisterAsync(webView);
             await AppServices.Extensions.RegisterViewAsync(webView);
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(webView);
             webView.Profile.PreferredColorScheme = AppearanceService.ResolveTheme(AppServices.Settings.Current) == ElementTheme.Dark

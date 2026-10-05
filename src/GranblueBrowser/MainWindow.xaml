@@ -180,6 +180,8 @@
                                 ToolTipService.ToolTip="窗口置顶">
                                 <FontIcon Glyph="&#xE718;" FontSize="12" />
                             </ToggleButton>
+                            <Button x:Name="NewWindowButton" Style="{StaticResource SidebarButtonStyle}"
+                                Click="NewWindowButton_OnClick" ToolTipService.ToolTip="打开新窗口" />
                             <Button x:Name="SettingsButton"
                                 Style="{StaticResource SidebarButtonStyle}"
                                 Click="SettingsButton_OnClick"

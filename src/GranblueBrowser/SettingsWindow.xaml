@@ -111,6 +111,8 @@
                                 <TextBox x:Name="HomeUrlBox" PlaceholderText="https://game.granbluefantasy.jp/" />
                                 <ToggleSwitch x:Name="ContextMenusEnabledBox" Header="启用网页右键菜单" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="开启后可使用 WebView2 的默认右键菜单。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ToggleSwitch x:Name="MuteGameWindowsBox" Header="游戏窗口静音" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="应用后立即静音主窗和双窗，保留太郎通知音；登录弹窗、太郎及其它独立窗口不受影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="ElementDraggingEnabledBox" Header="允许拖拽图片等网页元素" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="开启后可拖动网页中的图片、链接及其他支持拖拽的元素。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                             </StackPanel>
@@ -342,6 +344,20 @@
                         <Border x:Name="ExperimentalGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="实验性功能" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ComboBox x:Name="UserAgentModeBox" Header="浏览器身份（UA）" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="默认（推荐）" />
+                                    <ComboBoxItem Content="Android Chrome（移动端）" />
+                                    <ComboBoxItem Content="iOS Safari（兼容性测试）" />
+                                </ComboBox>
+                                <TextBlock Text="按账户保存，重启生效。移动端请先试 Android Chrome。使用内置 UA 时，请关闭 UA 切换扩展，避免重复修改。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="统一页面与接口请求的 UA；浏览器内核仍为 WebView2，不能完整模拟 Safari，网站登录兼容性仍需测试。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ComboBox x:Name="GraphicsBackendBox" Header="图形后端（ANGLE）" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="自动（推荐）" />
+                                    <ComboBoxItem Content="Direct3D 11" />
+                                    <ComboBoxItem Content="OpenGL（兼容性测试）" />
+                                </ComboBox>
+                                <TextBlock Text="按账户保存，应用或保存后重启生效。用于排查动画卡顿，不保证提升性能；此选项不指定使用核显或独显。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="部分 WebView2 版本不支持 OpenGL，可能退回软件渲染并导致更慢或显示异常。如有问题，请改回自动并重启。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="SilentDebuggerExtensionApiBox" Header="扩展静默调试" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="默认开启。隐藏其它插件通过 chrome.debugger 附加网页时的调试提示，并允许附加扩展后台页面。点击应用或保存后，重启程序生效。太郎始终通过宿主静默接收战斗数据，不受此开关影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="ChromeExtensionsEnabledBox" Header="Chrome 插件支持" OffContent="关闭" OnContent="开启" />

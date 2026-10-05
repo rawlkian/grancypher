@@ -8,6 +8,7 @@ public sealed class BrowserEnvironmentService
     private readonly string _userDataDirectory;
     private readonly SettingsService _settings;
     private readonly bool _cacheEnabled;
+    private readonly BrowserUserAgentMode _userAgentMode;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CoreWebView2Environment? _environment;
     private bool _initialCacheClearDone;
@@ -16,11 +17,17 @@ public sealed class BrowserEnvironmentService
     {
         _settings = settings;
         _cacheEnabled = settings.Current.LocalCacheEnabled;
+        _userAgentMode = settings.Current.UserAgentMode;
         _userDataDirectory = cookiesDirectory;
         _cacheDirectory = cacheDirectory;
     }
 
     private readonly string _cacheDirectory;
+
+    // Keep new panes/popups consistent if a saved change is waiting for restart.
+    public void ConfigureUserAgent(CoreWebView2 webView) => BrowserUserAgentService.Apply(webView, _userAgentMode);
+    public void AttachPopup(CoreWebView2NewWindowRequestedEventArgs request, CoreWebView2 popup) =>
+        BrowserUserAgentService.AttachPopup(request, popup, _userAgentMode);
 
     public async Task<CoreWebView2Environment> GetAsync()
     {
@@ -83,6 +90,12 @@ public sealed class BrowserEnvironmentService
         arguments.Add("--allowlisted-extension-id=" + HostCaptureIdentity.ExtensionId);
         if (settings.SilentDebuggerExtensionApiEnabled)
             arguments.Add("--silent-debugger-extension-api");
+        // Experimental override. The runtime can reject a backend or fall back to software.
+        // Default leaves Chromium's GPU selection and hardware acceleration unchanged.
+        if (settings.GraphicsBackend == BrowserGraphicsBackend.Direct3D11)
+            arguments.Add("--use-angle=d3d11");
+        else if (settings.GraphicsBackend == BrowserGraphicsBackend.OpenGL)
+            arguments.Add("--use-angle=gl");
         arguments.Add(settings.ProxyMode switch
         {
             ProxyMode.Direct => "--no-proxy-server",

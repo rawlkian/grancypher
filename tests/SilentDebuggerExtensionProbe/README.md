@@ -10,3 +10,14 @@ dotnet run --project tests/SilentDebuggerExtensionProbe -r win-x64 -- --enabled
 ```
 
 探针不检查 Chrome 提示条的像素，也不将 MV3 Service Worker 等同于 MV2 后台页面；后台页面 API 支持取决于 Runtime。临时测试配置保留在系统临时目录，以便排查。
+
+只验证正式环境的图形后端设置、保存与还原、实际启动参数和实际 WebGL renderer：
+
+```powershell
+dotnet run --project tests/SilentDebuggerExtensionProbe -r win-x64 -- --enabled --graphics default --graphics-only
+dotnet run --project tests/SilentDebuggerExtensionProbe -r win-x64 -- --enabled --graphics d3d11 --graphics-only
+dotnet run --project tests/SilentDebuggerExtensionProbe -r win-x64 -- --enabled --graphics gl --graphics-only
+```
+
+上述模式跳过扩展安装及 debugger 功能测试，保留缓存、扩展总开关关闭和静默调试启动参数的共存验证。
+实际 renderer 仅打印供核对；OpenGL 不受 Runtime 支持而发生软件回退不代表设置传递测试失败，也不代表兼容性测试成功。

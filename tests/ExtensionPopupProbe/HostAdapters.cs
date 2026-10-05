@@ -23,6 +23,9 @@ internal sealed class ProbeEnvironment
     public CoreWebView2Environment Environment { get; set; } = null!;
     public Task<CoreWebView2Environment> GetAsync() => Task.FromResult(Environment);
     public Task ConfigureCacheAsync(CoreWebView2 view) => Task.CompletedTask;
+    public void ConfigureUserAgent(CoreWebView2 view) => BrowserUserAgentService.Apply(view, BrowserUserAgentMode.Default);
+    public void AttachPopup(CoreWebView2NewWindowRequestedEventArgs request, CoreWebView2 popup) =>
+        BrowserUserAgentService.AttachPopup(request, popup, BrowserUserAgentMode.Default);
 }
 internal sealed class ProbeExtensions
 {

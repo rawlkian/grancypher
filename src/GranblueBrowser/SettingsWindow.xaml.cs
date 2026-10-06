@@ -856,7 +856,8 @@ public sealed partial class SettingsWindow : Window
             var keyBox = new TextBox { Text = binding.Gesture, PlaceholderText = "未设置", IsReadOnly = true, Tag = binding };
             keyBox.GotFocus += (_, _) => Volatile.Write(ref _mouseShortcutBox, keyBox);
             keyBox.LostFocus += (_, _) => Interlocked.CompareExchange(ref _mouseShortcutBox, null, keyBox);
-            keyBox.KeyDown += ShortcutBox_OnKeyDown;
+            // Capture before TextBox consumes editing shortcuts such as Ctrl+A/Z/Y/C/X/V.
+            keyBox.PreviewKeyDown += ShortcutBox_OnPreviewKeyDown;
             keyBox.TextChanged += (_, _) => binding.Gesture = keyBox.Text;
             row.Children.Add(keyBox);
 
@@ -906,7 +907,7 @@ public sealed partial class SettingsWindow : Window
 
     private sealed record ShortcutActionOption(string Code, string Label);
 
-    private void ShortcutBox_OnKeyDown(object sender, KeyRoutedEventArgs e)
+    private void ShortcutBox_OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (sender is not TextBox box) return;
         if (e.Key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or VirtualKey.LeftWindows or VirtualKey.RightWindows)

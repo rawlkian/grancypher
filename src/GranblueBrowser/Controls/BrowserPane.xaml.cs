@@ -81,6 +81,7 @@ public sealed partial class BrowserPane : UserControl
             var environment = await AppServices.BrowserEnvironment.GetAsync();
             await GameView.EnsureCoreWebView2Async(environment);
             AppServices.BrowserEnvironment.ConfigureUserAgent(GameView.CoreWebView2);
+            MobageNavigationService.Register(GameView.CoreWebView2);
             AppServices.BrowserAudio.SetMuted(AppServices.Settings.Current.MuteGameWindows);
             AppServices.BrowserAudio.Register(GameView.CoreWebView2);
 

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
+    <Compile Include="../../src/GranblueBrowser/Services/MobageNavigationService.cs" Link="MobageNavigationService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/BrowserUserAgentService.cs" Link="BrowserUserAgentService.cs" />
+    <Compile Include="../../src/GranblueBrowser/Models/BrowserUserAgentMode.cs" Link="BrowserUserAgentMode.cs" />
+  </ItemGroup>
+</Project>

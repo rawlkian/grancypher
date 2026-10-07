@@ -537,6 +537,7 @@ internal static partial class BrowserPopupService
             await _browser.EnsureCoreWebView2Async(environment);
             var webView = _browser.CoreWebView2;
             AppServices.BrowserEnvironment.ConfigureUserAgent(webView);
+            MobageNavigationService.Register(webView);
             await BrowserLoginDiagnostics.RegisterAsync(webView);
             await AppServices.Extensions.RegisterViewAsync(webView);
             await AppServices.BrowserEnvironment.ConfigureCacheAsync(webView);

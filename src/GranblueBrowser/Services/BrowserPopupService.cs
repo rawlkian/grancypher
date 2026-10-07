@@ -232,15 +232,18 @@ internal static partial class BrowserPopupService
             var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
             var desiredWidth = compact ? 440 : 820;
             var desiredHeight = compact ? 600 : 740;
+            var workAreaMargin = 24;
             if (sizeKey is not null && AppServices.Settings.Current.TarouWindowSizes.TryGetValue(sizeKey, out var saved) && saved is not null)
             {
                 desiredWidth = Math.Clamp(saved.Width, 200, 4096);
                 desiredHeight = Math.Clamp(saved.Height, 200, 4096);
+                // The initial sizing margin must not shorten remembered windows.
+                workAreaMargin = 0;
             }
             _lastNormalSize = new PopupWindowSize { Width = desiredWidth, Height = desiredHeight };
             AppWindow.Resize(new SizeInt32(
-                Math.Min((int)Math.Ceiling(desiredWidth * scale), Math.Max(1, workArea.Width - 24)),
-                Math.Min((int)Math.Ceiling(desiredHeight * scale), Math.Max(1, workArea.Height - 24))));
+                Math.Min((int)Math.Ceiling(desiredWidth * scale), Math.Max(1, workArea.Width - workAreaMargin)),
+                Math.Min((int)Math.Ceiling(desiredHeight * scale), Math.Max(1, workArea.Height - workAreaMargin))));
 
             _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
             _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

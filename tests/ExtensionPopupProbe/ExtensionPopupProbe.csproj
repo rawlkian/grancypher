@@ -26,6 +26,7 @@
     <Compile Include="../../src/GranblueBrowser/Services/BrowserPopupService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/BrowserUserAgentService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/BrowserLoginDiagnostics.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/MobageNavigationService.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/BrowserPopupService.ExtensionWindows.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/ExtensionPopupLayoutScript.cs" />
     <Compile Include="../../src/GranblueBrowser/Services/DockedPanelPlacementPolicy.cs" />

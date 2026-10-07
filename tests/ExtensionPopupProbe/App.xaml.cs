@@ -19,6 +19,7 @@ public partial class App : Application
         {
             _owner = new Window { Content = new Grid(), Title = "Isolated extension popup regression" };
             _owner.Activate();
+            await VerifyRememberedTarouSizeAsync();
             var root = Path.Combine(Path.GetTempPath(), "Grancypher-Popup-" + Guid.NewGuid().ToString("N"));
             var folder = Path.Combine(root, "extension");
             Directory.CreateDirectory(folder);
@@ -92,6 +93,58 @@ public partial class App : Application
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; }
         finally { _owner?.Close(); Exit(); }
+    }
+
+    private static async Task VerifyRememberedTarouSizeAsync()
+    {
+        const string key = "/probe/tarou.html";
+        var settings = AppServices.Settings.Current;
+        var originalDpi = settings.HighDpiOptimizationEnabled;
+        Window Create() => (Window)Activator.CreateInstance(
+            typeof(BrowserPopupService).GetNestedType("BrowserPopupWindow", BindingFlags.NonPublic)!,
+            new object?[] { "Tarou size regression", true, true, key, false })!;
+        try
+        {
+            foreach (var dpiEnabled in new[] { false, true })
+            {
+                settings.HighDpiOptimizationEnabled = dpiEnabled;
+                foreach (var tall in new[] { false, true })
+                {
+                    settings.TarouWindowSizes.Remove(key);
+                    var first = Create();
+                    first.Activate();
+                    await Task.Delay(150);
+                    var work = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(first.AppWindow.Id,
+                        Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
+                    first.AppWindow.Resize(new Windows.Graphics.SizeInt32(
+                        tall ? work.Width : Math.Min(440, work.Width - 100),
+                        tall ? work.Height : Math.Min(600, work.Height - 100)));
+                    await Task.Delay(200);
+                    var actual = first.AppWindow.Size;
+                    var scale = dpiEnabled ? GranblueBrowser.Interop.WindowInterop.GetDpiScale(
+                        WinRT.Interop.WindowNative.GetWindowHandle(first)) : 1;
+                    first.Close();
+                    await Task.Delay(100);
+                    var saved = settings.TarouWindowSizes[key];
+                    Assert(saved.Width == (int)Math.Round(actual.Width / scale) &&
+                        saved.Height == (int)Math.Round(actual.Height / scale), "Tarou bounds were not saved");
+                    var second = Create();
+                    second.Activate();
+                    await Task.Delay(200);
+                    var reopened = second.AppWindow.Size;
+                    second.Close();
+                    Assert(Math.Abs(reopened.Width - actual.Width) <= 1 &&
+                        Math.Abs(reopened.Height - actual.Height) <= 1,
+                        $"Tarou bounds changed after reopening: {actual.Width}x{actual.Height} -> {reopened.Width}x{reopened.Height}");
+                    Console.WriteLine($"PASS: Tarou size restored: {actual.Width}x{actual.Height}; DPI optimization={dpiEnabled}");
+                }
+            }
+        }
+        finally
+        {
+            settings.HighDpiOptimizationEnabled = originalDpi;
+            settings.TarouWindowSizes.Remove(key);
+        }
     }
 
     private static Windows.Graphics.SizeInt32 ClientSize(CoreWebView2 core)

@@ -52,8 +52,8 @@ public sealed partial class BookmarkManagerWindow : Window
         _presenter?.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
         if (_presenter is not null)
         {
-            _presenter.IsResizable = false;
-            _presenter.IsMaximizable = false;
+            _presenter.IsResizable = true;
+            _presenter.IsMaximizable = true;
         }
         var workArea = DisplayArea.GetFromWindowId(owner.Id, DisplayAreaFallback.Primary).WorkArea;
         var scale = settings.HighDpiOptimizationEnabled
@@ -78,6 +78,8 @@ public sealed partial class BookmarkManagerWindow : Window
             BorderThickness = new Thickness(0, 0, 0, 1)
         };
         _titleDragRegion.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        _titleDragRegion.Margin = new Thickness(0, 0, 65, 0);
+        _titleDragRegion.DoubleTapped += (_, _) => ToggleMaximize();
         _titleDragRegion.PointerPressed += TitleDragRegion_OnPointerPressed;
         _titleDragRegion.PointerMoved += TitleDragRegion_OnPointerMoved;
         _titleDragRegion.PointerReleased += (_, e) => StopDragging(e.Pointer);
@@ -97,6 +99,16 @@ public sealed partial class BookmarkManagerWindow : Window
             Foreground = (Brush)Application.Current.Resources["PrimaryTextBrush"]
         });
         titleBar.Children.Add(_titleDragRegion);
+        var maximize = new Button
+        {
+            Style = (Style)Application.Current.Resources["WindowControlButtonStyle"],
+            Content = new FontIcon { Glyph = "\uE922", FontSize = 9 },
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 35, 0)
+        };
+        ToolTipService.SetToolTip(maximize, "最大化或还原窗口");
+        maximize.Click += (_, _) => ToggleMaximize();
+        titleBar.Children.Add(maximize);
         var close = new Button
         {
             Style = (Style)Application.Current.Resources["WindowControlButtonStyle"],
@@ -123,6 +135,8 @@ public sealed partial class BookmarkManagerWindow : Window
         var body = new Grid { Margin = new Thickness(14, 0, 14, 14) };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         var listLayout = new Grid();
         listLayout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         listLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -169,7 +183,13 @@ public sealed partial class BookmarkManagerWindow : Window
         editor.Children.Add(_icon);
         var browse = new Button { Content = "选择本地图标文件…", HorizontalAlignment = HorizontalAlignment.Left };
         browse.Click += BrowseIcon;
-        var iconActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        // Keep all icon actions reachable even when display scaling leaves a narrow editor.
+        var iconActions = new StackPanel { Spacing = 8 };
+        foreach (var button in new[] { browse, _customIcon, _defaultIcon })
+        {
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Content = new TextBlock { Text = (string)button.Content, TextWrapping = TextWrapping.Wrap };
+        }
         iconActions.Children.Add(browse);
         _customIcon.Click += async (_, _) => await EditTextIconAsync();
         _defaultIcon.Click += (_, _) =>
@@ -201,9 +221,23 @@ public sealed partial class BookmarkManagerWindow : Window
         actions.Children.Add(_delete);
         editor.Children.Add(actions);
         editor.Children.Add(_hint);
-        var scroll = new ScrollViewer { Content = editor };
+        var scroll = new ScrollViewer { Content = editor, HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetColumn(scroll, 1);
         body.Children.Add(scroll);
+        body.SizeChanged += (_, _) =>
+        {
+            var narrow = body.ActualWidth < 600;
+            body.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(230);
+            body.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            body.RowDefinitions[0].Height = narrow ? new GridLength(Math.Min(160, body.ActualHeight * .35)) : new GridLength(1, GridUnitType.Star);
+            body.RowDefinitions[1].Height = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            Grid.SetColumn(scroll, narrow ? 0 : 1);
+            Grid.SetRow(scroll, narrow ? 1 : 0);
+            editor.Margin = narrow ? new Thickness(0, 12, 0, 0) : new Thickness(18, 6, 0, 0);
+        };
+        toolbar.SizeChanged += (_, _) => toolbar.Orientation = toolbar.ActualWidth < 440
+            ? Orientation.Vertical : Orientation.Horizontal;
         Grid.SetRow(body, 2);
         _root.Children.Add(body);
         Content = new Border
@@ -218,6 +252,12 @@ public sealed partial class BookmarkManagerWindow : Window
     }
 
     public event Func<Task>? Changed;
+
+    private void ToggleMaximize()
+    {
+        if (_presenter?.State == OverlappedPresenterState.Maximized) _presenter.Restore();
+        else _presenter?.Maximize();
+    }
 
     public void RefreshAppearance()
     {

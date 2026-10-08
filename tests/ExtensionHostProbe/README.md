@@ -40,6 +40,7 @@ restoration, and cleanup. These fixtures do not perform a real account login; th
 still needs confirmation against the user's login provider and installed WebView2 runtime.
 The `--bookmark-text-icons-probe` checks the real bookmark manager's window ownership in normal
 and always-on-top modes, one-to-four-character layouts in both themes, visible-character limits,
+resizing at narrow and wide widths, reachable Save actions, maximization/restoration,
 cancel/save behavior, preset and custom colors, persistence, and switching between icon modes.
 Run it with its own `--profile codex-extension-host-text-icons-probe` profile.
 A loopback server serves a synthetic ZIP to the real downloader. The probe verifies the

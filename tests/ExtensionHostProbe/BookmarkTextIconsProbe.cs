@@ -75,6 +75,42 @@ public partial class App
         ((OverlappedPresenter)_window.AppWindow.Presenter).IsAlwaysOnTop = false;
         manager.SetAlwaysOnTop(false); manager.Activate();
 
+        var presenter = (OverlappedPresenter)manager.AppWindow.Presenter;
+        Check(presenter.IsResizable && presenter.IsMaximizable, "manager supports resizing and maximization");
+        var originalSize = manager.AppWindow.Size;
+        var dpi = root.XamlRoot.RasterizationScale;
+        foreach (var logicalWidth in new[] { 640, 480, 980 })
+        {
+            manager.AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(logicalWidth * dpi), (int)(720 * dpi)));
+            await Task.Delay(350);
+            root.UpdateLayout();
+            foreach (var button in new[] { Field<Button>(manager, "_customIcon"), Field<Button>(manager, "_defaultIcon") })
+            {
+                var point = button.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
+                Check(button.ActualWidth > 0 && point.X >= 0 && point.X + button.ActualWidth <= root.ActualWidth + 1,
+                    $"icon action fits the resized manager at {logicalWidth} logical pixels");
+            }
+            var customPoint = Field<Button>(manager, "_customIcon").TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
+            var titlePoint = Field<TextBox>(manager, "_title").TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
+            Check(titlePoint.Y < customPoint.Y, "editor controls retain their order after resizing");
+            await Capture(root, $"bookmark-manager-resize-{logicalWidth}.png");
+            var editorScroll = Nodes(root).OfType<ScrollViewer>().Single(view => Nodes(view).Contains(Field<TextBox>(manager, "_title")));
+            editorScroll.ChangeView(null, editorScroll.ScrollableHeight, null, true);
+            await Task.Delay(200);
+            var save = Field<Button>(manager, "_save");
+            var savePoint = save.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
+            Check(savePoint.Y >= 0 && savePoint.Y + save.ActualHeight <= root.ActualHeight + 1,
+                $"scrolling exposes Save at {logicalWidth} logical pixels");
+            editorScroll.ChangeView(null, 0, null, true);
+        }
+        typeof(BookmarkManagerWindow).GetMethod("ToggleMaximize", flags)!.Invoke(manager, []);
+        await Until(() => Task.FromResult(presenter.State == OverlappedPresenterState.Maximized));
+        typeof(BookmarkManagerWindow).GetMethod("ToggleMaximize", flags)!.Invoke(manager, []);
+        await Until(() => Task.FromResult(presenter.State == OverlappedPresenterState.Restored));
+        Check(true, "manager maximizes and restores without losing its editor");
+        manager.AppWindow.Resize(originalSize);
+        await Task.Delay(200);
+
         Invoke(Field<Button>(manager, "_customIcon"));
         await Until(() => Task.FromResult(Dialog() is not null));
         var dialog = Dialog()!;

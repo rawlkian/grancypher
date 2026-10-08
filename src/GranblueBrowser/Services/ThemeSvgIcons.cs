@@ -16,6 +16,7 @@ internal static class ThemeSvgIcons
     {
         var data = kind switch
         {
+            SidebarIconKind.Memo => "M6 3H18A2 2 0 0 1 20 5V19A2 2 0 0 1 18 21H6A2 2 0 0 1 4 19V5A2 2 0 0 1 6 3ZM6 4.5A.5.5 0 0 0 5.5 5V19A.5.5 0 0 0 6 19.5H18A.5.5 0 0 0 18.5 19V5A.5.5 0 0 0 18 4.5H6ZM8 8H16V9.5H8ZM8 12H16V13.5H8ZM8 16H13V17.5H8Z",
             SidebarIconKind.Split => SplitPath,
             SidebarIconKind.Fit => FitPath,
             SidebarIconKind.Pin => PinPath,

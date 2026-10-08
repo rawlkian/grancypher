@@ -1,5 +1,17 @@
 # Native sidebar probes
 
+Memo regression and real WebView screenshots (isolated profile only):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-memo-probe --memo-probe
+```
+
+Checks Markdown blocks and raw HTML escaping, MD/TXT import, source export, save failure rollback,
+profile backup/restore and legacy backup preservation, live preview, formatting selection,
+list visibility, minimal mode and Escape restoration, archive/restore, locking, independent pinning,
+new/delete, and the final edit on close.
+Light/dark/compact screenshots are saved inside the probe profile. Memo uses the checked-in Sky Journal CSS.
+
 Solomonis and generic window API regression (requires an unpacked plugin directory):
 
 ```powershell

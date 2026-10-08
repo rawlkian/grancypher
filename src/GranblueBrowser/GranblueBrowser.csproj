@@ -26,12 +26,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="Assets\Memo\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\..\packaging\ApplyUpdate.ps1" Link="ApplyUpdate.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="Assets\GranblueLogo.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\GranblueLogoTransparent.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\packaging\Prerequisites.txt" Link="Prerequisites.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\..\packaging\Test-GrancypherEnvironment.ps1" Link="Test-GrancypherEnvironment.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\..\packaging\Check-Grancypher.cmd" Link="Check-Grancypher.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <PackageReference Include="Markdig" Version="1.4.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />

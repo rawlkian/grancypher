@@ -126,6 +126,7 @@ public sealed partial class MainWindow : Window
             _sidebarMinimumSize.Dispose();
             AppServices.Debug("Main window closing.");
             _profileManagerWindow?.Close();
+            _memoWindow?.Close();
             _windowSnap.Dispose();
             _mouseShortcuts.Dispose();
             DisposeBossKeys();
@@ -213,7 +214,7 @@ public sealed partial class MainWindow : Window
         LeftBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(settings.SidebarWidth) : new GridLength(1, GridUnitType.Star);
         RightBodyColumn.Width = settings.SidebarOnLeft ? new GridLength(1, GridUnitType.Star) : new GridLength(settings.SidebarWidth);
         foreach (var button in new Control[] { BookmarksButton, AddBookmarkButton, OverflowBookmarksButton,
-            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, NewWindowButton, SettingsButton,
+            AccountsButton, SplitButton, FitGameButton, AlwaysOnTopButton, NewWindowButton, _memoButton, SettingsButton,
             MoreButton, QuickAccessButton, BackButton, ReloadButton, HomeButton }) ScaleSidebarButton(button);
         foreach (var button in _toolButtons.Where(x => x.Key.StartsWith("extension:")).Select(x => x.Value)) ScaleSidebarButton(button, 14);
         BookmarkSection.Margin = new Thickness(0, 3 * SidebarScale, 0, 3 * SidebarScale);
@@ -230,6 +231,7 @@ public sealed partial class MainWindow : Window
         AccountsFlyout.Placement = placement;
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
+        _memoWindow?.RefreshAppearance();
         _profileManagerWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
         _floatingBookmarks?.RefreshBookmarks();
@@ -315,6 +317,7 @@ public sealed partial class MainWindow : Window
         _settingsWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _profileManagerWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _bookmarkManagerWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
+        _memoWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _aboutWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _floatingBookmarks?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
         _welcomeWindow?.SetAlwaysOnTop(settings.WindowAlwaysOnTop);
@@ -367,6 +370,23 @@ public sealed partial class MainWindow : Window
             }
         };
         menu.Items.Add(follow);
+        var memoFollow = new ToggleMenuFlyoutItem
+        {
+            Text = "备忘录一起置顶", IsChecked = AppServices.Settings.Current.MemoFollowAlwaysOnTop
+        };
+        memoFollow.Click += async (_, _) =>
+        {
+            var settings = AppServices.Settings.Current;
+            var previous = settings.MemoFollowAlwaysOnTop;
+            settings.MemoFollowAlwaysOnTop = memoFollow.IsChecked;
+            try { ApplyAlwaysOnTop(); await AppServices.Settings.SaveAsync(); }
+            catch (Exception ex)
+            {
+                settings.MemoFollowAlwaysOnTop = previous; ApplyAlwaysOnTop();
+                StatusText.Text = $"备忘录置顶设置失败：{ex.Message}";
+            }
+        };
+        menu.Items.Add(memoFollow);
         LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
         menu.ShowAt(AlwaysOnTopButton);
         e.Handled = true;
@@ -439,6 +459,7 @@ public sealed partial class MainWindow : Window
         BrowserPopupService.RefreshAppearance();
         _aboutWindow?.RefreshAppearance();
         _bookmarkManagerWindow?.RefreshAppearance();
+        _memoWindow?.RefreshAppearance();
         _profileManagerWindow?.RefreshAppearance();
         _floatingBookmarks?.RefreshAppearance();
         await AppServices.Settings.SaveAsync();
@@ -1741,6 +1762,8 @@ public sealed partial class MainWindow : Window
             () => ActiveBrowser.ReloadIgnoringCacheAsync(),
             () => ActiveBrowser.Profile ?? PrimaryBrowser.Profile ?? SecondaryBrowser.Profile);
         _settingsWindow.SetAlwaysOnTop(AppServices.Settings.Current.WindowAlwaysOnTop);
+        _settingsWindow.UserConfigurationRestored += () => _memoWindow?.ReloadNotes();
+        _settingsWindow.FlushNotesBeforeBackup = () => _memoWindow?.FlushAsync() ?? Task.CompletedTask;
         _settingsWindow.SettingsSaved += async restartRequired =>
         {
             await AppServices.Settings.SaveAsync();
@@ -1764,6 +1787,7 @@ public sealed partial class MainWindow : Window
                 FitWindowToGameContent(this, new GameSizeChangedEventArgs(alwaysFit: false));
             UpdateBookmarkBar();
             _bookmarkManagerWindow?.RefreshAppearance();
+            _memoWindow?.RefreshAppearance();
             _profileManagerWindow?.RefreshAppearance();
             RefreshPinnedBookmarks();
             StatusText.Text = restartRequired

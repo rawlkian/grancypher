@@ -10,7 +10,7 @@ namespace GranblueBrowser.Services;
 internal enum SidebarIconKind
 {
     Bookmarks, Favorite, More, Split, Fit, Pin, Settings,
-    Back, Reload, Home, About, Folder, QuickAccess, Accounts, NewWindow
+    Back, Reload, Home, About, Folder, QuickAccess, Accounts, NewWindow, Memo
 }
 
 // Compact, two-tone Fluent-style vectors for the 24px sidebar controls.

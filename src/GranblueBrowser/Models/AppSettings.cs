@@ -61,6 +61,10 @@ public sealed class AppSettings
     public bool WindowMaximized { get; set; }
     public bool WindowAlwaysOnTop { get; set; }
     public bool TarouFollowAlwaysOnTop { get; set; } = true;
+    public bool MemoFollowAlwaysOnTop { get; set; } = true;
+    public bool MemoListVisible { get; set; } = true;
+    public bool MemoMinimalMode { get; set; }
+    public List<MemoNote> Notes { get; set; } = [];
     public Dictionary<string, PopupWindowSize> TarouWindowSizes { get; set; } = [];
     public string BossKey { get; set; } = string.Empty;
     public string BackKey { get; set; } = string.Empty;

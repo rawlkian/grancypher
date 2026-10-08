@@ -23,7 +23,7 @@ internal static class BookmarkTextIcon
         var accent = ParseColor(bookmark.IconColor);
         var background = Blend(accent, dark ? .35 : .24, dark ? (33, 43, 57) : (255, 255, 255));
         var ink = Blend(accent, dark ? .58 : .54, dark ? (255, 255, 255) : (25, 41, 61));
-        var border = Blend(accent, dark ? .55 : .50, dark ? (45, 58, 76) : (255, 255, 255));
+        var border = Blend(accent, dark ? .80 : .68, dark ? (100, 126, 156) : (96, 130, 167));
         var mask = RenderMask(text);
         var pixels = new byte[mask.Length];
         var radius = Resolution * .23;
@@ -35,7 +35,8 @@ internal static class BookmarkTextIcon
             var qy = Math.Abs(y + .5 - half) - half + radius;
             var distance = Math.Sqrt(Math.Pow(Math.Max(qx, 0), 2) + Math.Pow(Math.Max(qy, 0), 2)) + Math.Min(Math.Max(qx, qy), 0) - radius;
             var alpha = Math.Clamp(.5 - distance, 0, 1);
-            var edge = Math.Clamp(1 + distance, 0, 1);
+            // Keep a half-pixel border visible even when the 96px raster is reduced to 16px.
+            var edge = Math.Clamp(3.5 + distance, 0, 1);
             var offset = (y * Resolution + x) * 4;
             var glyph = Math.Max(mask[offset], Math.Max(mask[offset + 1], mask[offset + 2])) / 255d;
             byte Channel(byte fill, byte outline, byte foreground) =>

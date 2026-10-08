@@ -17,6 +17,7 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.4.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
@@ -26,6 +27,6 @@
     <Compile Include="../../src/GranblueBrowser/**/*.cs" Exclude="../../src/GranblueBrowser/obj/**/*.cs;../../src/GranblueBrowser/bin/**/*.cs" />
     <ApplicationDefinition Include="../../src/GranblueBrowser/App.xaml" Link="App.xaml" />
     <Page Include="../../src/GranblueBrowser/**/*.xaml" Exclude="../../src/GranblueBrowser/App.xaml;../../src/GranblueBrowser/obj/**/*.xaml;../../src/GranblueBrowser/bin/**/*.xaml" Link="%(RecursiveDir)%(Filename)%(Extension)" />
-    <Content Include="../../src/GranblueBrowser/Assets/*" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../src/GranblueBrowser/Assets/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

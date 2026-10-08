@@ -752,6 +752,11 @@ public sealed partial class SettingsWindow : Window
 
     private async Task BackupAsync(bool bookmarks)
     {
+        if (!bookmarks && FlushNotesBeforeBackup is not null)
+        {
+            try { await FlushNotesBeforeBackup(); }
+            catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"备份失败：{ex.Message}", _settings.Language); return; }
+        }
         var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = bookmarks ? "Grancypher-Bookmarks" : "Grancypher-Profile", DefaultFileExtension = ".json" };
         picker.FileTypeChoices.Add(T("JSON 备份"), [".json"]);
         var file = await picker.PickSaveFileAsync();
@@ -760,10 +765,13 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ExportBookmarksAsync(file.Path);
             else await AppServices.Settings.ExportSettingsAsync(file.Path);
-            LocalizationService.SetText(BackupStatus, bookmarks ? "书签备份完成。" : "用户配置备份完成（不含书签和 Cookies）。", _settings.Language);
+            LocalizationService.SetText(BackupStatus, bookmarks ? "书签备份完成。" : "用户配置与备忘录备份完成（不含书签和 Cookies）。", _settings.Language);
         }
         catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"备份失败：{ex.Message}", _settings.Language); }
     }
+
+    public event Action? UserConfigurationRestored;
+    public Func<Task>? FlushNotesBeforeBackup { get; set; }
 
     private async Task RestoreAsync(bool bookmarks)
     {
@@ -775,6 +783,7 @@ public sealed partial class SettingsWindow : Window
         {
             if (bookmarks) await AppServices.Settings.ImportBookmarksAsync(file.Path);
             else await AppServices.Settings.ImportSettingsAsync(file.Path);
+            if (!bookmarks) UserConfigurationRestored?.Invoke();
             LocalizationService.SetText(BackupStatus, bookmarks ? "书签已还原，重启后完整生效。" : "用户配置已还原；当前目录、书签和 Cookies 已保留，请重启程序。", _settings.Language);
         }
         catch (Exception ex) { LocalizationService.SetText(BackupStatus, $"还原失败：{ex.Message}", _settings.Language); }

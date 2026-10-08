@@ -20,6 +20,7 @@ public sealed partial class MainWindow
 
     private void RebuildToolButtons()
     {
+        InitializeMemoTool();
         AppServices.Debug($"Toolbar refresh: extensions={string.Join(",", AppServices.Settings.Current.Extensions.Select(x => x.Name + ":" + x.IsLoaded + ":" + ExtensionService.IsEffective(x)))}");
         FunctionSection.Children.Clear();
         _toolButtons.Clear();
@@ -28,7 +29,7 @@ public sealed partial class MainWindow
         {
             ("accounts", "账户切换与管理", AccountsButton), ("split", "切换双窗口", SplitButton),
             ("fit", "重新适配游戏画面", FitGameButton), ("top", "窗口置顶", AlwaysOnTopButton),
-            ("new-window", "打开新窗口", NewWindowButton), ("settings", "设置", SettingsButton)
+            ("new-window", "打开新窗口", NewWindowButton), ("memo", "备忘录", _memoButton), ("settings", "设置", SettingsButton)
         })
         {
             _toolButtons[id] = button;
@@ -58,13 +59,13 @@ public sealed partial class MainWindow
         var order = AppServices.Settings.Current.ToolOrder;
         // Keep the familiar default positions on first use; new extensions are
         // added before Settings and the immovable More button.
-        foreach (var id in new[] { "accounts", "split", "fit", "top", "new-window" }
+        foreach (var id in new[] { "accounts", "split", "fit", "top", "new-window", "memo" }
                      .Concat(_toolButtons.Keys.Where(x => x.StartsWith("extension:"))).Append("settings"))
             if (!order.Contains(id))
             {
                 var settingsIndex = order.IndexOf("settings");
                 if (id == "new-window" && order.IndexOf("top") is var topIndex && topIndex >= 0) order.Insert(topIndex + 1, id);
-                else if (id.StartsWith("extension:") && settingsIndex >= 0) order.Insert(settingsIndex, id);
+                else if ((id == "memo" || id.StartsWith("extension:")) && settingsIndex >= 0) order.Insert(settingsIndex, id);
                 else order.Add(id);
             }
         foreach (var id in order.Where(_toolButtons.ContainsKey)) FunctionSection.Children.Add(_toolButtons[id]);
@@ -202,7 +203,8 @@ public sealed partial class MainWindow
             else icon = ColorfulIcons.Create(id switch
             {
                 "accounts" => SidebarIconKind.Accounts, "split" => SidebarIconKind.Split,
-                "fit" => SidebarIconKind.Fit, "top" => SidebarIconKind.Pin, "new-window" => SidebarIconKind.NewWindow, _ => SidebarIconKind.Settings
+                "fit" => SidebarIconKind.Fit, "top" => SidebarIconKind.Pin, "new-window" => SidebarIconKind.NewWindow,
+                "memo" => SidebarIconKind.Memo, _ => SidebarIconKind.Settings
             }, 22);
             items.Add(new(id, _toolNames[id], id.StartsWith("extension:") ? "插件" : "工具区", icon, ToolPinned(id)));
         }
@@ -257,6 +259,7 @@ public sealed partial class MainWindow
                     else if (id == "fit") FitGameButton_OnClick(FitGameButton, new RoutedEventArgs());
                     else if (id == "settings") SettingsButton_OnClick(SettingsButton, new RoutedEventArgs());
                     else if (id == "new-window") NewWindowButton_OnClick(NewWindowButton, new RoutedEventArgs());
+                    else if (id == "memo") OpenMemo();
                     else if (AppServices.Settings.Current.Extensions.FirstOrDefault(x => "extension:" + x.Id == id) is { } entry)
                         await OpenExtensionActionAsync(entry);
                 };

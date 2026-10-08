@@ -41,6 +41,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#PublishDirectory}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb"
 
+; Obsolete built-in memo assets; profile data lives outside the installation directory.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\Assets\Memo"
+Type: files; Name: "{app}\Markdig.dll"
+
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\Grancypher.exe"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Grancypher.exe"; Tasks: desktopicon

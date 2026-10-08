@@ -73,11 +73,17 @@ public sealed partial class ProfileManagerWindow : Window
                 var running = AppServices.Profiles.IsInUse(profile);
                 var isDefault = profile.Equals(startup, StringComparison.OrdinalIgnoreCase);
                 var canDelete = !current && !running && !isDefault && profile != ProfileService.DefaultProfile;
-                var check = new CheckBox { IsEnabled = canDelete, IsChecked = canDelete && selected.Contains(profile), VerticalAlignment = VerticalAlignment.Center };
+                // Empty WinUI checkboxes still reserve the default label width unless constrained.
+                var check = new CheckBox
+                {
+                    IsEnabled = canDelete, IsChecked = canDelete && selected.Contains(profile),
+                    Width = 24, MinWidth = 0, Padding = new Thickness(0),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+                };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, string.Format(T("选择配置：{0}"), Label(profile)));
                 ToolTipService.SetToolTip(check, canDelete ? T("选择此配置") : T("正在使用、默认启动及初始配置不能删除。"));
                 _choices[profile] = check;
-                var row = new Grid { ColumnSpacing = 14 };
+                var row = new Grid { ColumnSpacing = 10 };
                 row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });

@@ -7,10 +7,6 @@ public static partial class LocalizationService
     // Keys are the original Simplified Chinese UI strings. User content is not included here.
     private static readonly Dictionary<string, string[]> Strings = new(StringComparer.Ordinal)
     {
-        ["备忘录"] = ["備忘錄", "Notes", "メモ"],
-        ["Grancypher · 备忘录"] = ["Grancypher · 備忘錄", "Grancypher · Notes", "Grancypher · メモ"],
-        ["备忘录一起置顶"] = ["備忘錄一起置頂", "Keep notes on top together", "メモも最前面に表示"],
-        ["用户配置与备忘录备份完成（不含书签和 Cookies）。"] = ["使用者設定與備忘錄備份完成（不含書籤與 Cookie）。", "Profile and notes backed up without bookmarks or cookies.", "設定とメモをバックアップしました（ブックマークとCookieは含まれません）。"],
         ["存在多个同名配置，请在用户配置管理中改名，或使用配置固定标识启动。"] = ["存在多個同名設定檔，請在使用者設定檔管理中改名，或使用設定檔固定識別碼啟動。", "Multiple profiles share this name. Rename them in Profile manager or launch using a profile's fixed identifier.", "同名のプロファイルが複数あります。管理画面で名前を変更するか、固定識別子で起動してください。"],
         ["无法启动用户配置"] = ["無法啟動使用者設定檔", "Unable to launch profile", "プロファイルを起動できません"],
         ["打开新窗口"] = ["開啟新視窗", "Open new window", "新しいウィンドウを開く"],

@@ -1,7 +1,14 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace GranblueBrowser.Models;
 
 public sealed class AppSettings
 {
+    // Preserve settings from removed features and newer versions without activating them.
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> AdditionalSettings { get; set; } = [];
+
     public bool MuteGameWindows { get; set; }
     public BrowserUserAgentMode UserAgentMode { get; set; } = BrowserUserAgentMode.Default;
     public bool CheckForUpdatesOnStartup { get; set; } = true;
@@ -61,10 +68,6 @@ public sealed class AppSettings
     public bool WindowMaximized { get; set; }
     public bool WindowAlwaysOnTop { get; set; }
     public bool TarouFollowAlwaysOnTop { get; set; } = true;
-    public bool MemoFollowAlwaysOnTop { get; set; } = true;
-    public bool MemoListVisible { get; set; } = true;
-    public bool MemoMinimalMode { get; set; }
-    public List<MemoNote> Notes { get; set; } = [];
     public Dictionary<string, PopupWindowSize> TarouWindowSizes { get; set; } = [];
     public string BossKey { get; set; } = string.Empty;
     public string BackKey { get; set; } = string.Empty;

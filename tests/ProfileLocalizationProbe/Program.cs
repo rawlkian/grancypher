@@ -678,6 +678,24 @@ foreach (var relative in new[] { "SettingsWindow.xaml", "WelcomeWindow.xaml", "M
 Check(strings.ContainsKey(value), "XAML localization coverage: " + relative + ": " + value);
     }
 }
+// Removed features must not erase opaque data in an existing profile or backup.
+var opaqueDirectory = Path.Combine(testDirectory, "removed-feature-data");
+Directory.CreateDirectory(opaqueDirectory);
+var originalNotes = "[{\"Id\":\"legacy-note\",\"Title\":\"保留笔记\",\"Content\":\"原有内容\",\"IsLocked\":true}]";
+await File.WriteAllTextAsync(Path.Combine(opaqueDirectory, "settings.json"), "{\"Notes\":" + originalNotes + ",\"MemoListVisible\":false}");
+var opaque = new SettingsService(opaqueDirectory);
+await opaque.LoadAsync(); await opaque.SaveAsync();
+var opaqueSaved = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(opaqueDirectory, "settings.json")))!;
+Check(System.Text.Json.Nodes.JsonNode.DeepEquals(opaqueSaved["Notes"], System.Text.Json.Nodes.JsonNode.Parse(originalNotes)), "saving a profile preserves data from the removed memo feature");
+var opaqueBackup = Path.Combine(testDirectory, "opaque-backup.json");
+await opaque.ExportSettingsAsync(opaqueBackup);
+var exportedOpaque = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(opaqueBackup))!.AsObject();
+Check(System.Text.Json.Nodes.JsonNode.DeepEquals(exportedOpaque["Notes"], System.Text.Json.Nodes.JsonNode.Parse(originalNotes)), "configuration backup preserves opaque legacy notes");
+exportedOpaque.Remove("Notes"); exportedOpaque.Remove("MemoListVisible");
+await File.WriteAllTextAsync(opaqueBackup, exportedOpaque.ToJsonString());
+await opaque.ImportSettingsAsync(opaqueBackup);
+Check(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(opaque.Current.AdditionalSettings["Notes"].GetRawText()), System.Text.Json.Nodes.JsonNode.Parse(originalNotes)), "restoring an older backup preserves removed-feature data");
+
 Console.WriteLine("All profile and localization checks passed. Diagnostic files: " + testDirectory);
 
 namespace GranblueBrowser.Services

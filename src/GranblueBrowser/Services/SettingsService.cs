@@ -117,19 +117,7 @@ public sealed class SettingsService
 
     public static void Normalize(AppSettings settings)
     {
-        settings.Notes ??= [];
-        var noteIds = new HashSet<string>();
-        settings.Notes.RemoveAll(note => note is null);
-        foreach (var note in settings.Notes)
-        {
-            if (string.IsNullOrWhiteSpace(note.Id) || !noteIds.Add(note.Id))
-            {
-                note.Id = Guid.NewGuid().ToString("N");
-                noteIds.Add(note.Id);
-            }
-            note.Title = string.IsNullOrWhiteSpace(note.Title) ? "未命名笔记" : note.Title.Trim();
-            note.Content ??= string.Empty;
-        }
+        settings.AdditionalSettings ??= [];
         settings.SkippedStartupUpdateVersion = Version.TryParse(settings.SkippedStartupUpdateVersion, out var skippedUpdate)
             ? skippedUpdate.ToString() : string.Empty;
         settings.PrimaryBrowserZoom = double.IsFinite(settings.PrimaryBrowserZoom)
@@ -299,8 +287,8 @@ public sealed class SettingsService
         var imported = document.Deserialize<AppSettings>(JsonOptions)
             ?? throw new InvalidDataException("备份文件中没有有效的程序设置。");
         Normalize(imported);
-        // Backups from before the memo feature must not erase existing notes.
-        if (!document.ContainsKey(nameof(AppSettings.Notes))) imported.Notes = Current.Notes;
+        foreach (var setting in Current.AdditionalSettings)
+            imported.AdditionalSettings.TryAdd(setting.Key, setting.Value);
         imported.Bookmarks = Current.Bookmarks;
         imported.CookiesDirectory = Current.CookiesDirectory;
 #pragma warning disable CS0618

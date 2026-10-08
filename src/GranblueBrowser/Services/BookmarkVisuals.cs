@@ -12,6 +12,8 @@ public static class BookmarkVisuals
 {
     public static UIElement Create(Bookmark bookmark, int size = 16)
     {
+        if (!string.IsNullOrWhiteSpace(bookmark.IconText))
+            return new Image { Source = BookmarkTextIcon.CreateBitmap(bookmark), Width = size, Height = size };
         if (!string.IsNullOrWhiteSpace(bookmark.IconSource))
         {
             try
@@ -38,6 +40,8 @@ public static class BookmarkVisuals
 
     public static IconElement CreateMenuIcon(Bookmark bookmark)
     {
+        if (!string.IsNullOrWhiteSpace(bookmark.IconText))
+            return new ImageIcon { Source = BookmarkTextIcon.CreateBitmap(bookmark) };
         if (Uri.TryCreate(bookmark.IconSource, UriKind.Absolute, out var uri))
         {
             if (uri.Scheme is "http" or "https") return new ImageIcon { Source = new BitmapImage(uri) };

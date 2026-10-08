@@ -14,6 +14,7 @@ Run on Windows with WinUI 3 and WebView2 installed:
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-layout-probe --sidebar-layout-probe
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-icons-probe --icon-manager-probe
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-update-probe --startup-update-probe
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-dialog-bookmark-probe --browser-dialog-bookmark-probe
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-cursor-probe --custom-cursor-probe
 ```
 
@@ -31,6 +32,16 @@ Both probes save screenshots into their isolated profile directories for visual 
 The startup update probe checks the About switch, no-update behavior, persistent version skipping,
 newer-version reminders, acknowledgement without saving, manual updating of skipped versions,
 light/dark/compact localization, dialog sequencing, and browser closure.
+It also checks browser surface hiding and restoration around the reminder.
+The dialog/bookmark probe checks modal surface restoration, persisted address replacement in all
+four bookmark modes, preservation of bookmark metadata, active split-pane selection, folder
+exclusion, and preservation of memory/disk addresses when saving fails. Synthetic native Chromium-class popups verify owner-chain filtering, temporary raising,
+restoration, and cleanup. These fixtures do not perform a real account login; the account chooser
+still needs confirmation against the user's login provider and installed WebView2 runtime.
+The `--bookmark-text-icons-probe` checks the real bookmark manager's window ownership in normal
+and always-on-top modes, one-to-four-character layouts in both themes, visible-character limits,
+cancel/save behavior, preset and custom colors, persistence, and switching between icon modes.
+Run it with its own `--profile codex-extension-host-text-icons-probe` profile.
 A loopback server serves a synthetic ZIP to the real downloader. The probe verifies the
 download, SHA-256 and extraction, then postpones the install confirmation; it never installs
 or runs the fixture executable. Reminder screenshots remain in the isolated profile.

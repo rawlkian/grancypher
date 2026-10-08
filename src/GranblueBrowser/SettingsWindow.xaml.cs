@@ -23,12 +23,7 @@ public sealed partial class SettingsWindow : Window
     private uint? _dragPointerId;
     private PointInt32 _dragStartCursor;
     private PointInt32 _dragStartWindow;
-    private static readonly (string Name, string Hex)[] AccentPresets =
-    [
-        ("珊瑚红", "#E58E9C"), ("蜜桃橙", "#E8AD7C"), ("柠檬黄", "#D8C66A"),
-        ("薄荷绿", "#8DBE9B"), ("晴海青", "#7FBFC4"), ("晴空蓝", AppSettings.DefaultAccentColor),
-        ("薰衣草紫", "#B29BD6")
-    ];
+    private static readonly (string Name, string Hex)[] AccentPresets = AccentPalette.Presets;
     private bool _settingAccent;
     private bool _changingExtensions;
     private bool _applyingSettings;

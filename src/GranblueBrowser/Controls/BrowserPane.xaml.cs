@@ -44,6 +44,12 @@ public sealed partial class BrowserPane : UserControl
     public bool AutoInitialize { get; set; } = true;
     public bool IsSecondaryPane { get; set; }
     public Uri? CurrentUri => GameView.Source;
+    internal Visibility SetPageVisibility(Visibility visibility)
+    {
+        var previous = GameView.Visibility;
+        GameView.Visibility = visibility;
+        return previous;
+    }
     public bool CanGoBack => GameView.CanGoBack;
     public bool CanGoForward => GameView.CanGoForward;
     public IReadOnlyList<UserScriptMenuCommand> UserScriptMenuCommands => _userScriptMenuCommands;

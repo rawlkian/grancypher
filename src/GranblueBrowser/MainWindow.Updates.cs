@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         _startupUpdateNotified = true;
         _startupUpdateDialog = dialog;
         ContentDialogResult result;
-        try { result = await dialog.ShowAsync(); }
+        try { result = await ShowBrowserDialogAsync(dialog); }
         finally { _startupUpdateDialog = null; }
         if (result != ContentDialogResult.Primary || _extensionHostClosed) return;
         if (release.Asset is null)

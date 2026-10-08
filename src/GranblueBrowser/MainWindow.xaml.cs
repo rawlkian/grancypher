@@ -561,7 +561,7 @@ public sealed partial class MainWindow : Window
                 CloseButtonText = "关闭"
             };
             LocalizationService.Apply(dialog, language);
-            var result = await dialog.ShowAsync();
+            var result = await ShowBrowserDialogAsync(dialog);
             if (result == ContentDialogResult.Primary)
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             else if (result == ContentDialogResult.Secondary)
@@ -1048,6 +1048,7 @@ public sealed partial class MainWindow : Window
             Icon = BookmarkVisuals.CreateMenuIcon(bookmark)
         };
         item.Click += (_, _) => ActiveBrowser.Navigate(bookmark.Url);
+        item.RightTapped += (_, args) => ShowBookmarkContextMenu(item, bookmark, args);
         return item;
     }
 
@@ -1435,10 +1436,29 @@ public sealed partial class MainWindow : Window
     private void ShowBookmarkContextMenu(FrameworkElement button, Bookmark bookmark, RightTappedRoutedEventArgs args,
         FlyoutPlacementMode? placement = null)
     {
+        var menu = CreateBookmarkContextMenu(bookmark, placement);
+        if (placement == FloatingBookmarkFlyoutPlacement || AppServices.Settings.Current.BookmarkBarMode == BookmarkBarMode.Floating)
+            _floatingBookmarks?.HoldExpandedForMenu(menu);
+        menu.ShowAt(button);
+        args.Handled = true;
+    }
+
+    private MenuFlyout CreateBookmarkContextMenu(Bookmark bookmark, FlyoutPlacementMode? placement = null)
+    {
         var menu = new MenuFlyout { Placement = placement ?? SidebarFlyoutPlacement };
         var edit = new MenuFlyoutItem { Text = LocalizationService.Translate("编辑书签", AppServices.Settings.Current.Language) };
         edit.Click += (_, _) => OpenBookmarkManager(bookmark);
         menu.Items.Add(edit);
+        if (!bookmark.IsFolder)
+        {
+            var replace = new MenuFlyoutItem
+            {
+                Text = LocalizationService.Translate("以当前网址替换书签地址", AppServices.Settings.Current.Language),
+                IsEnabled = ActiveBrowser.CurrentUri is { IsAbsoluteUri: true }
+            };
+            replace.Click += async (_, _) => await ReplaceBookmarkAddressAsync(bookmark);
+            menu.Items.Add(replace);
+        }
         var hide = new MenuFlyoutItem { Text = LocalizationService.Translate("从侧边栏隐藏", AppServices.Settings.Current.Language) };
         hide.Click += async (_, _) =>
         {
@@ -1452,11 +1472,31 @@ public sealed partial class MainWindow : Window
         var delete = new MenuFlyoutItem { Text = LocalizationService.Translate("删除书签", AppServices.Settings.Current.Language) };
         delete.Click += async (_, _) => await ConfirmDeleteBookmarkAsync(bookmark);
         menu.Items.Add(delete);
-        if (placement == FloatingBookmarkFlyoutPlacement)
-            _floatingBookmarks?.HoldExpandedForMenu(menu);
         LocalizationService.ApplyMenu(menu, AppServices.Settings.Current.Language);
-        menu.ShowAt(button);
-        args.Handled = true;
+        return menu;
+    }
+
+    private async Task ReplaceBookmarkAddressAsync(Bookmark bookmark)
+    {
+        if (bookmark.IsFolder || ActiveBrowser.CurrentUri is not { IsAbsoluteUri: true } uri ||
+            !AppServices.Settings.Current.Bookmarks.Contains(bookmark)) return;
+        var previous = bookmark.Url;
+        bookmark.Url = uri.AbsoluteUri;
+        try { await AppServices.Settings.SaveBookmarksAsync(); }
+        catch (Exception ex)
+        {
+            bookmark.Url = previous;
+            AppServices.Log($"Could not replace bookmark address: {ex}");
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.ActualTheme,
+                Title = "保存失败：", Content = ex.Message, CloseButtonText = "关闭"
+            };
+            LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
+            await ShowBrowserDialogAsync(dialog);
+            return;
+        }
+        FloatingBookmarksChanged();
     }
 
     private async Task ConfirmDeleteBookmarkAsync(Bookmark bookmark)
@@ -1471,7 +1511,7 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close
         };
         LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await ShowBrowserDialogAsync(dialog) != ContentDialogResult.Primary) return;
         var removeIds = new HashSet<string> { bookmark.Id };
         var previousCount = -1;
         while (previousCount != removeIds.Count)

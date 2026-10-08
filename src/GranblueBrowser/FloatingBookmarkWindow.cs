@@ -227,9 +227,9 @@ internal sealed class FloatingBookmarkWindow : Window
             entries.Add(new Entry(RowKind.Handle, null, "拖动书签栏", string.Empty, 0));
 
         var full = IsFull(settings);
-        var signature = $"{settings.Language}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|{settings.BookmarkDragReorderEnabled}|{BookmarkScale}|" +
+        var signature = $"{settings.Language}|{AppearanceService.ResolveTheme(settings)}|{settings.BookmarkFloatDisplay}|{settings.BookmarkFloatShowIcons}|{settings.BookmarkDragReorderEnabled}|{BookmarkScale}|" +
             string.Join('|', entries.Select(entry =>
-                $"{entry.Kind}:{entry.Bookmark?.Id}:{entry.Title}:{entry.Bookmark?.IconSource}:{entry.OverflowSkip}"));
+                $"{entry.Kind}:{entry.Bookmark?.Id}:{entry.Title}:{entry.Bookmark?.IconSource}:{entry.Bookmark?.IconText}:{entry.Bookmark?.IconColor}:{entry.OverflowSkip}"));
         if (signature != _layoutSignature)
         {
             _rows.Children.Clear();

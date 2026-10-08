@@ -86,10 +86,13 @@ public partial class App
         var pending = Notify(release);
         await Until(() => Task.FromResult(Dialog(root)?.Content is StartupUpdatePanel));
         var prompt = Dialog(root)!;
+        var primaryView = (WebView2)Field<BrowserPane>(_window!, "PrimaryBrowser").FindName("GameView");
+        Check(primaryView.Visibility == Visibility.Collapsed, "startup reminder hides the underlying browser surface");
         Check(Nodes(prompt).OfType<TextBlock>().Any(text => text.Text == nextVersion.ToString()) && prompt.SecondaryButtonText == "跳过此版本" && prompt.CloseButtonText == "我知道了",
             "reminder shows the new version and distinct skip/acknowledge actions");
         await Capture(prompt, "update-light.png");
         Press(prompt, "CloseButton"); await pending;
+        Check(primaryView.Visibility == Visibility.Visible, "acknowledging the reminder restores the browser surface");
         Check(settings.CheckForUpdatesOnStartup && settings.SkippedStartupUpdateVersion == string.Empty && typeof(MainWindow).GetField("_aboutWindow", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window) is null,
             "Got it changes no update preference and starts no download");
         await Notify(release);

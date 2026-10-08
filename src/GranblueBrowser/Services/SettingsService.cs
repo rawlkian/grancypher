@@ -88,6 +88,18 @@ public sealed class SettingsService
         }
     }
 
+    public async Task SaveBookmarksAsync()
+    {
+        await _saveGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_bookmarksLoadFailed)
+                throw new IOException("书签文件未能读取，无法保存更改。");
+            await WriteJsonAsync(_bookmarksPath, Current.Bookmarks).ConfigureAwait(false);
+        }
+        finally { _saveGate.Release(); }
+    }
+
     public void Save()
     {
         _saveGate.Wait();
@@ -204,6 +216,9 @@ public sealed class SettingsService
             settings.AccentColor = AppSettings.DefaultAccentColor;
         foreach (var bookmark in settings.Bookmarks)
         {
+            bookmark.IconText = Bookmark.NormalizeIconText(bookmark.IconText);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(bookmark.IconColor ?? "", "^#[0-9a-fA-F]{6}$"))
+                bookmark.IconColor = AppSettings.DefaultAccentColor;
             if (string.IsNullOrWhiteSpace(bookmark.Id)) bookmark.Id = Guid.NewGuid().ToString("N");
             if (bookmark.Title == "主页" && bookmark.Url == "https://game.granbluefantasy.jp/")
                 bookmark.Url = AppSettings.DefaultHomeUrl;

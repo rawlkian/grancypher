@@ -215,7 +215,7 @@ public sealed partial class MainWindow
             Content = panel, RequestedTheme = RootGrid.ActualTheme
         };
         LocalizationService.Apply(dialog, AppServices.Settings.Current.Language);
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await ShowBrowserDialogAsync(dialog) != ContentDialogResult.Primary) return;
         var settings = AppServices.Settings.Current;
         foreach (var (id, choice) in panel.Choices)
         {

@@ -14,7 +14,7 @@ using WinRT.Interop;
 
 namespace GranblueBrowser;
 
-public sealed class BookmarkManagerWindow : Window
+public sealed partial class BookmarkManagerWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly StackPanel _list = new() { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
@@ -44,6 +44,7 @@ public sealed class BookmarkManagerWindow : Window
     public BookmarkManagerWindow(AppSettings settings, AppWindow owner, Bookmark? draft)
     {
         _settings = settings;
+        WindowInterop.SetOwner(WindowNative.GetWindowHandle(this), Microsoft.UI.Win32Interop.GetWindowFromWindowId(owner.Id));
         Title = LocalizationService.Translate("Grancypher · 书签管理器", AppServices.Settings.Current.Language);
         WindowInterop.SetOpacity(WindowNative.GetWindowHandle(this), settings.WindowOpacity);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
@@ -168,7 +169,29 @@ public sealed class BookmarkManagerWindow : Window
         editor.Children.Add(_icon);
         var browse = new Button { Content = "选择本地图标文件…", HorizontalAlignment = HorizontalAlignment.Left };
         browse.Click += BrowseIcon;
-        editor.Children.Add(browse);
+        var iconActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        iconActions.Children.Add(browse);
+        _customIcon.Click += async (_, _) => await EditTextIconAsync();
+        _defaultIcon.Click += (_, _) =>
+        {
+            _iconText = string.Empty;
+            _icon.Text = string.Empty;
+            UpdateIconPreview();
+        };
+        iconActions.Children.Add(_customIcon);
+        iconActions.Children.Add(_defaultIcon);
+        editor.Children.Add(iconActions);
+        var iconPreviewRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        iconPreviewRow.Children.Add(_iconPreview);
+        iconPreviewRow.Children.Add(_iconHint);
+        editor.Children.Add(iconPreviewRow);
+        _icon.TextChanging += (_, _) =>
+        {
+            if (_loadingEditor) return;
+            _iconText = string.Empty;
+            UpdateIconPreview();
+        };
+        _title.TextChanged += (_, _) => UpdateIconPreview();
         editor.Children.Add(_folder);
         editor.Children.Add(_sidebar);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -203,6 +226,7 @@ public sealed class BookmarkManagerWindow : Window
         AppearanceService.Apply(_settings, _root);
         LocalizationService.Apply(_root, _settings.Language);
         AppearanceService.ApplyBackdrop(this, _settings);
+        UpdateIconPreview();
     }
 
     private void TitleDragRegion_OnPointerPressed(object sender, PointerRoutedEventArgs e)
@@ -287,7 +311,7 @@ public sealed class BookmarkManagerWindow : Window
         label.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
         label.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         label.Children.Add(new TextBlock { Text = "⋮", FontSize = 14, Opacity = .55, Margin = new Thickness(depth * 15, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        var icon = bookmark.IsFolder
+        var icon = bookmark.IsFolder && string.IsNullOrWhiteSpace(bookmark.IconText)
             ? new FontIcon { Glyph = "\uE8B7", FontSize = 12, Foreground = (Brush)Application.Current.Resources["GranblueAccentBrush"] }
             : BookmarkVisuals.Create(bookmark, 14);
         Grid.SetColumn((FrameworkElement)icon, 1);
@@ -428,10 +452,16 @@ public sealed class BookmarkManagerWindow : Window
                 ? (Brush)Application.Current.Resources["ButtonSelectedBrush"]
                 : new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         var enabled = bookmark is not null;
+        _customIcon.IsEnabled = _defaultIcon.IsEnabled = enabled;
         _title.IsEnabled = _url.IsEnabled = _icon.IsEnabled = _folder.IsEnabled = _sidebar.IsEnabled = _save.IsEnabled = _delete.IsEnabled = enabled;
         _title.Text = bookmark?.Title ?? "";
         _url.Text = bookmark?.Url ?? "";
+        _loadingEditor = true;
         _icon.Text = bookmark?.IconSource ?? "";
+        _iconText = bookmark?.IconText ?? string.Empty;
+        _iconColor = bookmark?.IconColor ?? _settings.AccentColor;
+        _loadingEditor = false;
+        UpdateIconPreview();
         _url.Visibility = bookmark?.IsFolder == true ? Visibility.Collapsed : Visibility.Visible;
         _sidebar.IsChecked = bookmark?.ShowInSidebar ?? false;
         _folder.SelectedIndex = 0;
@@ -460,6 +490,8 @@ public sealed class BookmarkManagerWindow : Window
         bookmark.Title = _title.Text;
         bookmark.Url = _url.Text;
         bookmark.IconSource = _icon.Text;
+        bookmark.IconText = _iconText;
+        bookmark.IconColor = _iconColor;
         bookmark.ShowInSidebar = _sidebar.IsChecked == true;
         bookmark.ParentId = (_folder.SelectedItem as ComboBoxItem)?.Tag as string;
         if (_rows.TryGetValue(bookmark, out var row) && row.Child is Grid label)
@@ -483,6 +515,8 @@ public sealed class BookmarkManagerWindow : Window
         _selected.Title = title;
         _selected.Url = _selected.IsFolder ? "" : url;
         _selected.IconSource = File.Exists(icon) ? new Uri(Path.GetFullPath(icon)).AbsoluteUri : icon;
+        _selected.IconText = Bookmark.NormalizeIconText(_iconText);
+        _selected.IconColor = _iconColor;
         _selected.ShowInSidebar = _sidebar.IsChecked == true;
         var parentId = (_folder.SelectedItem as ComboBoxItem)?.Tag as string;
         var parent = _settings.Bookmarks.FirstOrDefault(x => x.Id == parentId);

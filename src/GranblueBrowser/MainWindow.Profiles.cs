@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             try { AppServices.Profiles.Rename(profile, name.Text); }
             catch (Exception ex) { error.Text = ProfileText(ex.Message); args.Cancel = true; }
         };
-        await dialog.ShowAsync();
+        await ShowBrowserDialogAsync(dialog);
     }
 
     private async Task CreateProfileAsync()
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { error.Text = ProfileText(ex.Message); args.Cancel = true; }
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || created is null) return;
+        if (await ShowBrowserDialogAsync(dialog) != ContentDialogResult.Primary || created is null) return;
         try { LaunchProfile(created); }
         catch (Exception ex) { await ShowProfileErrorAsync(ex.Message); }
     }
@@ -176,15 +176,15 @@ public sealed partial class MainWindow
             PrimaryButtonText = ProfileText("确认删除"), CloseButtonText = ProfileText("取消"),
             DefaultButton = ContentDialogButton.Close, RequestedTheme = RootGrid.ActualTheme
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await ShowBrowserDialogAsync(dialog) != ContentDialogResult.Primary) return;
         try { AppServices.Profiles.Delete(name, deleteCache.IsChecked == true); }
         catch (IOException) { await ShowProfileErrorAsync("账户正在使用或文件不可访问，无法删除。"); }
         catch (Exception ex) { await ShowProfileErrorAsync(ex.Message); }
     }
 
-    private Task<ContentDialogResult> ShowProfileErrorAsync(string message) => new ContentDialog
+    private Task<ContentDialogResult> ShowProfileErrorAsync(string message) => ShowBrowserDialogAsync(new ContentDialog
     {
         XamlRoot = RootGrid.XamlRoot, Title = ProfileText("账户操作失败"), Content = ProfileText(message),
         CloseButtonText = ProfileText("关闭"), RequestedTheme = RootGrid.ActualTheme
-    }.ShowAsync().AsTask();
+    });
 }

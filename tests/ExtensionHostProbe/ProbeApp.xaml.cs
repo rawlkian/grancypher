@@ -22,6 +22,8 @@ public partial class App : GranblueBrowser.App
             if (Environment.GetCommandLineArgs().Contains("--solomonis-probe")) { await RunSolomonisHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--custom-cursor-probe")) { await RunCustomCursorProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--bookmarks-probe")) { await RunBookmarksHostProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--browser-dialog-bookmark-probe")) { await RunBrowserDialogBookmarkProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--bookmark-text-icons-probe")) { await RunBookmarkTextIconsProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--menu-audio-probe")) { await RunSidebarMenuAudioProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--volume-probe")) { await RunVolumeHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--startup-update-probe")) { await RunStartupUpdateProbeAsync(); return; }

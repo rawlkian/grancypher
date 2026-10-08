@@ -48,7 +48,19 @@ public partial class App
             ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
         }
         void Press(ContentDialog dialog, string name) => Invoke(Nodes(dialog).OfType<Button>().First(b => b.Name == name));
+        async Task SaveVisible()
+        {
+            var view = Nodes(root).OfType<ScrollViewer>().Single(scroll => Nodes(scroll).Contains(Field<TextBox>(manager, "_title")));
+            view.ChangeView(null, view.ScrollableHeight, null, true);
+            await Task.Delay(200);
+            Invoke(Field<Button>(manager, "_save"));
+        }
         Task Edit() => (Task)typeof(BookmarkManagerWindow).GetMethod("EditTextIconAsync", flags)!.Invoke(manager, [])!;
+        async Task<List<Bookmark>?> StoredBookmarks()
+        {
+            try { return JsonSerializer.Deserialize<List<Bookmark>>(await File.ReadAllTextAsync(AppServices.Settings.BookmarksPath)); }
+            catch (IOException) { return null; } // Atomic replacement can briefly hold the file exclusively.
+        }
         async Task Capture(FrameworkElement element, string name)
         {
             await Task.Delay(350);
@@ -147,11 +159,11 @@ public partial class App
         var picker = Nodes(dialog).OfType<ColorPicker>().Single(p => p.Name == "BookmarkIconColorPicker");
         picker.Color = Windows.UI.Color.FromArgb(255, 32, 163, 126);
         Press(dialog, "PrimaryButton"); await customPending;
-        Invoke(Field<Button>(manager, "_save"));
+        await SaveVisible();
         await Until(async () =>
         {
             if (!File.Exists(AppServices.Settings.BookmarksPath)) return false;
-            var stored = JsonSerializer.Deserialize<List<Bookmark>>(await File.ReadAllTextAsync(AppServices.Settings.BookmarksPath));
+            var stored = await StoredBookmarks();
             return stored?.Any(bookmark => bookmark.Id == "text-icon-fixture" && bookmark.IconText == "每日任务" && bookmark.IconColor == "#20A37E") == true;
         });
         var bookmark = settings.Bookmarks[0];
@@ -186,8 +198,8 @@ public partial class App
         await Until(() => Task.FromResult(dialog.IsPrimaryButtonEnabled));
         Press(dialog, "PrimaryButton"); await draftPending;
         Check(!settings.Bookmarks.Contains(draft), "a new text icon stays in the draft until Save");
-        Invoke(Field<Button>(manager, "_save"));
-        await Until(async () => JsonSerializer.Deserialize<List<Bookmark>>(await File.ReadAllTextAsync(AppServices.Settings.BookmarksPath))!.Any(b => b.Id == draft.Id && b.IconText == "共斗"));
+        await SaveVisible();
+        await Until(async () => (await StoredBookmarks())?.Any(b => b.Id == draft.Id && b.IconText == "共斗") == true);
         Check(settings.Bookmarks.Contains(draft) && draft.IconText == "共斗", "new bookmarks persist their custom text icon on Save");
         manager.Close(); _window.Close(); Exit();
     }

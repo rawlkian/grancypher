@@ -1,5 +1,16 @@
 # Native sidebar probes
 
+Keyboard shortcut focus regression (isolated profile, actual mouse and keyboard input):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -p:Platform=x64 -- --profile codex-extension-host-keyboard-focus-probe --keyboard-focus-probe
+```
+
+Checks refresh, back and bookmark shortcuts after clicking the title/sidebar, sidebar
+button focus, active secondary pane targeting, webpage input protection, single
+dispatch, and button right-click menus with Mouse2 bound. Uses local web fixtures.
+The probe temporarily foregrounds its window to send input.
+
 Memo regression and real WebView screenshots (isolated profile only):
 
 ```powershell

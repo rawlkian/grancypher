@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
     private OverlappedPresenter? _presenter;
     private readonly List<GlobalHotkey> _bossKeys = [];
     private readonly MouseShortcutListener _mouseShortcuts;
+    private readonly WindowKeyboardShortcutListener _windowKeyboardShortcuts;
     private SettingsWindow? _settingsWindow;
     private WelcomeWindow? _welcomeWindow;
     private AboutWindow? _aboutWindow;
@@ -73,6 +74,7 @@ public sealed partial class MainWindow : Window
         Title = "Grancypher";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "GranblueLogo.ico"));
         _hwnd = WindowNative.GetWindowHandle(this);
+        _windowKeyboardShortcuts = new WindowKeyboardShortcutListener(_hwnd, TryHandleWindowShortcut);
         _sidebarMenuLayer = new SidebarMenuLayerController(_hwnd);
         PrimaryBrowser.InitializePageCursor(_hwnd);
         SecondaryBrowser.InitializePageCursor(_hwnd);
@@ -128,6 +130,7 @@ public sealed partial class MainWindow : Window
             _profileManagerWindow?.Close();
             _windowSnap.Dispose();
             _mouseShortcuts.Dispose();
+            _windowKeyboardShortcuts.Dispose();
             DisposeBossKeys();
             _systemUiSettings.ColorValuesChanged -= OnSystemColorsChanged;
             AppServices.Extensions.Changed -= OnExtensionsChanged;

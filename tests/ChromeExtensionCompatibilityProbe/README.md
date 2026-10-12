@@ -14,6 +14,12 @@ The production `ExtensionService` is also exercised against the native profile: 
 
 The worker matrix also loads and restores classic/module service workers at the extension root and in a nested directory, each with a relative dependency and independent extension identity. This checks the production wrapper import paths and preserves the registered worker URL and original source files.
 
+The independent side-panel fixture checks default/true/false action behavior, dynamic global and per-tab paths, disabled panels, persisted action behavior across restore, native option reset and explicit open context. To also verify the real arcarum plugin without modifying its source:
+
+```powershell
+dotnet run --project tests/ChromeExtensionCompatibilityProbe -- --side-panel "C:\Users\taki\Desktop\arcarum3-ext-main\arcarum3-ext"
+```
+
 Optionally add an unpacked **Tampermonkey 5.4.1** directory:
 
 ```powershell

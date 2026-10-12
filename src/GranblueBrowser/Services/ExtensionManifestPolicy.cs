@@ -247,6 +247,15 @@ internal static class ExtensionManifestPolicy
           }
           const channel='grancypher:extension-action';
           const actionStorage=chrome.storage?.session || chrome.storage?.local;
+          // Read Chromium's persisted settings rather than caching the install
+          // event: onInstalled is not repeated when an existing profile starts.
+          globalThis.__grancypherResolveSidePanel=async(options={},actionClick=false)=>{
+            const panel=chrome.sidePanel;
+            if(!panel)return '';
+            if(actionClick && !(await panel.getPanelBehavior()).openPanelOnActionClick)return '';
+            const settings=await panel.getOptions(options.tabId===undefined?{}:{tabId:options.tabId});
+            return settings.enabled===false ? '' : settings.path || '';
+          };
           for(const [method,field] of Object.entries({setBadgeText:'text',setBadgeBackgroundColor:'color',setBadgeTextColor:'color',setTitle:'title'})){
             if(!action?.[method]||!actionStorage)continue;
             const original=action[method].bind(action);
@@ -305,9 +314,9 @@ internal static class ExtensionManifestPolicy
               return task;
             };
           }
-          const open=command=>chrome.runtime.sendMessage({type:channel,token:__grancypherActionToken,command});
+          const open=(command,options)=>chrome.runtime.sendMessage({type:channel,token:__grancypherActionToken,command,options});
           if(action) action.openPopup=()=>open('popup');
-          if(chrome.sidePanel) chrome.sidePanel.open=()=>open('sidePanel');
+          if(chrome.sidePanel) chrome.sidePanel.open=options=>open('sidePanel',options);
           chrome.runtime.openOptionsPage=()=>open('options');
         })();
         """;

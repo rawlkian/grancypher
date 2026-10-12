@@ -149,6 +149,17 @@ public sealed partial class MainWindow
             """);
     }
 
+    private async Task<string> GetExtensionSidePanelAsync(BrowserExtensionEntry entry, JsonElement options, bool actionClick)
+    {
+        var result = await ExecuteExtensionAsync(entry,
+            $"globalThis.__grancypherResolveSidePanel({options.GetRawText()}, {(actionClick ? "true" : "false")})");
+        return result.ValueKind == JsonValueKind.String ? result.GetString() ?? string.Empty : string.Empty;
+    }
+
+    private Task OpenExtensionSidePanelAsync(BrowserExtensionEntry entry, string page) =>
+        BrowserPopupService.OpenUrlAsync(GetExtensionPageUri(entry, page).AbsoluteUri,
+            $"Grancypher · {entry.Name}", reuse: true);
+
     private async Task OnExtensionActionMessageAsync(BrowserExtensionEntry entry, CoreWebView2WebMessageReceivedEventArgs args, CoreWebView2 core)
     {
         try
@@ -193,11 +204,18 @@ public sealed partial class MainWindow
                 await ApplyExtensionVisualAsync(entry, message.GetProperty("state"));
                 return;
             }
+            if (command == "sidePanel")
+            {
+                var options = message.TryGetProperty("options", out var requested) && requested.ValueKind == JsonValueKind.Object
+                    ? requested : JsonSerializer.SerializeToElement(new { });
+                var panel = await GetExtensionSidePanelAsync(entry, options, actionClick: false);
+                if (!string.IsNullOrWhiteSpace(panel)) await OpenExtensionSidePanelAsync(entry, panel);
+                return;
+            }
             var page = command switch
             {
                 "popup" => await GetExtensionPopupAsync(entry),
                 "options" => entry.OptionsPage,
-                "sidePanel" => entry.SidePanelPage,
                 _ => string.Empty
             };
             if (!string.IsNullOrWhiteSpace(page)) await OpenExtensionPageAsync(entry, page, command == "popup");

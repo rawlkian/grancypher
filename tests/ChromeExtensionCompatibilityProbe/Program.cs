@@ -14,7 +14,7 @@ internal static class Program
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        using var form = new ProbeForm(args.FirstOrDefault());
+        using var form = new ProbeForm(args.FirstOrDefault() == "--side-panel" ? null : args.FirstOrDefault(), args.FirstOrDefault() == "--side-panel" ? args.ElementAtOrDefault(1) : null);
         Application.Run(form);
         if (form.Error is { } error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     }
@@ -27,12 +27,12 @@ internal sealed partial class ProbeForm : Form
     private readonly string _root = Path.Combine(Path.GetTempPath(), "Grancypher-Extension-" + Guid.NewGuid().ToString("N"));
     public Exception? Error { get; private set; }
 
-    public ProbeForm(string? realExtensionDirectory)
+    public ProbeForm(string? realExtensionDirectory, string? sidePanelDirectory = null)
     {
         Width = 500; Height = 400; ShowInTaskbar = false; WindowState = FormWindowState.Minimized;
         Controls.Add(_view);
         Controls.Add(_manager);
-        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); await RunModuleWorkersAsync(); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else if (File.ReadAllText(Path.Combine(realExtensionDirectory, "manifest.json")).Contains("Shortkeys")) await RunShortkeysAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
+        Shown += async (_, _) => { try { await RunAsync(); await RunServiceLifecycleAsync(); await RunModuleWorkersAsync(); await RunSidePanelsAsync(sidePanelDirectory); if (realExtensionDirectory is not null) { if (File.Exists(Path.Combine(realExtensionDirectory, "contentRedesign.js"))) await RunCrxMouseAsync(realExtensionDirectory); else if (File.ReadAllText(Path.Combine(realExtensionDirectory, "manifest.json")).Contains("Shortkeys")) await RunShortkeysAsync(realExtensionDirectory); else await RunTampermonkeyAsync(realExtensionDirectory); } } catch (Exception ex) { Error = ex; } finally { Close(); } };
     }
 
     private async Task NavigateAsync(string url)

@@ -75,3 +75,11 @@ then loads that extension into an isolated profile. It verifies root-relative ma
 the actual Windows cursor bitmap, normal/hover cursor switching, hotspots, disable/restore,
 generic CSS cursors, fallback images, SVG, child frames, caching and navigation reset. It restores the mouse position after its
 display check and refuses to move the cursor when the fixture page is covered.
+
+# Side panel actions
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-sidepanel-probe --side-panel-probe --real-extension "C:\Users\taki\Desktop\arcarum3-ext-main\arcarum3-ext"
+```
+
+Uses an isolated profile and production toolbar dispatch/window services. Checks the independent fixture's manifest path, repeated-click reuse, tab-specific path, disabled state, callback and popup branches, then opens the real extension's panel from its action. No account game state is used. Ends the test process after closing windows to avoid the existing WinUI exit issue.

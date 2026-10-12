@@ -1596,7 +1596,15 @@ public sealed partial class MainWindow : Window
                 var popup = await GetExtensionPopupAsync(entry);
                 AppServices.Debug($"Extension action popup resolved: {entry.Name}; hasPopup={!string.IsNullOrWhiteSpace(popup)}.");
                 if (!string.IsNullOrWhiteSpace(popup)) await OpenExtensionPageAsync(entry, popup, compact: true);
-                else await TriggerExtensionActionAsync(entry);
+                else
+                {
+                    var options = target.ValueKind == System.Text.Json.JsonValueKind.Object
+                        ? System.Text.Json.JsonSerializer.SerializeToElement(new { tabId = target.GetProperty("id").GetInt32() })
+                        : System.Text.Json.JsonSerializer.SerializeToElement(new { });
+                    var panel = await GetExtensionSidePanelAsync(entry, options, actionClick: true);
+                    if (!string.IsNullOrWhiteSpace(panel)) await OpenExtensionSidePanelAsync(entry, panel);
+                    else await TriggerExtensionActionAsync(entry);
+                }
             }
         }
         catch (Exception ex)

@@ -12,10 +12,11 @@
 
 ## 插件入口
 
-- `action` / `browser_action` / `page_action`：读取当前页面对应的 popup；没有 popup 时传递真实标签信息到 `onClicked`。
+- `action` / `browser_action` / `page_action`：读取当前页面对应的 popup；没有 popup 时读取 `sidePanel.getPanelBehavior()`，启用 `openPanelOnActionClick` 且当前标签有可用面板时打开侧边栏窗口，否则传递真实标签信息到 `onClicked`。
 - popup 使用独立 WebView2，按页面内容调整尺寸，失去焦点或按 Esc 关闭；同时只打开一个插件 popup。
 - `options_page` / `options_ui.page` 使用独立窗口，支持 `runtime.openOptionsPage()`。
-- `side_panel.default_path` 使用独立窗口，支持 `sidePanel.open()`。通用插件的侧边面板目前不会嵌入游戏窗口。
+- `side_panel.default_path` 使用独立窗口，支持点击图标自动打开及 `sidePanel.open({tabId/windowId})`；读取原生 `getOptions()`，遵循动态路径、按标签设置及 `enabled:false`。同一路径复用已有窗口。通用插件的侧边面板目前不会嵌入游戏窗口；重复点击聚焦窗口，不实现 Chrome 内嵌面板的开关、切换标签自动隐藏及打开/关闭事件。
+- 侧边栏点击行为由 Chromium 保存，重启或恢复加载时直接读取，不依赖再次触发 `onInstalled`；动态页面选项在扩展卸载后按原生行为恢复 manifest 默认值。标准接口参见 [Chrome sidePanel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)。
 - `action.openPopup()` 请求进入宿主窗口，而不是依赖 WebView2 内部浏览器界面。
 
 ## 权限与加载

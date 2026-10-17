@@ -58,6 +58,30 @@ internal static class Program
                 await core.ExecuteScriptAsync(BrowserZoomScript.Create(1.4));
                 await core.ExecuteScriptAsync("window.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:100,cancelable:true}))");
                 await Check("window.__grancypherZoom.factor===1.3", "repair recovers listener after document replacement");
+                await Navigate();
+                await core.ExecuteScriptAsync("""
+                    document.body.style.margin='0';
+                    const container=document.getElementById('mobage-game-container');
+                    container.style.width='321.026px';
+                    container.style.zoom='1';
+                    document.documentElement.style.setProperty('zoom','130%','important');
+                    // Model util/touch's boundary expression with zero margins/padding.
+                    window.readBoundary=()=>{
+                        const bounds=container.getBoundingClientRect();
+                        const style=getComputedStyle(container);
+                        const limit=(bounds.left+parseFloat(style.width))*parseFloat(style.zoom);
+                        return {right:bounds.right,limit};
+                    };
+                    """);
+                await Check("(()=>{const b=readBoundary();return b.right>416&&b.limit<322&&346<b.right&&346>b.limit})()",
+                    "live-map boundary reproduced: CSS root zoom displays x=346 but the desktop touch bridge rejects it");
+                await core.ExecuteScriptAsync("document.documentElement.style.setProperty('zoom','100%','important')");
+                view.ZoomFactor = 1.3;
+                await Task.Delay(150);
+                await Check("(()=>{const b=readBoundary();const x=346/1.3;return x<b.limit&&x<b.right})()",
+                    "native browser zoom keeps the same physical click inside both canvas and bridge bounds");
+                view.ZoomFactor = 1;
+                await GameInputBoundaryProbe.RunAsync(core);
                 Console.WriteLine("All offline zoom probes passed.");
             }
             catch (Exception ex) { Console.WriteLine(ex); Environment.ExitCode = 1; }

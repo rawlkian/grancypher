@@ -11,6 +11,26 @@ button focus, active secondary pane targeting, webpage input protection, single
 dispatch, and button right-click menus with Mouse2 bound. Uses local web fixtures.
 The probe temporarily foregrounds its window to send input.
 
+Crop input investigation (isolated profile, real mouse clicks on a local canvas):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-crop-input-probe --crop-input-probe
+```
+
+Uses the production WinUI MainWindow and WebView2 with 130% page zoom. Tests the
+high-DPI setting on/off, game CSS zoom 1/1.5, fitted width/32 physical pixels of extra
+width, and clicks at 50/75/90/98% of the canvas width. It prints the actual monitor DPI
+and runtime version; it does not change Windows display settings. Optional
+`--createjs-path <local createjs-shell-amd-nocache.js>` adds the locally supplied game
+engine with touch enabled and checks engine click coordinates too. The fixture
+uses the desktop-to-touch bridge, including its input boundary guard, rather than
+calling the engine pointer handler directly. Optional `--touch-module-path <locallib.js>`
+uses a locally supplied original util/touch factory instead of the reduced model.
+The engine file is read only and is not bundled or downloaded. This fixture does
+not reproduce the live map DOM or prove correctness at a different monitor DPI.
+Input is refused when the target is covered or the left mouse button is held, and
+the original cursor position is restored.
+
 Memo regression and real WebView screenshots (isolated profile only):
 
 ```powershell
@@ -75,7 +95,6 @@ then loads that extension into an isolated profile. It verifies root-relative ma
 the actual Windows cursor bitmap, normal/hover cursor switching, hotspots, disable/restore,
 generic CSS cursors, fallback images, SVG, child frames, caching and navigation reset. It restores the mouse position after its
 display check and refuses to move the cursor when the fixture page is covered.
-
 # Side panel actions
 
 ```powershell

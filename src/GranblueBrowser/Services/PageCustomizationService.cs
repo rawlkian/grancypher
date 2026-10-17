@@ -245,6 +245,7 @@ public static class PageCustomizationService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
+        await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameInputBoundaryScript.Source);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(IdentityResizeGuardScript);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameViewportScript);
     }

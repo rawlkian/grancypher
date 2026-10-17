@@ -3,5 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
     <Compile Include="../../src/GranblueBrowser/Services/BrowserZoomScript.cs" />
+    <Compile Include="../../src/GranblueBrowser/Services/GameInputBoundaryScript.cs" />
+    <Content Include="../fixtures/game-touch-*.js" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

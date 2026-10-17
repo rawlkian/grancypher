@@ -27,5 +27,6 @@
     <ApplicationDefinition Include="../../src/GranblueBrowser/App.xaml" Link="App.xaml" />
     <Page Include="../../src/GranblueBrowser/**/*.xaml" Exclude="../../src/GranblueBrowser/App.xaml;../../src/GranblueBrowser/obj/**/*.xaml;../../src/GranblueBrowser/bin/**/*.xaml" Link="%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../src/GranblueBrowser/Assets/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../fixtures/game-touch-*.js" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

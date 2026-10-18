@@ -125,6 +125,7 @@ public sealed partial class SettingsWindow : Window
         RefreshTarouSettings();
         InitializeChromeExtensions();
         SilentDebuggerExtensionApiBox.IsOn = settings.SilentDebuggerExtensionApiEnabled;
+        BackgroundCodeCacheCompatibilityBox.IsOn = settings.BackgroundCodeCacheCompatibilityEnabled;
         GraphicsBackendBox.SelectedIndex = Enum.IsDefined(settings.GraphicsBackend) ? (int)settings.GraphicsBackend : 0;
         UserAgentModeBox.SelectedIndex = Enum.IsDefined(settings.UserAgentMode) ? (int)settings.UserAgentMode : 0;
         AppServices.Extensions.Changed += OnExtensionsChanged;
@@ -1065,6 +1066,7 @@ public sealed partial class SettingsWindow : Window
                            !string.Equals(_settings.ManualProxy, newProxy, StringComparison.OrdinalIgnoreCase) ||
                            !string.Equals(_settings.PacUrl, newPacUrl, StringComparison.OrdinalIgnoreCase);
         var cacheChanged = _settings.LocalCacheEnabled != LocalCacheEnabledBox.IsOn;
+        var codeCacheCompatibilityChanged = _settings.BackgroundCodeCacheCompatibilityEnabled != BackgroundCodeCacheCompatibilityBox.IsOn;
         var silentDebuggerChanged = _settings.SilentDebuggerExtensionApiEnabled != SilentDebuggerExtensionApiBox.IsOn;
         var graphicsBackend = GraphicsBackendBox.SelectedIndex is >= 0 and <= 2
             ? (BrowserGraphicsBackend)GraphicsBackendBox.SelectedIndex : BrowserGraphicsBackend.Default;
@@ -1197,6 +1199,7 @@ public sealed partial class SettingsWindow : Window
         }).ToList();
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
         _settings.SilentDebuggerExtensionApiEnabled = SilentDebuggerExtensionApiBox.IsOn;
+        _settings.BackgroundCodeCacheCompatibilityEnabled = BackgroundCodeCacheCompatibilityBox.IsOn;
         _settings.GraphicsBackend = graphicsBackend;
         _settings.UserAgentMode = userAgentMode;
         _settings.MuteGameWindows = MuteGameWindowsBox.IsOn;
@@ -1221,7 +1224,7 @@ public sealed partial class SettingsWindow : Window
                 AppServices.Profiles.ScheduleCacheCopy(AppServices.ProfileName, AppServices.CurrentCacheDirectory, cacheDirectory);
             else if (cacheLocationChanged)
                 AppServices.Profiles.CancelCacheCopy(AppServices.ProfileName);
-            _restartPending |= proxyChanged || cacheChanged || directoryChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged;
+            _restartPending |= proxyChanged || cacheChanged || directoryChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged || codeCacheCompatibilityChanged;
             var restartRequired = _restartPending;
             if (SettingsSaved is { } save) await save(restartRequired);
             else await AppServices.Settings.SaveAsync();
@@ -1244,13 +1247,15 @@ public sealed partial class SettingsWindow : Window
                 Application.Current.Exit();
                 return;
             }
-            if (cacheLocationChanged || proxyChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged)
+            if (cacheLocationChanged || proxyChanged || silentDebuggerChanged || graphicsBackendChanged || userAgentChanged || codeCacheCompatibilityChanged)
             {
                 var confirmation = new ContentDialog
                 {
                     XamlRoot = RootGrid.XamlRoot,
                     Title = T("需要重启程序"),
-                    Content = T(userAgentChanged
+                    Content = T(codeCacheCompatibilityChanged
+                            ? "启动黑屏兼容模式及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
+                            : userAgentChanged
                             ? "浏览器身份及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
                             : graphicsBackendChanged
                             ? "图形后端及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"

@@ -98,6 +98,7 @@ public sealed class AppSettings
     public bool ChromeExtensionsEnabled { get; set; }
     public bool SilentDebuggerExtensionApiEnabled { get; set; } = true;
     public BrowserGraphicsBackend GraphicsBackend { get; set; } = BrowserGraphicsBackend.Default;
+    public bool BackgroundCodeCacheCompatibilityEnabled { get; set; }
     public List<string> ToolOrder { get; set; } = [];
     public List<string> HiddenTools { get; set; } = [];
     public List<Bookmark> Bookmarks { get; set; } =

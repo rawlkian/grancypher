@@ -97,6 +97,13 @@ generic CSS cursors, fallback images, SVG, child frames, caching and navigation 
 display check and refuses to move the cursor when the fixture page is covered.
 # Side panel actions
 
+The `--code-cache-compatibility-probe` uses an isolated
+`--profile codex-extension-host-code-cache-off-probe`; add
+`--compatibility-enabled` and use `codex-extension-host-code-cache-on-probe`
+for the enabled case. It checks actual WebView2 process arguments, retained
+resource cache registration, JavaScript/cookies/storage, and the real settings
+toggle, save and restart prompt. All page responses are local fixtures.
+
 ```powershell
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-sidepanel-probe --side-panel-probe --real-extension "C:\Users\taki\Desktop\arcarum3-ext-main\arcarum3-ext"
 ```

@@ -57,6 +57,7 @@ public sealed class BrowserEnvironmentService
                 userDataFolder: _userDataDirectory,
                 options);
 
+            AppServices.Log($"Browser environment created; backgroundCodeCacheCompatibilityEnabled={_settings.Current.BackgroundCodeCacheCompatibilityEnabled}.");
             return _environment;
         }
         finally
@@ -88,6 +89,10 @@ public sealed class BrowserEnvironmentService
     {
         var arguments = new List<string> { $"--disk-cache-dir=\"{cacheDirectory}\"" };
         arguments.Add("--allowlisted-extension-id=" + HostCaptureIdentity.ExtensionId);
+        // Opt-in workaround for native crashes while consuming code cache in the
+        // background. Host-managed disk/RAM resource caching remains independent.
+        if (settings.BackgroundCodeCacheCompatibilityEnabled)
+            arguments.Add("--disable-features=ConsumeCodeCacheOffThread,BackgroundResourceFetch");
         if (settings.SilentDebuggerExtensionApiEnabled)
             arguments.Add("--silent-debugger-extension-api");
         // Experimental override. The runtime can reject a backend or fall back to software.

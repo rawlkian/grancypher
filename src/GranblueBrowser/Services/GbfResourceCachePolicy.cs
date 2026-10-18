@@ -2,6 +2,7 @@ namespace GranblueBrowser.Services;
 
 internal static class GbfResourceCachePolicy
 {
+    internal const string TransientResponseHeader = "X-Grancypher-Transient-Response";
     public static bool HasSafeFreeSpace(long availableBytes, long minimumFreeBytes) =>
         availableBytes >= minimumFreeBytes;
 

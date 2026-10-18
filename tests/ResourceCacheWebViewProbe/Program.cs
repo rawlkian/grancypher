@@ -24,11 +24,16 @@ internal static class Program
     }
 }
 
-internal sealed class ProbeApplication : Application
+internal sealed partial class ProbeApplication : Application
 {
     public static int Result = 1;
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (Environment.GetCommandLineArgs().Contains("--response-lifetime"))
+        {
+            RunResponseLifetimeProbe();
+            return;
+        }
         var result = 1;
         var root = Path.Combine(Path.GetTempPath(), "Grancypher-cache-webview-" + Guid.NewGuid().ToString("N"));
         var form = new Window { Title = "GBF cache integration probe" };

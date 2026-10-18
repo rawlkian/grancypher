@@ -4,6 +4,14 @@ Run `dotnet run --project tests/ResourceCacheWebViewProbe -c Release -r win-x64`
 
 This creates an isolated temporary WebView2 profile. It never opens a game page, sends an account/game API request, or dispatches mouse, keyboard or click events.
 
+For the fully offline response ownership audit, run with `-- --response-lifetime`.
+This separate path seeds ten immutable script resources, exercises 480 production
+cache hits across disk, RAM and clear/reseed phases, forces compacting .NET GC
+while requests are in progress, and validates response statuses and executed
+script results. It passes no compatibility/browser flags and does not test a
+warm Chromium compiled-code-cache or reproduce a native engine use-after-free.
+Its temporary profile and resources are retained for inspection.
+
 Checks:
 
 - Sidecar version preview, file counts, bytes and last-used retention recommendations.

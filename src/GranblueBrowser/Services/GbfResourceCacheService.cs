@@ -36,7 +36,6 @@ public sealed partial class GbfResourceCacheService
     private DateTimeOffset _availabilityExpires;
     private long _pendingHits, _pendingMisses, _pendingWrites, _pendingBytesWritten,
         _pendingBytesServed, _pendingInvalidEntries, _pendingLowSpaceEvents, _pendingEventCount;
-    private int _initialHealthCheckStarted;
     private long _hits;
     private long _misses;
     private long _writes;
@@ -86,8 +85,6 @@ public sealed partial class GbfResourceCacheService
             webView.NavigationStarting += (_, _) => NoteNavigation(webView, true);
             webView.NavigationCompleted += (_, _) => NoteNavigation(webView, false);
             _ = RegisterPageObserverAsync(webView);
-            if (Interlocked.Exchange(ref _initialHealthCheckStarted, 1) == 0)
-                _ = RunInitialHealthCheckAsync();
         }
         catch (Exception ex)
         {
@@ -369,7 +366,9 @@ public sealed partial class GbfResourceCacheService
             }
             if (metadata is null || metadata.Url != args.Request.Uri) return;
 
-            if (!await ValidateEntryAsync(paths, metadata, CancellationToken.None))
+            // Cache hits must not read/hash the entire asset before serving it.
+            // Full content validation remains available through the manual health check.
+            if (metadata.Length <= 0 || new FileInfo(paths.Body).Length != metadata.Length)
             {
                 _memoryCache.Remove(key);
                 DeleteEntry(paths);
@@ -401,8 +400,7 @@ public sealed partial class GbfResourceCacheService
                         var bytes = new byte[(int)metadata.Length];
                         await bodyStream.ReadExactlyAsync(bytes);
                         bodyStream.Position = 0;
-                        if (Convert.ToHexString(SHA256.HashData(bytes)).Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase) &&
-                            memoryGeneration == Interlocked.Read(ref _generation))
+                        if (memoryGeneration == Interlocked.Read(ref _generation))
                         {
                             _memoryCache.Add(key, metadata.Sha256, bytes, epoch);
                             stream = new MemoryStream(bytes, writable: false);
@@ -436,11 +434,7 @@ public sealed partial class GbfResourceCacheService
             try
             {
                 // Update last-use without requiring write access on the response stream.
-                // Stamp the opened handle, not a possible replacement at this path, so
-                // subsequent seeks can reuse validation without trusting a different file.
                 File.SetLastWriteTimeUtc(paths.Body, DateTime.UtcNow);
-                _validatedFiles[key] = new ValidatedFile(metadata.Length,
-                    File.GetLastWriteTimeUtc(bodyStream.SafeFileHandle).Ticks, metadata.Sha256);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             finally { if (memoryResponse) bodyStream.Dispose(); }
@@ -465,6 +459,9 @@ public sealed partial class GbfResourceCacheService
         if (registration is null) return;
         var key = CacheKey(args.Request.Uri);
         if (ConsumeServed(registration, key)) return;
+        // The original immutable asset can be reused, but the response-specific
+        // compatibility edit must never replace it in the persistent sidecar cache.
+        if (HeaderOrEmpty(args.Response.Headers, GbfResourceCachePolicy.TransientResponseHeader) == "1") return;
         if (HasHeader(args.Response.Headers, "Set-Cookie"))
         {
             ReportBypassOnce("response-status-or-set-cookie");
@@ -634,16 +631,6 @@ public sealed partial class GbfResourceCacheService
         if (!hash.Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase)) return false;
         _validatedFiles[key] = stamp;
         return true;
-    }
-
-    private async Task RunInitialHealthCheckAsync()
-    {
-        try
-        {
-            var report = await CheckHealthAsync();
-            AppServices.Debug($"Managed cache health check complete; checked={report.CheckedEntries}; removed={report.RemovedEntries}; bytes={report.RemovedBytes}.");
-        }
-        catch (Exception ex) { AppServices.Debug($"Managed cache health check failed: {ex.Message}"); }
     }
 
     private async Task RunTelemetryLoopAsync()

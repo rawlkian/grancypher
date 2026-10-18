@@ -31,6 +31,7 @@ public partial class App
         await Until(() => Task.FromResult(view.CoreWebView2 is not null));
         var core = view.CoreWebView2;
         const string address = "https://game.granbluefantasy.jp/crop-input-fixture";
+        const string moduleAddress = "https://prd-game-a-granbluefantasy.akamaized.net/assets/1791424018/js/lib/locallib.js";
         var arguments = Environment.GetCommandLineArgs();
         var engineArgument = Array.IndexOf(arguments, "--createjs-path");
         var engine = engineArgument >= 0 ? File.ReadAllText(arguments[engineArgument + 1]) : null;
@@ -46,17 +47,18 @@ public partial class App
         }
         var dependency = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game-touch-dependency.js"));
         core.AddWebResourceRequestedFilter(address + "*", CoreWebView2WebResourceContext.All);
+        core.AddWebResourceRequestedFilter(moduleAddress, CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) => args.Response = core.Environment.CreateWebResourceResponse(
             new MemoryStream(System.Text.Encoding.UTF8.GetBytes(args.Request.Uri.EndsWith("/engine.js")
                 ? engine ?? "" : args.Request.Uri.EndsWith("/dependency.js") ? dependency
-                : args.Request.Uri.EndsWith("/module.js") ? touchModule : """
+                : args.Request.Uri == moduleAddress ? touchModule : """
                 <!doctype html><style>body{margin:0;background:#140f12}#wrapper{width:320px}
                 canvas{display:block;width:320px;height:220px;background:#398bb5}</style>
                 <div id="mobage-game-container"><div id="wrapper"><canvas id="map" width="640" height="440"></canvas></div></div>
                 <script>window.hits=[];window.engineHits=[];window.define=module=>window.createjs=module;</script>
                 <script src="crop-input-fixture/engine.js"></script>
                 <script src="crop-input-fixture/dependency.js"></script>
-                <script src="crop-input-fixture/module.js"></script>
+                <script src="https://prd-game-a-granbluefantasy.akamaized.net/assets/1791424018/js/lib/locallib.js"></script>
                 <script>if(window.createjs){
                     createjs.Config.setPixelRatio(2);createjs.Config.setUseShell(false);
                     window.stage=new createjs.Stage(map);

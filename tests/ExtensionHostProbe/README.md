@@ -1,5 +1,29 @@
 # Native sidebar probes
 
+Persistent cache startup regression (all requests answered locally):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-cache-startup-on-probe --cache-startup-probe --requirejs-path <require.js> --jquery-path <common.js> --touch-module-path <locallib.js>
+```
+
+Requires locally supplied game loader/dependency files; no files are downloaded or
+bundled. Reuse the same isolated profile on later invocations to test real process
+restart with retained HTTP, Code Cache and host-managed resource files. Each run
+checks startup, three normal-cache reloads and two reloads with native HTTP cache
+disabled to force verified managed-cache hits. Use separate isolated profiles for
+initial cold enabled/disabled runs, then an enabled-profile disabled run to test
+cache carry-over. This fixture does not reproduce the entire live game startup.
+
+Renderer failure diagnostics (isolated profile, intentionally crashes only its blank-page renderer):
+
+```powershell
+dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-renderer-failure-probe --renderer-failure-probe
+```
+
+Checks the production failure handler's reason, decimal/hex exit code, runtime,
+dump directory, environment log and status without Debug mode, then explicitly
+reloads to verify recovery. This tests diagnostics, not the cause of user crashes.
+
 Keyboard shortcut focus regression (isolated profile, actual mouse and keyboard input):
 
 ```powershell

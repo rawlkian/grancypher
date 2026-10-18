@@ -154,3 +154,7 @@ touchstart，解释了 Stage 坐标未更新以及普通 DOM 按钮仍然可点�
 
 实际在线第89章仍需用户使用新构建确认；上述测试未操作在线游戏或账户。
 若游戏将来更名或重构 util/touch 模块，需重新检查该兼容入口。
+
+2026-10-18候选实现已移除上述AMD依赖代理，改为原生响应阶段仅修正
+util/touch 中的边界公式，保持 define 与 jQuery 原样。仍通过90个坐标、
+32次实际窗口点击及多进程缓存重启验证；详见 Renderer-Startup-Investigation.md。

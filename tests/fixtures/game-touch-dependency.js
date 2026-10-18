@@ -29,8 +29,13 @@ window.touchDependencies = {
     } },
     'util/function': { returnFalse: () => false }, flexslider: {}
 };
-window.define = function (name, dependencies, factory) {
-    if (name === 'util/touch') return factory(...dependencies.map(name => touchDependencies[name]));
-    if (name === 'boundary-probe') window.otherDependency = factory(jQuery);
-};
-define.amd = { fixture: true };
+if (typeof window.requirejs === 'function') {
+    for (const name of ['underscore', 'util/function', 'flexslider'])
+        define(name, [], () => touchDependencies[name]);
+} else {
+    window.define = function (name, dependencies, factory) {
+        if (name === 'util/touch') return factory(...dependencies.map(name => touchDependencies[name]));
+        if (name === 'boundary-probe') window.otherDependency = factory(jQuery);
+    };
+    define.amd = { fixture: true };
+}

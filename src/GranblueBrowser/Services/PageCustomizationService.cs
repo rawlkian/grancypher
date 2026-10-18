@@ -245,7 +245,13 @@ public static class PageCustomizationService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
-        await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameInputBoundaryScript.Source);
+        if (GameInputBoundaryService.IsEnabled)
+        {
+            try { await GameInputBoundaryService.RegisterAsync(webView, AppServices.Log); }
+            catch (Exception ex) { AppServices.Log($"Map input boundary correction unavailable: {ex.Message}"); }
+        }
+        else
+            AppServices.Log("Map input boundary fix disabled by process-local diagnostic override.");
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(IdentityResizeGuardScript);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameViewportScript);
     }

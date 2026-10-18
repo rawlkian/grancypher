@@ -5,12 +5,23 @@ internal static class GameInputBoundaryProbe
 {
     internal static async Task RunAsync(CoreWebView2 core)
     {
+        const string formula = "(n.offset().left+n.width())*n.css('zoom')";
+        var unrelated = "define('other',[],function(){return " + formula + ";});";
+        var known = "define('util/touch',['jquery'],function(n){return " + formula + ";});";
+        if (!GranblueBrowser.Services.GameInputBoundaryService.TryRewrite(known + "\n" + unrelated, out var rewritten) ||
+            !rewritten.EndsWith(unrelated, StringComparison.Ordinal) ||
+            GranblueBrowser.Services.GameInputBoundaryService.TryRewrite(rewritten, out _) ||
+            GranblueBrowser.Services.GameInputBoundaryService.TryRewrite(unrelated, out _) ||
+            GranblueBrowser.Services.GameInputBoundaryService.TryRewrite(known.Replace(formula, formula + "+" + formula), out _))
+            throw new Exception("Boundary response rewrite must be scoped, idempotent and fail open for ambiguous revisions");
         var arguments = Environment.GetCommandLineArgs();
         var index = Array.IndexOf(arguments, "--touch-module-path");
         var module = index < 0 ? File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game-touch-model.js"))
             : ExtractModule(File.ReadAllText(arguments[index + 1]));
         var dependency = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game-touch-dependency.js"));
         var jqueryIndex = Array.IndexOf(arguments, "--jquery-path");
+        var loaderIndex = Array.IndexOf(arguments, "--requirejs-path");
+        var loader = loaderIndex < 0 ? "" : File.ReadAllText(arguments[loaderIndex + 1]);
         var jquery = "";
         if (jqueryIndex >= 0)
         {
@@ -19,25 +30,36 @@ internal static class GameInputBoundaryProbe
             if (end >= 0) jquery = jquery[..end];
         }
         const string address = "https://game.granbluefantasy.jp/input-boundary-probe";
+        const string moduleAddress = "https://prd-game-a-granbluefantasy.akamaized.net/assets/1791424018/js/lib/locallib.js";
         core.AddWebResourceRequestedFilter(address + "*", CoreWebView2WebResourceContext.All);
+        core.AddWebResourceRequestedFilter(moduleAddress + "*", CoreWebView2WebResourceContext.All);
         void Requested(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
         {
-            var content = args.Request.Uri.EndsWith("jquery.js") ? jquery
+            var unknown = args.Request.Uri == moduleAddress + "?v=unknown";
+            var error = args.Request.Uri == moduleAddress + "?v=http-error";
+            var content = unknown ? "window.futureModuleLoaded=true;" : error ? "unavailable"
+                : args.Request.Uri.EndsWith("require.js") ? loader
+                : args.Request.Uri.EndsWith("jquery.js") ? jquery
                 : args.Request.Uri.EndsWith("dependency.js") ? dependency
-                : args.Request.Uri.EndsWith("module.js") ? module : """
+                : args.Request.Uri.StartsWith(moduleAddress) ? module : """
                 <!doctype html><style>body{margin:0}#mobage-game-container,#gree-game-container{width:321.026px}
                 canvas{display:block;width:320px;height:220px}</style>
                 <div id="mobage-game-container"><canvas id="map" width="640" height="440"></canvas></div>
+                <script src="input-boundary-probe/require.js"></script>
                 <script src="input-boundary-probe/jquery.js"></script>
                 <script src="input-boundary-probe/dependency.js"></script>
-                <script>window.originalWidth=jQuery.fn?.width;</script>
-                <script src="input-boundary-probe/module.js"></script>
+                <script>window.originalWidth=jQuery.fn?.width;window.originalDefine=define;</script>
+                <script src="https://prd-game-a-granbluefantasy.akamaized.net/assets/1791424018/js/lib/locallib.js"></script>
                 <script>window.touchHits=[];map.addEventListener('touchstart', e=>touchHits.push({
                     x:e.changedTouches[0].pageX,y:e.changedTouches[0].pageY}));
-                define('boundary-probe',['jquery'],$=>$);window.fixtureReady=true;</script>
+                define('boundary-probe',['jquery'],$=>$);
+                if(typeof window.requirejs==='function')
+                    require(['util/touch','boundary-probe'],(_,dependency)=>{window.otherDependency=dependency;window.fixtureReady=true;});
+                else window.fixtureReady=true;</script>
                 """;
             args.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(content)),
-                200, "OK", "Content-Type: " + (args.Request.Uri.EndsWith(".js") ? "text/javascript" : "text/html"));
+                error ? 503 : 200, error ? "Unavailable" : "OK", "Content-Type: " + (new Uri(args.Request.Uri).AbsolutePath.EndsWith(".js") ? "text/javascript" : "text/html") +
+                "\r\nAccess-Control-Allow-Origin: *\r\nETag: \"fixture\"\r\nContent-Length: " + Encoding.UTF8.GetByteCount(content));
         }
         core.WebResourceRequested += Requested;
         async Task Navigate()
@@ -47,13 +69,17 @@ internal static class GameInputBoundaryProbe
             core.NavigationCompleted += Completed;
             try { core.Navigate(address); await done.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
             finally { core.NavigationCompleted -= Completed; }
-            if (await core.ExecuteScriptAsync("window.fixtureReady===true") != "true") throw new Exception("Boundary fixture failed to load");
+            for (var attempt=0; attempt<100; attempt++)
+            {
+                if (await core.ExecuteScriptAsync("window.fixtureReady===true") == "true") return;
+                await Task.Delay(50);
+            }
+            throw new Exception("Boundary fixture failed to load");
         }
         async Task Check(string expression, string label)
         {
             if (await core.ExecuteScriptAsync(expression) != "true") throw new Exception(label + ": " + await core.ExecuteScriptAsync("window.boundaryFailure"));
         }
-        string? registration = null;
         try
         {
             await Navigate();
@@ -67,9 +93,10 @@ internal static class GameInputBoundaryProbe
                 """);
             await Check("press(346)===0", "Unpatched bridge must reproduce rejected chapter click");
             Console.WriteLine("PASS: unpatched desktop touch bridge rejects the reported chapter coordinate");
-            registration = await core.AddScriptToExecuteOnDocumentCreatedAsync(GranblueBrowser.Services.GameInputBoundaryScript.Source);
+            await GranblueBrowser.Services.GameInputBoundaryService.RegisterAsync(core, Console.WriteLine);
+            await GranblueBrowser.Services.GameInputBoundaryService.RegisterAsync(core, Console.WriteLine);
             await Navigate();
-            await Check("otherDependency===jQuery&&define.amd.fixture===true", "Unrelated AMD dependencies and define.amd must be preserved");
+            await Check("otherDependency===jQuery&&!!define.amd&&define===originalDefine", "Global define and jQuery identities must be preserved");
             await Check("""
                 (()=>{
                     const container=map.parentElement;
@@ -95,14 +122,28 @@ internal static class GameInputBoundaryProbe
                 """, "Corrected bridge must accept canvas coordinates after zoom, Size and platform changes");
             Console.WriteLine("PASS: corrected bridge accepts 90 input positions across page zoom, Size, offset and Mobage/GREE layouts; global jQuery preserved");
             await Navigate();
-            await Check("otherDependency===jQuery&&define.amd.fixture===true", "Boundary correction must survive navigation");
-            Console.WriteLine($"PASS: document-start correction survives navigation; module={(index < 0 ? "offline model" : "supplied real util/touch")}");
+            await Check("otherDependency===jQuery&&!!define.amd", "Boundary correction must survive navigation");
+            await Check("define===originalDefine&&!Object.hasOwn(window,'__grancypherInputBoundary')", "Response correction must leave global AMD untouched");
+            await core.ExecuteScriptAsync($$"""
+                window.futureModuleLoaded=false;window.responseErrorObserved=false;
+                const future=document.createElement('script');future.src='{{moduleAddress}}?v=unknown';document.head.append(future);
+                const failed=document.createElement('script');failed.src='{{moduleAddress}}?v=http-error';
+                failed.onerror=()=>responseErrorObserved=true;document.head.append(failed);
+                """);
+            for (var attempt = 0; attempt < 100; attempt++)
+            {
+                if (await core.ExecuteScriptAsync("futureModuleLoaded&&responseErrorObserved") == "true") break;
+                await Task.Delay(50);
+            }
+            await Check("futureModuleLoaded&&responseErrorObserved", "Unknown source and error responses must continue without hanging");
+            Console.WriteLine($"PASS: response correction survives navigation without touching AMD; unmatched/error responses continue; module={(index < 0 ? "offline model" : "supplied real util/touch")}");
         }
         finally
         {
-            if (registration is not null) core.RemoveScriptToExecuteOnDocumentCreated(registration);
+            await GranblueBrowser.Services.GameInputBoundaryService.UnregisterAsync(core);
             core.WebResourceRequested -= Requested;
             core.RemoveWebResourceRequestedFilter(address + "*", CoreWebView2WebResourceContext.All);
+            core.RemoveWebResourceRequestedFilter(moduleAddress + "*", CoreWebView2WebResourceContext.All);
         }
     }
 

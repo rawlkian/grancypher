@@ -110,11 +110,7 @@ public sealed partial class BrowserPane : UserControl
             GameView.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
             GameView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             GameView.CoreWebView2.FrameCreated += (_, args) => AttachPageCursorFrame(args.Frame);
-            GameView.CoreWebView2.ProcessFailed += (_, args) =>
-            {
-                AppServices.Log($"WebView2 process failed: {args.ProcessFailedKind}");
-                ShowStatus($"浏览器进程异常：{args.ProcessFailedKind}", keepVisible: true);
-            };
+            GameView.CoreWebView2.ProcessFailed += OnBrowserProcessFailed;
             AppServices.Debug($"WebView2 initialized; version={environment.BrowserVersionString}.");
 
             await PageCustomizationService.RegisterAsync(GameView.CoreWebView2);
@@ -534,6 +530,34 @@ public sealed partial class BrowserPane : UserControl
         if (token != _navigationToken || !_waitingForGameCrop) return;
         _waitingForGameCrop = false;
         StatusOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnBrowserProcessFailed(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args)
+    {
+        // Some native properties may be unavailable after the browser process
+        // exits. A missing detail must not hide the original failure or its UI.
+        static string Read(Func<string> read)
+        {
+            try { return read(); }
+            catch (Exception ex) { return $"unavailable({ex.GetType().Name})"; }
+        }
+        var kind = args.ProcessFailedKind;
+        var reason = Read(() => args.Reason.ToString());
+        var exit = Read(() => $"{args.ExitCode} (0x{unchecked((uint)args.ExitCode):X8})");
+        var settings = AppServices.Settings.Current;
+        AppServices.Log($"WebView2 process failed: kind={kind}; reason={reason}; exitCode={exit}; " +
+            $"description={Read(() => args.ProcessDescription)}; " +
+            $"runtime={Read(() => sender.Environment.BrowserVersionString)}; " +
+            $"failureReports={Read(() => sender.Environment.FailureReportFolderPath)}; " +
+            $"appVersion={UpdateService.CurrentVersion}; " +
+            $"build={typeof(BrowserPane).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion}; " +
+            $"OS={Environment.OSVersion}; mapInputBoundaryFixEnabled={GameInputBoundaryService.IsEnabled}; " +
+            $"architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; " +
+            $"graphicsBackend={settings.GraphicsBackend}; extensionsEnabled={settings.ChromeExtensionsEnabled}; " +
+            $"pane={(IsSecondaryPane ? "secondary" : "primary")}; " +
+            $"zoom={(IsSecondaryPane ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom).ToString(CultureInfo.InvariantCulture)}");
+        var recovery = kind == CoreWebView2ProcessFailedKind.RenderProcessExited ? "；请尝试刷新页面" : "";
+        ShowStatus($"浏览器进程异常：{kind}；原因：{reason}；退出码：{exit}{recovery}", keepVisible: true);
     }
 
     private void ShowStatus(string message, bool keepVisible = false)

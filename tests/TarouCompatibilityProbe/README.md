@@ -1,6 +1,6 @@
 # Tarou realtime compatibility and API probe
 
-Run on Windows with the WebView2 runtime and a Tarou 3.7.1 unpacked directory:
+Run on Windows with the WebView2 runtime and a Tarou 3.7.1 or 4.0.0 unpacked directory:
 
 ```powershell
 dotnet run --project tests/TarouCompatibilityProbe -- "D:\Program Files (x86)\Chrome-Extension-Tarou"
@@ -36,8 +36,20 @@ snapshots and validated member joins are forwarded by the host; chat is not repl
 Member joins use Tarou's user-ID deduplication and are processed separately so duplicate
 members cannot block HP or contribution updates in the same packet. The probe verifies
 late participants appear without a refresh and repeated joins do not add duplicate rows.
-The v3 listener replaces previous Grancypher v1/v2 listeners on startup.
+The v4 listener supports both 3.x standalone handlers and 4.x method handlers,
+preserving the method receiver. It replaces previous Grancypher v1/v2/v3 listeners
+on startup. Preparation checks cover both formats, fresh workers, all previous
+bridge markers, repeated preparation and unknown/ambiguous formats. Execution
+checks cover both handler forms, sender isolation and member/snapshot splitting.
+Host detection runs independently for attach and sendCommand, including the 4.x
+path that skips attach because the host has already attached the target. Direct
+Network.enable, unsupported commands and detection failures are checked too.
 The production forwarding currently requires an open Grancypher Tarou panel.
 
 The integration probe verifies the data chain, not a real account's battle or visual layout.
 The temporary extension and test profile remain under the temporary folder for diagnosis.
+
+2026-10-18: full integration passed with the supplied Tarou 4.0.0 folder and Runtime
+155.0.4283.62. Legacy handler regression uses executable fixtures; the full 3.7.1
+package was unavailable for a new integration run. Earlier 3.7.1 integration results
+are recorded in `docs/Tarou-WebView2-Compatibility.md`.

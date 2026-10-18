@@ -5,8 +5,7 @@ internal static class TarouSilentDebuggerScript
     // Tarou needs only Network.enable here; Grancypher already owns that subscription.
     // Detect WebView2 in the target's main world, leaving ordinary Chrome unchanged.
     public const string Source = """
-        const __grancypherTarouHostDebugTabs = new Set();
-        async function __grancypherTarouDebuggerAttach(target, version) {
+        async function __grancypherTarouIsHostDebugTarget(target) {
           if (!Number.isInteger(target?.tabId)) throw new Error('Tarou requires a game tab');
           const results = await chrome.scripting.executeScript({
             target: {tabId: target.tabId}, world: 'MAIN',
@@ -14,15 +13,16 @@ internal static class TarouSilentDebuggerScript
           });
           if (!results?.length || typeof results[0].result !== 'boolean')
             throw new Error('Cannot determine Tarou debugger host');
-          if (results[0].result) {
-            __grancypherTarouHostDebugTabs.add(target.tabId);
-            return;
-          }
-          __grancypherTarouHostDebugTabs.delete(target.tabId);
+          return results[0].result;
+        }
+        async function __grancypherTarouDebuggerAttach(target, version) {
+          if (await __grancypherTarouIsHostDebugTarget(target)) return;
           return chrome.debugger.attach(target, version);
         }
-        function __grancypherTarouDebuggerSendCommand(target, method, parameters) {
-          if (__grancypherTarouHostDebugTabs.has(target?.tabId)) {
+        async function __grancypherTarouDebuggerSendCommand(target, method, parameters) {
+          // 4.x can skip attach when the host's target is already attached.
+          // Detect the host independently, including after worker restart.
+          if (await __grancypherTarouIsHostDebugTarget(target)) {
             if (method === 'Network.enable') return Promise.resolve({});
             return Promise.reject(new Error('Unsupported Tarou host debugger command: ' + method));
           }

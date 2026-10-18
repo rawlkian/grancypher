@@ -10,7 +10,8 @@ internal static class TarouCompatibilityService
 {
     private const string LegacyMarker = "\n/* Grancypher WebSocket bridge v1 */";
     private const string PreviousMarker = "\n/* Grancypher WebSocket bridge v2 */";
-    private const string Marker = "\n/* Grancypher WebSocket bridge v3 */";
+    private const string V3Marker = "\n/* Grancypher WebSocket bridge v3 */";
+    private const string Marker = "\n/* Grancypher WebSocket bridge v4 */";
     public const string MessageType = "grancypher:tarou:websocket";
     private static readonly ConditionalWeakTable<CoreWebView2, object> Registered = new();
 
@@ -19,19 +20,24 @@ internal static class TarouCompatibilityService
     public static void Prepare(BrowserExtensionEntry entry)
     {
         if (!entry.Name.Equals("Tarou", StringComparison.OrdinalIgnoreCase)) return;
-        TarouNotificationAudioPatch.Prepare(entry);
         var path = Path.Combine(entry.FolderPath, "background.js");
         var source = File.ReadAllText(path);
-        if (source.Contains(Marker, StringComparison.Ordinal)) return;
-        var handler = Regex.Match(source,
-            @"\.substring\(0,2\)===`42`&&(?<handler>[\w$]+)\(JSON\.parse\((?<payload>[\w$]+)\.substring\(2\)\)\[1\]\)");
-        if (!handler.Success)
+        if (source.Contains(Marker, StringComparison.Ordinal))
+        {
+            TarouNotificationAudioPatch.Prepare(entry);
+            return;
+        }
+        var handler = FindWebSocketHandler(source);
+        if (handler is null)
             throw new InvalidDataException("此版本太郎的 WebSocket 处理格式尚未兼容，未修改插件文件。");
-        var bridge = BuildBridge(handler.Groups["handler"].Value);
+        TarouNotificationAudioPatch.Prepare(entry);
+        var bridge = BuildBridge(handler);
         var legacyBridge = source.IndexOf(LegacyMarker, StringComparison.Ordinal);
         if (legacyBridge >= 0) source = source[..legacyBridge];
         var previousBridge = source.IndexOf(PreviousMarker, StringComparison.Ordinal);
         if (previousBridge >= 0) source = source[..previousBridge];
+        var v3Bridge = source.IndexOf(V3Marker, StringComparison.Ordinal);
+        if (v3Bridge >= 0) source = source[..v3Bridge];
         source = Regex.Replace(source, @"\bchrome\s*\.\s*debugger\s*\.\s*attach\b", "__grancypherTarouDebuggerAttach");
         source = Regex.Replace(source, @"\bchrome\s*\.\s*debugger\s*\.\s*sendCommand\b", "__grancypherTarouDebuggerSendCommand");
         // Preserve a recoverable copy without changing Chrome's extension identity.
@@ -41,6 +47,15 @@ internal static class TarouCompatibilityService
         File.WriteAllText(temporary, source + Marker + "\n" + TarouSilentDebuggerScript.Source + "\n" + bridge);
         File.Move(temporary, path, overwrite: true);
         AppServices.Log("Tarou WebSocket compatibility listener installed; restart existing browser instances to reload it.");
+    }
+
+    internal static string? FindWebSocketHandler(string source)
+    {
+        // 3.x calls a local function; 4.x calls battle.handleWsPayloadJson.
+        // Retain the full member expression so method calls keep their receiver.
+        var matches = Regex.Matches(source,
+            @"\.substring\(0,2\)===`42`&&(?<handler>[\w$]+(?:\.[\w$]+)*)\(JSON\.parse\((?<payload>[\w$]+)\.substring\(2\)\)\[1\]\)");
+        return matches.Count == 1 ? matches[0].Groups["handler"].Value : null;
     }
 
     internal static string BuildBridge(string handler) => $$"""

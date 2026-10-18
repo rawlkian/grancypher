@@ -15,6 +15,8 @@ internal static class Program
     {
         if (args.Length != 1) throw new ArgumentException("Provide the Tarou extension folder.");
         CheckProjection();
+        CheckHandlerFormats();
+        CheckPreparationUpgrade();
         ApplicationConfiguration.Initialize();
         var temp = Path.Combine(Path.GetTempPath(), "Grancypher-Tarou-Probe-" + Guid.NewGuid().ToString("N"));
         var folder = Path.Combine(temp, "extension");
@@ -27,7 +29,8 @@ internal static class Program
         var prepared = File.ReadAllText(Path.Combine(folder, "background.js"));
         if (prepared.Contains("/* Grancypher WebSocket bridge v1 */") ||
             prepared.Contains("/* Grancypher WebSocket bridge v2 */") ||
-            !prepared.Contains("/* Grancypher WebSocket bridge v3 */")) throw new Exception("Legacy bridge was not upgraded");
+            prepared.Contains("/* Grancypher WebSocket bridge v3 */") ||
+            !prepared.Contains("/* Grancypher WebSocket bridge v4 */")) throw new Exception("Legacy bridge was not upgraded");
         TarouCompatibilityService.Prepare(new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder });
         if (prepared != File.ReadAllText(Path.Combine(folder, "background.js"))) throw new Exception("Bridge installed twice");
         Console.WriteLine("Diagnostic folder: " + temp);
@@ -39,6 +42,54 @@ internal static class Program
         Directory.CreateDirectory(target);
         foreach (var file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
         foreach (var directory in Directory.GetDirectories(source)) Copy(directory, Path.Combine(target, Path.GetFileName(directory)));
+    }
+
+    private static void CheckHandlerFormats()
+    {
+        foreach (var handler in new[] { "oldFunction", "b.handleWsPayloadJson", "$battle.handlers.ws" })
+        {
+            var source = $"p.substring(0,2)===`42`&&{handler}(JSON.parse(p.substring(2))[1])";
+            if (TarouCompatibilityService.FindWebSocketHandler(source) != handler)
+                throw new Exception("WebSocket handler detection failed: " + handler);
+            if (TarouCompatibilityService.FindWebSocketHandler(source + ";" + source) is not null)
+                throw new Exception("Ambiguous handlers must not be patched");
+        }
+        if (TarouCompatibilityService.FindWebSocketHandler("unknown future format") is not null)
+            throw new Exception("Unknown handler must not be patched");
+        Console.WriteLine("PASS: old function and 4.x method handlers; unknown/ambiguous formats rejected");
+    }
+
+    private static void CheckPreparationUpgrade()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "Grancypher-Tarou-Upgrade-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "background.js");
+        var entry = new BrowserExtensionEntry { Name = "Tarou", FolderPath = folder };
+        foreach (var handler in new[] { "oldFunction", "b.handleWsPayloadJson" })
+        foreach (var version in new[] { 0, 1, 2, 3 })
+        {
+            var source = $"p.substring(0,2)===`42`&&{handler}(JSON.parse(p.substring(2))[1]);" +
+                (version == 0 ? "chrome.debugger.attach(t,`1.3`);chrome.debugger.sendCommand(t,`Network.enable`);" :
+                    "__grancypherTarouDebuggerAttach(t,`1.3`);__grancypherTarouDebuggerSendCommand(t,`Network.enable`);" +
+                    $"\n/* Grancypher WebSocket bridge v{version} */\nconst obsoleteBridge = true;");
+            File.WriteAllText(path, source);
+            TarouCompatibilityService.Prepare(entry);
+            var prepared = File.ReadAllText(path);
+            if (prepared.Contains("obsoleteBridge") ||
+                prepared.Split("/* Grancypher WebSocket bridge v4 */").Length != 2 ||
+                !prepared.Contains(handler + "(snapshots)") ||
+                !prepared.Contains("__grancypherTarouDebuggerSendCommand(t,`Network.enable`)") ||
+                prepared.Contains("__grancypherTarouDebuggerAttach(t,`1.3`)") == false)
+                throw new Exception("Bridge upgrade failed: " + handler + "/v" + version);
+            TarouCompatibilityService.Prepare(entry);
+            if (File.ReadAllText(path) != prepared) throw new Exception("Repeated preparation changed the worker");
+        }
+        const string unknown = "// unsupported future worker";
+        File.WriteAllText(path, unknown);
+        try { TarouCompatibilityService.Prepare(entry); throw new Exception("Unknown worker accepted"); }
+        catch (InvalidDataException) { }
+        if (File.ReadAllText(path) != unknown) throw new Exception("Unsupported worker modified");
+        Console.WriteLine("PASS: fresh and v1/v2/v3 workers upgrade once for both handler formats; unsupported worker unchanged");
     }
 
     private static void CheckProjection()
@@ -79,6 +130,7 @@ internal static class Program
                     core.Navigate($"chrome-extension://{extension.Id}/src/views/sidePanel/main.html");
                     if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30))) throw new Exception("Panel failed to load.");
                     BrowserPopupService.Panel = core;
+                    await CheckBridgeCallsAsync(core);
                     await core.ExecuteScriptAsync("""
                         chrome.storage.local.set({battleInfo:JSON.stringify({
                           bossInfo:{hp:100000,hpmax:100000,hpPercent:100,name:'Isolated Boss',battleId:'probe',
@@ -264,9 +316,15 @@ internal static class Program
                   const [tab] = await chrome.tabs.query({url:['https://game.granbluefantasy.jp/*']});
                   if (!tab) throw new Error('Isolated game tab missing');
                   const target = {tabId:tab.id};
+                  // 4.x skips attach if the host has already attached this tab.
+                  await __grancypherTarouDebuggerSendCommand(target,'Network.enable');
+                  if (nativeAttach || nativeCommand) throw new Error('Direct Network.enable used native debugger');
                   await __grancypherTarouDebuggerAttach(target,'1.3');
                   await __grancypherTarouDebuggerSendCommand(target,'Network.enable');
                   if (nativeAttach || nativeCommand) throw new Error('WebView2 used native extension debugger');
+                  try {await __grancypherTarouDebuggerSendCommand(target,'Runtime.evaluate',{}); throw new Error('Unexpected success');}
+                  catch(e) {if(String(e).includes('Unexpected success')) throw e;}
+                  if (nativeCommand) throw new Error('Unsupported host command reached native debugger');
                   // Ordinary Chrome still delegates to its native debugger API.
                   chrome.scripting.executeScript = async () => [{result:false}];
                   await __grancypherTarouDebuggerAttach(target,'1.3');
@@ -275,7 +333,9 @@ internal static class Program
                   chrome.scripting.executeScript = async () => {throw new Error('Permission denied');};
                   try {await __grancypherTarouDebuggerAttach(target,'1.3'); throw new Error('Unexpected success');}
                   catch(e) {if(String(e).includes('Unexpected success')) throw e;}
-                  if (nativeAttach !== 1) throw new Error('Failed detection attached native debugger');
+                  try {await __grancypherTarouDebuggerSendCommand(target,'Network.enable'); throw new Error('Unexpected success');}
+                  catch(e) {if(String(e).includes('Unexpected success')) throw e;}
+                  if (nativeAttach !== 1 || nativeCommand !== 1) throw new Error('Failed detection used native debugger');
                   window.__silentDebuggerProbe = {ok:true};
                 } catch(e) {window.__silentDebuggerProbe = {error:String(e)};}
                 finally {
@@ -298,6 +358,37 @@ internal static class Program
                 await Task.Delay(100);
             }
             throw new TimeoutException("Tarou silent debugger probe timed out");
+        }
+
+        private static async Task CheckBridgeCallsAsync(CoreWebView2 core)
+        {
+            foreach (var handler in new[] { "oldFunction", "battle.handleWsPayloadJson" })
+            {
+                var result = await core.ExecuteScriptAsync("(() => {" + """
+                    const calls = [];
+                    let listener;
+                    const chrome = {runtime:{id:'isolated-extension',onMessage:{addListener(fn){listener=fn;}}}};
+                    function oldFunction(payload) {calls.push(payload);}
+                    const battle = {handleWsPayloadJson(payload) {
+                      if (this !== battle) throw new Error('Method receiver lost');
+                      calls.push(payload);
+                    }};
+                    """ + TarouCompatibilityService.BuildBridge(handler) + """
+                    let reply;
+                    const message = {type:'grancypher:tarou:websocket',payloadData:
+                      '42["raid",{"memberJoin":{"member":{"user_id":"late"}},"bossUpdate":{"param":{"boss1_hp":75}}}]'};
+                    listener(message,{id:'foreign-extension'},r=>reply=r);
+                    if (calls.length || reply) throw new Error('Foreign sender accepted');
+                    listener(message,{id:chrome.runtime.id},r=>reply=r);
+                    if (!reply?.ok || calls.length !== 2 || !calls[0].memberJoin ||
+                        calls[0].bossUpdate || !calls[1].bossUpdate || calls[1].memberJoin)
+                      throw new Error('Member/snapshot dispatch changed');
+                    return true;
+                    })()
+                    """);
+                if (result != "true") throw new Exception("Bridge dispatch failed: " + handler);
+            }
+            Console.WriteLine("PASS: legacy and method bridge dispatch, method receiver preserved, sender isolation");
         }
 
         private static async Task WaitStateAsync(CoreWebView2 core, Func<JsonElement, bool> predicate, string description)

@@ -65,6 +65,18 @@ internal sealed class ExtensionCaptureBroker
         return tabId;
     }
 
+    internal async Task<double> SetNativeZoomAsync(CoreWebView2 core, double factor)
+    {
+        if (!double.IsFinite(factor) || factor is < .5 or > 2.5) throw new ArgumentOutOfRangeException(nameof(factor));
+        var tabId = await GetTabIdAsync(core) ?? throw new InvalidOperationException("Native zoom tab is not ready.");
+        // manual mode only reports zoom changes; automatic mode actually scales
+        // layout/input. per-tab keeps same-origin primary/secondary panes independent.
+        var result = await EvaluateAsync($"(async()=>{{await chrome.tabs.setZoomSettings({tabId},{{mode:'automatic',scope:'per-tab'}});await chrome.tabs.setZoom({tabId},{JsonSerializer.Serialize(factor)});return await chrome.tabs.getZoom({tabId});}})()");
+        var applied = result.GetDouble();
+        if (Math.Abs(applied - factor) > .001) throw new InvalidOperationException("Browser rejected the requested native zoom.");
+        return applied;
+    }
+
     internal async Task<object?> ExecuteAsync(BrowserExtensionEntry entry, JsonElement request)
     {
         if (!ExtensionService.IsEffective(entry) || !HasPermission(entry)) throw new InvalidOperationException("The tabCapture permission is not granted.");

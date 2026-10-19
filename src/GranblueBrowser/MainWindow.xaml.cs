@@ -68,6 +68,15 @@ public sealed partial class MainWindow : Window
         TarouNotificationAudio.PlayRequested += OnTarouNotificationSound;
         InitializeSidebarDividers();
         SecondaryBrowser.IsSecondaryPane = true;
+        if (NativeBrowserZoom.IsEnabled)
+        {
+            AppServices.Log("Native browser zoom enabled; CSS page zoom and map boundary interception are disabled.");
+            PrimaryBrowser.NativeZoomHandler = SecondaryBrowser.NativeZoomHandler = async (core, factor) =>
+            {
+                await EnsureCaptureHelperAsync();
+                return await _captureBroker!.SetNativeZoomAsync(core, factor);
+            };
+        }
         ApplyColorfulSidebarIcons();
         AppServices.Log("MainWindow.InitializeComponent completed.");
 

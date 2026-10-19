@@ -87,9 +87,9 @@ public partial class App
                 {
                     if (await core.ExecuteScriptAsync("define===originalDefine&&jQuery===originalJQuery&&!Object.hasOwn(window,'__grancypherInputBoundary')") != "true")
                         throw new Exception("Global loader/dependency was replaced during cached startup");
-                    if (GameInputBoundaryService.IsEnabled && await core.ExecuteScriptAsync("""
+                    if (await core.ExecuteScriptAsync("""
                         (()=>{
-                            document.documentElement.style.setProperty('zoom','130%','important');
+                            if (getComputedStyle(document.documentElement).zoom !== '1') return false;
                             const canvas=document.querySelector('canvas');let hits=0;
                             const received=()=>hits++;canvas.addEventListener('touchstart',received);
                             const rect=canvas.getBoundingClientRect();const x=rect.left+rect.width*.9;
@@ -105,7 +105,7 @@ public partial class App
             throw new Exception("Startup fixture timed out: " + await core.ExecuteScriptAsync("window.fixtureErrors"));
         }
         await WaitReady();
-        Console.WriteLine($"STARTUP: fix={GameInputBoundaryService.IsEnabled}; runtime={core.Environment.BrowserVersionString}; cache={JsonSerializer.Serialize(AppServices.ResourceCache.GetStatistics())}");
+        Console.WriteLine($"STARTUP: nativeZoom={NativeBrowserZoom.IsEnabled}; mapFixRegistered={GameInputBoundaryService.IsRegistered(core)}; runtime={core.Environment.BrowserVersionString}; cache={JsonSerializer.Serialize(AppServices.ResourceCache.GetStatistics())}");
         for (var iteration = 0; iteration < 3; iteration++)
         {
             await Task.Delay(300);

@@ -245,13 +245,8 @@ public static class PageCustomizationService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
-        if (GameInputBoundaryService.IsEnabled)
-        {
-            try { await GameInputBoundaryService.RegisterAsync(webView, AppServices.Log); }
-            catch (Exception ex) { AppServices.Log($"Map input boundary correction unavailable: {ex.Message}"); }
-        }
-        else
-            AppServices.Log("Map input boundary fix disabled by process-local diagnostic override.");
+        // Browser-native zoom keeps display and input in the same coordinate
+        // system; do not intercept/rewrite the game's module responses.
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(IdentityResizeGuardScript);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameViewportScript);
     }

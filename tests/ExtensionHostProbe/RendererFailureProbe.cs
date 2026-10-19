@@ -16,6 +16,7 @@ public partial class App
         File.WriteAllText(Path.Combine(AppServices.ConfigurationDirectory, "settings.json"), JsonSerializer.Serialize(new AppSettings
         {
             HomeUrl = "about:blank", CheckForUpdatesOnStartup = false,
+            CacheDirectory = Path.Combine(AppServices.ConfigurationDirectory, "RendererCache"),
             LocalCacheEnabled = false, ChromeExtensionsEnabled = false
         }));
         await AppServices.InitializeAsync();
@@ -25,7 +26,7 @@ public partial class App
         var view = (WebView2)pane.FindName("GameView");
         await Until(() => Task.FromResult(view.CoreWebView2 is not null));
         var core = view.CoreWebView2;
-        await Until(async () => await core.ExecuteScriptAsync("!!window.__grancypherZoom") == "true");
+        await Until(async () => await core.ExecuteScriptAsync("!!window.__grancypherNativeZoom") == "true");
         const string fixture = "https://game.granbluefantasy.jp/renderer-diagnostics-fixture";
         core.AddWebResourceRequestedFilter(fixture, CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) => args.Response = core.Environment.CreateWebResourceResponse(
@@ -41,10 +42,10 @@ public partial class App
         }
         await NavigateAsync(fixture);
         var installed = GameInputBoundaryService.IsRegistered(core);
-        if (installed != GameInputBoundaryService.IsEnabled) throw new Exception("A/B diagnostic override was not applied to response correction registration");
+        if (installed) throw new Exception("Native zoom must not register the obsolete response correction");
         if (await core.ExecuteScriptAsync("typeof window.define==='undefined'&&!Object.hasOwn(window,'__grancypherInputBoundary')") != "true")
             throw new Exception("Boundary correction must not create AMD globals or document-start state");
-        Console.WriteLine($"PASS: production map fix registration respects diagnostic override; enabled={installed}");
+        Console.WriteLine("PASS: native zoom does not register map response correction or AMD globals");
         await NavigateAsync("about:blank");
         var failed = new TaskCompletionSource<CoreWebView2ProcessFailedKind>();
         core.ProcessFailed += (_, args) => failed.TrySetResult(args.ProcessFailedKind);

@@ -9,7 +9,15 @@ namespace GranblueBrowser;
 public sealed partial class MainWindow
 {
     private readonly Dictionary<CoreWebView2, string> _audioMuteOwners = [];
+    private readonly SemaphoreSlim _captureHelperGate = new(1, 1);
     private async Task EnsureCaptureHelperAsync()
+    {
+        await _captureHelperGate.WaitAsync();
+        try { await CreateCaptureHelperAsync(); }
+        finally { _captureHelperGate.Release(); }
+    }
+
+    private async Task CreateCaptureHelperAsync()
     {
         if (_captureBroker is not null) return;
         var view = new WebView2 { Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false, IsTabStop = false };

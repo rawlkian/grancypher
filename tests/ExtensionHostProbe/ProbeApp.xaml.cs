@@ -19,6 +19,8 @@ public partial class App : GranblueBrowser.App
         try
         {
             if (!AppServices.ProfileName.StartsWith("codex-extension-host-") || !AppServices.ProfileName.EndsWith("-probe")) throw new Exception("An isolated --profile codex-extension-host-*-probe is required");
+            if (Environment.GetCommandLineArgs().Contains("--native-zoom-probe")) { await RunNativeZoomProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--native-host-zoom-probe")) { await RunNativeHostZoomProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--code-cache-compatibility-probe")) { await RunCodeCacheCompatibilityProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--side-panel-probe")) { await RunSidePanelHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--solomonis-probe")) { await RunSolomonisHostProbeAsync(); return; }

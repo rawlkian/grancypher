@@ -25,6 +25,8 @@ public sealed partial class BrowserPane : UserControl
     private int _zoomTipToken;
     private string? _zoomRegistration;
     private readonly SemaphoreSlim _zoomRegistrationGate = new(1, 1);
+    private readonly SemaphoreSlim _nativeZoomGate = new(1, 1);
+    internal Func<CoreWebView2, double, Task<double>>? NativeZoomHandler { get; set; }
 
     public BrowserPane()
     {
@@ -106,6 +108,12 @@ public sealed partial class BrowserPane : UserControl
             GameView.CoreWebView2.Settings.IsWebMessageEnabled = true;
             GameView.CoreWebView2.NavigationStarting += OnNavigationStarting;
             GameView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
+            if (NativeBrowserZoom.IsEnabled)
+                GameView.CoreWebView2.ContentLoading += async (_, _) =>
+                {
+                    try { await ApplyNativeZoomAsync(); }
+                    catch (Exception ex) { AppServices.Log($"Native zoom on content loading failed: {ex.Message}"); }
+                };
             GameView.CoreWebView2.SourceChanged += (_, _) => AddressChanged?.Invoke(this, CurrentUri);
             GameView.CoreWebView2.NewWindowRequested += BrowserPopupService.OnNewWindowRequested;
             GameView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
@@ -318,10 +326,19 @@ public sealed partial class BrowserPane : UserControl
             try
             {
                 var settings = AppServices.Settings.Current;
+                if (NativeBrowserZoom.IsEnabled) await ApplyNativeZoomAsync();
                 await sender.ExecuteScriptAsync(BrowserZoomScript.Create(IsSecondaryPane
-                    ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom));
+                    ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom, NativeBrowserZoom.IsEnabled));
             }
-            catch (Exception ex) { AppServices.Log($"Could not ensure browser zoom: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                AppServices.Log($"Could not ensure browser zoom: {ex.Message}");
+                if (NativeBrowserZoom.IsEnabled && args.NavigationId == _activeNavigationId)
+                {
+                    ShowStatus("原生缩放失败，请查看程序日志。", keepVisible: true);
+                    return;
+                }
+            }
             if (args.NavigationId != _activeNavigationId) return;
             if (!_waitingForGameCrop) StatusOverlay.Visibility = Visibility.Collapsed;
             StatusChanged?.Invoke(this, "就绪");
@@ -551,7 +568,7 @@ public sealed partial class BrowserPane : UserControl
             $"failureReports={Read(() => sender.Environment.FailureReportFolderPath)}; " +
             $"appVersion={UpdateService.CurrentVersion}; " +
             $"build={typeof(BrowserPane).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion}; " +
-            $"OS={Environment.OSVersion}; mapInputBoundaryFixEnabled={GameInputBoundaryService.IsEnabled}; " +
+            $"OS={Environment.OSVersion}; nativeBrowserZoomEnabled={NativeBrowserZoom.IsEnabled}; mapInputBoundaryFixEnabled={GameInputBoundaryService.IsRegistered(sender)}; " +
             $"architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; " +
             $"graphicsBackend={settings.GraphicsBackend}; extensionsEnabled={settings.ChromeExtensionsEnabled}; " +
             $"pane={(IsSecondaryPane ? "secondary" : "primary")}; " +
@@ -580,10 +597,39 @@ public sealed partial class BrowserPane : UserControl
 
     private async Task PersistZoomAsync()
     {
+        if (NativeBrowserZoom.IsEnabled)
+        {
+            try
+            {
+                await ApplyNativeZoomAsync();
+                GameSizeChanged?.Invoke(this, new GameSizeChangedEventArgs(alwaysFit: false));
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log($"Could not apply native browser zoom: {ex.Message}");
+                ShowStatus("原生缩放失败，请查看程序日志。", keepVisible: true);
+                return;
+            }
+        }
         try { await AppServices.Settings.SaveAsync(); }
         catch (Exception ex) { AppServices.Log($"Could not save browser zoom: {ex.Message}"); }
         try { await RefreshZoomRegistrationAsync(); }
         catch (Exception ex) { AppServices.Log($"Could not refresh browser zoom registration: {ex.Message}"); }
+    }
+
+    private async Task ApplyNativeZoomAsync()
+    {
+        await _nativeZoomGate.WaitAsync();
+        try
+        {
+            if (GameView.CoreWebView2 is not { } core) return;
+            var handler = NativeZoomHandler ?? throw new InvalidOperationException("Native zoom host is unavailable.");
+            var settings = AppServices.Settings.Current;
+            var factor = IsSecondaryPane ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom;
+            var applied = await handler(core, factor);
+            AppServices.Debug($"Native zoom applied; pane={(IsSecondaryPane ? "secondary" : "primary")}; factor={applied.ToString(CultureInfo.InvariantCulture)}.");
+        }
+        finally { _nativeZoomGate.Release(); }
     }
 
     private async Task RefreshZoomRegistrationAsync()
@@ -594,7 +640,7 @@ public sealed partial class BrowserPane : UserControl
             if (GameView.CoreWebView2 is not { } core) return;
             var settings = AppServices.Settings.Current;
             var factor = IsSecondaryPane ? settings.SecondaryBrowserZoom : settings.PrimaryBrowserZoom;
-            var script = BrowserZoomScript.Create(factor);
+            var script = BrowserZoomScript.Create(factor, NativeBrowserZoom.IsEnabled);
             // Install the new baseline before removing the old script, avoiding a navigation gap.
             var registration = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
             if (_zoomRegistration is not null) core.RemoveScriptToExecuteOnDocumentCreated(_zoomRegistration);

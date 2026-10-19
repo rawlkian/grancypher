@@ -1,5 +1,17 @@
 # Native sidebar probes
 
+Native browser zoom is the default in v0.5.1. Run without any zoom override:
+`--profile codex-extension-host-native-host-zoom-probe --native-host-zoom-probe`.
+Repeat with `--restore-native-zoom` to check saved factors in a new process.
+This checks real Chromium per-tab zoom, independent same-origin primary/secondary
+panes, reload and cross-origin navigation, Ctrl+wheel, document replacement,
+crop measurements and retained resource-cache registration, without the map patch.
+`--native-zoom-probe` independently checks extension API support in a fresh WinUI
+control/profile. See [trial details](../../docs/Native-Browser-Zoom-Trial.md).
+For real mouse input, use the existing crop input probe
+and local original engine/touch module paths; it also asserts no CSS page zoom or
+map boundary interceptor is active.
+
 Persistent cache startup regression (all requests answered locally):
 
 ```powershell

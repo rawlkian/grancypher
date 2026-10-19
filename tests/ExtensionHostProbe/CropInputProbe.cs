@@ -18,6 +18,7 @@ public partial class App
         File.WriteAllText(Path.Combine(AppServices.ConfigurationDirectory, "settings.json"), JsonSerializer.Serialize(new AppSettings
         {
             HomeUrl = "about:blank", CheckForUpdatesOnStartup = false, LocalCacheEnabled = false,
+            CacheDirectory = Path.Combine(AppServices.ConfigurationDirectory, "InputCache"),
             ChromeExtensionsEnabled = false, PrimaryBrowserZoom = 1.3, WindowWidth = 1100, WindowHeight = 700
         }));
         await AppServices.InitializeAsync();
@@ -77,6 +78,13 @@ public partial class App
         pane.Navigate(address);
         await Until(async () => await core.ExecuteScriptAsync("!!document.getElementById('map')") == "true");
         await Task.Delay(1200);
+        if (NativeBrowserZoom.IsEnabled)
+        {
+            var expectedDpr = (view.XamlRoot.RasterizationScale * 1.3).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await Until(async () => await core.ExecuteScriptAsync($"Math.abs(devicePixelRatio-{expectedDpr})<.02&&getComputedStyle(document.documentElement).zoom==='1'&&!window.__grancypherInputBoundary&&!window.__grancypherZoom") == "true");
+            if (GameInputBoundaryService.IsRegistered(core)) throw new Exception("Native crop probe must not use the map response patch");
+            Console.WriteLine("Native zoom: CSS zoom=1; no AMD or response boundary patch");
+        }
         Console.WriteLine($"Runtime={core.Environment.BrowserVersionString}; native DPI={view.XamlRoot.RasterizationScale}; page zoom=1.3");
         if (engine is not null && await core.ExecuteScriptAsync("!!window.stage") != "true") throw new Exception("Engine fixture not initialized");
         GetCursorPos(out var previous);

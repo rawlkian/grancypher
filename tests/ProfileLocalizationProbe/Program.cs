@@ -29,7 +29,57 @@ static void Reject(Action action, string description)
 
 var testDirectory = Path.Combine(Path.GetTempPath(), "Grancypher-profile-probe-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(testDirectory);
+var runtimeLogProfile = Path.Combine(testDirectory, "runtime-log");
+var runtimeSettings = Path.Combine(runtimeLogProfile, "settings.json");
+Check(!new AppSettings().RuntimeLogEnabled && !RuntimeLogService.ReadEnabled(runtimeSettings), "application logging defaults off before settings exist");
+RuntimeLogService.Write(runtimeLogProfile, false, "must not be written");
+Check(!Directory.Exists(runtimeLogProfile), "disabled application logging creates no files or folders");
+Directory.CreateDirectory(runtimeLogProfile);
+foreach (var json in new[] { "{}", "{", "null", "{\"RuntimeLogEnabled\":false}", "{\"RuntimeLogEnabled\":\"true\"}" })
+{
+    File.WriteAllText(runtimeSettings, json);
+    Check(!RuntimeLogService.ReadEnabled(runtimeSettings), "missing, invalid and disabled startup preferences never enable logging: " + json);
+}
+File.WriteAllText(runtimeSettings, "{\"RuntimeLogEnabled\":true}");
+Check(RuntimeLogService.ReadEnabled(runtimeSettings), "explicit saved startup preference enables application logging");
+RuntimeLogService.Write(runtimeLogProfile, true, "enabled entry");
+var runtimeLogPath = RuntimeLogService.FilePath(runtimeLogProfile);
+var keptLog = File.ReadAllText(runtimeLogPath);
+RuntimeLogService.Write(runtimeLogProfile, false, "disabled entry");
+Check(keptLog.Contains("enabled entry") && File.ReadAllText(runtimeLogPath) == keptLog, "disabling preserves existing logs without appending entries");
 var configurationDirectory = Path.Combine(testDirectory, "app");
+var optimizationCases = new[]
+{
+    (Json: "{}", Js: false, Resources: true),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":false}", Js: false, Resources: true),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true}", Js: false, Resources: false),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true,\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":true}", Js: true, Resources: true),
+    (Json: "{\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":false}", Js: true, Resources: false)
+};
+for (var i = 0; i < optimizationCases.Length; i++)
+{
+    var fixture = optimizationCases[i];
+    var folder = Path.Combine(testDirectory, "browser-optimizations-" + i);
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "settings.json"), fixture.Json);
+    var store = new SettingsService(folder);
+    await store.LoadAsync();
+    Check(store.Current.BackgroundJsCacheOptimizationEnabled == fixture.Js &&
+          store.Current.BackgroundResourceLoadingOptimizationEnabled == fixture.Resources,
+        "browser optimization defaults/migration/explicit values: " + i);
+    await store.SaveAsync();
+    var reloaded = new SettingsService(folder);
+    await reloaded.LoadAsync();
+    Check(reloaded.Current.BackgroundJsCacheOptimizationEnabled == fixture.Js &&
+          reloaded.Current.BackgroundResourceLoadingOptimizationEnabled == fixture.Resources &&
+          !File.ReadAllText(reloaded.SettingsPath).Contains("BackgroundCodeCacheCompatibilityEnabled"),
+        "browser optimization migration persists once without legacy switch: " + i);
+    var backup = Path.Combine(folder, "legacy-backup.json");
+    File.WriteAllText(backup, "{\"BackupType\":\"Grancypher.Settings\",\"BackgroundCodeCacheCompatibilityEnabled\":true}");
+    await store.ImportSettingsAsync(backup);
+    Check(!store.Current.BackgroundJsCacheOptimizationEnabled && !store.Current.BackgroundResourceLoadingOptimizationEnabled,
+        "importing a legacy compatibility backup keeps both paths disabled: " + i);
+}
 var dataDirectory = Path.Combine(testDirectory, "data");
 Directory.CreateDirectory(configurationDirectory);
 var profiles = new ProfileService(configurationDirectory, dataDirectory);

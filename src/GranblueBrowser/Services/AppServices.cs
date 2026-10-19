@@ -22,7 +22,7 @@ public static class AppServices
     public static bool IsFirstRun { get; private set; }
     public static string? DataMigrationError { get; private set; }
     private static string? _legacyDataDirectory;
-    public static SettingsService Settings { get; private set; } = new(ConfigurationDirectory, SettingsFileName);
+    public static SettingsService Settings { get; private set; } = CreateSettingsService();
     public static BrowserEnvironmentService BrowserEnvironment { get; private set; } =
         new(DefaultCookiesDirectory, DefaultCacheDirectory, Settings);
     public static GbfResourceCacheService ResourceCache { get; private set; } =
@@ -47,7 +47,7 @@ public static class AppServices
         IsFirstRun = (!settingsExist && !migrated) || File.Exists(welcomePending);
         if (!settingsExist && !migrated) File.WriteAllText(welcomePending, "pending");
 
-        Settings = new SettingsService(ConfigurationDirectory, SettingsFileName);
+        Settings = CreateSettingsService();
         await Settings.LoadAsync();
         MigrateLegacyStorageSetting(Settings.Current);
         try
@@ -79,6 +79,13 @@ public static class AppServices
 
     public static bool CacheCopyCompleted { get; private set; }
     public static bool ProfileRelocationCompleted { get; private set; }
+
+    private static SettingsService CreateSettingsService()
+    {
+        var settings = new SettingsService(ConfigurationDirectory, SettingsFileName);
+        settings.Current.RuntimeLogEnabled = RuntimeLogService.ReadEnabled(Profiles.SettingsPath(ProfileName));
+        return settings;
+    }
 
     private static string ReadProfileName()
     {
@@ -164,10 +171,7 @@ public static class AppServices
     {
         try
         {
-            var logDirectory = Path.Combine(ConfigurationDirectory, "Logs");
-            Directory.CreateDirectory(logDirectory);
-            var line = $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}";
-            File.AppendAllText(Path.Combine(logDirectory, $"app-{DateTime.Now:yyyyMMdd}.log"), line);
+            RuntimeLogService.Write(ConfigurationDirectory, Settings.Current.RuntimeLogEnabled, message);
         }
         catch { }
         Debug(message);

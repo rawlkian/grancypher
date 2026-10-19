@@ -346,6 +346,8 @@
                         <Border x:Name="ExperimentalGroup" Padding="14" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="实验性功能" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <ToggleSwitch x:Name="RuntimeLogEnabledBox" Header="记录程序运行日志" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="默认关闭。开启后记录程序运行日志，按用户配置保存，应用后生效。关闭后停止写入，已有日志保留。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="UserAgentModeBox" Header="浏览器身份（UA）" HorizontalAlignment="Stretch">
                                     <ComboBoxItem Content="默认（推荐）" />
                                     <ComboBoxItem Content="Android Chrome（移动端）" />
@@ -360,8 +362,17 @@
                                 </ComboBox>
                                 <TextBlock Text="按账户保存，应用或保存后重启生效。用于排查动画卡顿，不保证提升性能；此选项不指定使用核显或独显。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="部分 WebView2 版本不支持 OpenGL，可能退回软件渲染并导致更慢或显示异常。如有问题，请改回自动并重启。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                <ToggleSwitch x:Name="BackgroundCodeCacheCompatibilityBox" Header="启动黑屏兼容模式" OffContent="关闭" OnContent="开启" />
-                                <TextBlock Text="默认关闭。启动黑屏或页面崩溃时可尝试开启。停用后台代码缓存处理与后台资源加载优化，保留资源磁盘和内存缓存，可能降低加载性能。按账户保存，应用或保存后重启生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <Border x:Name="BlackScreenCompatibilityGroup" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="黑屏与渲染进程兼容性" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
+                                        <TextBlock Text="RenderProcessExited 表示网页渲染进程已退出，不等于内存不足；具体原因需结合退出原因、错误代码和崩溃转储判断。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <ToggleSwitch x:Name="BackgroundJsCacheOptimizationBox" Header="启用后台 JS 缓存优化" OffContent="关闭" OnContent="开启" />
+                                        <TextBlock Text="默认关闭。允许在后台线程处理 JavaScript 编译缓存；关闭可绕开部分编译缓存相关崩溃，但可能增加页面加载时的主线程工作量。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <ToggleSwitch x:Name="BackgroundResourceLoadingOptimizationBox" Header="启用后台资源加载优化" OffContent="关闭" OnContent="开启" />
+                                        <TextBlock Text="默认开启。允许浏览器使用后台资源加载优化；关闭可能降低加载并行效率。后台 JS 缓存优化已关闭仍出现黑屏或 RenderProcessExited 时，可尝试关闭此项排查。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock Text="两项均按用户配置保存，应用或保存后需彻底退出并重启程序。不会关闭本地资源磁盘缓存、内存缓存或预取功能，也不保证解决所有渲染进程崩溃。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                    </StackPanel>
+                                </Border>
                                 <ToggleSwitch x:Name="SilentDebuggerExtensionApiBox" Header="扩展静默调试" OffContent="关闭" OnContent="开启" />
                                 <TextBlock Text="默认开启。隐藏其它插件通过 chrome.debugger 附加网页时的调试提示，并允许附加扩展后台页面。点击应用或保存后，重启程序生效。太郎始终通过宿主静默接收战斗数据，不受此开关影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ToggleSwitch x:Name="ChromeExtensionsEnabledBox" Header="Chrome 插件支持" OffContent="关闭" OnContent="开启" />

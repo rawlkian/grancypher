@@ -57,7 +57,7 @@ public sealed class BrowserEnvironmentService
                 userDataFolder: _userDataDirectory,
                 options);
 
-            AppServices.Log($"Browser environment created; backgroundCodeCacheCompatibilityEnabled={_settings.Current.BackgroundCodeCacheCompatibilityEnabled}.");
+            AppServices.Log($"Browser environment created; backgroundJsCacheOptimizationEnabled={_settings.Current.BackgroundJsCacheOptimizationEnabled}; backgroundResourceLoadingOptimizationEnabled={_settings.Current.BackgroundResourceLoadingOptimizationEnabled}.");
             return _environment;
         }
         finally
@@ -89,10 +89,12 @@ public sealed class BrowserEnvironmentService
     {
         var arguments = new List<string> { $"--disk-cache-dir=\"{cacheDirectory}\"" };
         arguments.Add("--allowlisted-extension-id=" + HostCaptureIdentity.ExtensionId);
-        // Opt-in workaround for native crashes while consuming code cache in the
-        // background. Host-managed disk/RAM resource caching remains independent.
-        if (settings.BackgroundCodeCacheCompatibilityEnabled)
-            arguments.Add("--disable-features=ConsumeCodeCacheOffThread,BackgroundResourceFetch");
+        // Independent native optimizations; host disk/RAM resource caching is separate.
+        var disabledFeatures = new List<string>();
+        if (!settings.BackgroundJsCacheOptimizationEnabled) disabledFeatures.Add("ConsumeCodeCacheOffThread");
+        if (!settings.BackgroundResourceLoadingOptimizationEnabled) disabledFeatures.Add("BackgroundResourceFetch");
+        if (disabledFeatures.Count > 0)
+            arguments.Add("--disable-features=" + string.Join(",", disabledFeatures));
         if (settings.SilentDebuggerExtensionApiEnabled)
             arguments.Add("--silent-debugger-extension-api");
         // Experimental override. The runtime can reject a backend or fall back to software.

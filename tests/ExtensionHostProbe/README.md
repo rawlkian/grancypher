@@ -143,12 +143,13 @@ generic CSS cursors, fallback images, SVG, child frames, caching and navigation 
 display check and refuses to move the cursor when the fixture page is covered.
 # Side panel actions
 
-The `--code-cache-compatibility-probe` uses an isolated
-`--profile codex-extension-host-code-cache-off-probe`; add
-`--compatibility-enabled` and use `codex-extension-host-code-cache-on-probe`
-for the enabled case. It checks actual WebView2 process arguments, retained
-resource cache registration, JavaScript/cookies/storage, and the real settings
-toggle, save and restart prompt. All page responses are local fixtures.
+The `--code-cache-compatibility-probe` uses an isolated `--profile codex-extension-host-<name>-probe`.
+The default fixture has background JS optimization off and background resource loading on.
+Use `--background-js-enabled` and/or `--background-resources-disabled` to cover all four combinations.
+The probe checks actual WebView2 process arguments, retained resource cache registration, JavaScript/cookies/storage,
+both real settings toggles, saving one without changing the other, and restart prompts. Add
+`--toggle-resource-optimization` to exercise changing only the resource option. All page responses are local fixtures.
+The old `--compatibility-enabled` test argument remains an alias for disabling the resource option.
 
 ```powershell
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-sidepanel-probe --side-panel-probe --real-extension "C:\Users\taki\Desktop\arcarum3-ext-main\arcarum3-ext"
@@ -165,3 +166,8 @@ The probe uses the production MainWindow and Settings window with isolated stora
 
 Run `ExtensionHostProbe.exe --profile codex-extension-host-scroll-probe --page-scrollbars-probe`.
 Uses the real appearance toggle and both browser panes with isolated storage. Verifies the default, settings persistence, native wheel scrolling while hidden, and reload behavior. Screenshots of a fixture with red scrollbars are decoded to check actual painting: visible by default, absent after enabling and refreshing (including during scrolling), and restored after disabling and refreshing. Images are saved under `artifacts/page-scrollbars-probe`. Production uses `Emulation.setScrollbarsHidden`, without injecting JavaScript or modifying page CSS; existing documents must be refreshed after changing the preference.
+
+## Application runtime logging
+
+Run `ExtensionHostProbe.exe --profile codex-extension-host-<unique>-probe --runtime-log-probe` with a fresh isolated profile. To test enabled startup, prepare that profile's settings.json with `RuntimeLogEnabled: true` and add `--logging-enabled`.
+Checks the preference before AppServices.InitializeAsync, verifies constructor logging only when enabled, uses the real experimental toggle to enable and disable logging, reloads the saved settings, and checks that disabled logging leaves the existing app log unchanged even when the window closes. Uses a separate temporary cache. The existing manually enabled Debug mode is independent of the app-YYYYMMDD.log preference.

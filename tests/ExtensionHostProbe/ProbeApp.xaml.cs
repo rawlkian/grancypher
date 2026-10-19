@@ -22,6 +22,8 @@ public partial class App : GranblueBrowser.App
             if (Environment.GetCommandLineArgs().Contains("--native-zoom-probe")) { await RunNativeZoomProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--native-host-zoom-probe")) { await RunNativeHostZoomProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--code-cache-compatibility-probe")) { await RunCodeCacheCompatibilityProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--settings-loading-probe")) { await RunSettingsLoadingProbeAsync(); return; }
+            if (Environment.GetCommandLineArgs().Contains("--page-scrollbars-probe")) { await RunPageScrollbarsProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--side-panel-probe")) { await RunSidePanelHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--solomonis-probe")) { await RunSolomonisHostProbeAsync(); return; }
             if (Environment.GetCommandLineArgs().Contains("--keyboard-focus-probe")) { await RunKeyboardFocusProbeAsync(); return; }

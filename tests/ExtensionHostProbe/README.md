@@ -12,6 +12,16 @@ For real mouse input, use the existing crop input probe
 and local original engine/touch module paths; it also asserts no CSS page zoom or
 map boundary interceptor is active.
 
+Silent-debugger startup comparison: use the same isolated native-host profile.
+Run normally, then with `--restore-native-zoom --silent-debugger-disabled`,
+then `--restore-native-zoom`, and finally
+`--restore-native-zoom --silent-debugger-enabled`. Each run checks the actual
+browser command line against the saved setting without printing the raw line.
+Only the selected setting is changed in restore runs; existing WebView2/cache
+directories are retained. The local fixture has third-party extensions disabled,
+so passing this does not exclude interactions with affected users' extensions
+or persistent cache state.
+
 Persistent cache startup regression (all requests answered locally):
 
 ```powershell
@@ -145,3 +155,13 @@ dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-exte
 ```
 
 Uses an isolated profile and production toolbar dispatch/window services. Checks the independent fixture's manifest path, repeated-click reuse, tab-specific path, disabled state, callback and popup branches, then opens the real extension's panel from its action. No account game state is used. Ends the test process after closing windows to avoid the existing WinUI exit issue.
+
+# Settings while the renderer is blocked
+
+Run `ExtensionHostProbe.exe --profile codex-extension-host-settings-probe --settings-loading-probe`.
+The probe uses the production MainWindow and Settings window with isolated storage. It occupies the fixture renderer with a script loop through CDP and verifies that script execution is blocked, then checks that Apply and Apply and close both finish, persist settings, and close the window when requested. The loop has a fixed time limit; the probe verifies that serialized browser updates apply the latest saved interaction setting after recovery. It does not reproduce the user's native crash or claim to fix it.
+
+## Webpage scrollbars
+
+Run `ExtensionHostProbe.exe --profile codex-extension-host-scroll-probe --page-scrollbars-probe`.
+Uses the real appearance toggle and both browser panes with isolated storage. Verifies the default, settings persistence, native wheel scrolling while hidden, and reload behavior. Screenshots of a fixture with red scrollbars are decoded to check actual painting: visible by default, absent after enabling and refreshing (including during scrolling), and restored after disabling and refreshing. Images are saved under `artifacts/page-scrollbars-probe`. Production uses `Emulation.setScrollbarsHidden`, without injecting JavaScript or modifying page CSS; existing documents must be refreshed after changing the preference.

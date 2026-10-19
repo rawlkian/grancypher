@@ -29,6 +29,7 @@ public sealed class AppSettings
     public bool AutoCropGameContentOnPageLoad { get; set; } = true;
     public bool AutoFlipDockedPanels { get; set; } = true;
     public bool KeepBackdropWhenInactive { get; set; }
+    public bool HidePageScrollbars { get; set; }
     public bool ContextMenusEnabled { get; set; }
     public bool ElementDraggingEnabled { get; set; }
     public bool SidebarOnLeft { get; set; }

@@ -86,6 +86,7 @@ public partial class App
             throw new Exception("Default-launch regression must run without the former native zoom trial override");
         Directory.CreateDirectory(AppServices.ConfigurationDirectory);
         var settingsPath = Path.Combine(AppServices.ConfigurationDirectory, "settings.json");
+        var silentDebugger = !Environment.GetCommandLineArgs().Contains("--silent-debugger-disabled");
         var restore = Environment.GetCommandLineArgs().Contains("--restore-native-zoom");
         if (restore && !File.Exists(settingsPath)) throw new Exception("Run the initial host probe before restore verification");
         if (!restore) File.WriteAllText(settingsPath, JsonSerializer.Serialize(new AppSettings
@@ -93,9 +94,17 @@ public partial class App
             HomeUrl = "about:blank", CheckForUpdatesOnStartup = false, LocalCacheEnabled = true,
             CacheDirectory = Path.Combine(AppServices.ConfigurationDirectory, "Cache"),
             ChromeExtensionsEnabled = false, PrimaryBrowserZoom = 1.3, SecondaryBrowserZoom = 1.1,
+            SilentDebuggerExtensionApiEnabled = silentDebugger,
             AutoCropGameContentOnPageLoad = false, WindowWidth = 1200, WindowHeight = 700
         }));
+        else if (Environment.GetCommandLineArgs().Contains("--silent-debugger-disabled") || Environment.GetCommandLineArgs().Contains("--silent-debugger-enabled"))
+        {
+            var stored = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+            stored["SilentDebuggerExtensionApiEnabled"] = silentDebugger;
+            File.WriteAllText(settingsPath, stored.ToJsonString());
+        }
         await AppServices.InitializeAsync();
+        Console.WriteLine($"HOST OPTIONS: silentDebugger={AppServices.Settings.Current.SilentDebuggerExtensionApiEnabled}; restore={restore}; thirdPartyExtensions={AppServices.Settings.Current.ChromeExtensionsEnabled}");
         _window = new MainWindow();
         _window.Activate();
         var primary = Field<BrowserPane>(_window, "PrimaryBrowser");
@@ -105,6 +114,20 @@ public partial class App
         Field<ColumnDefinition>(_window, "SecondaryColumn").Width = new GridLength(1, GridUnitType.Star);
         await secondary.InitializeAsync();
         await Until(() => Task.FromResult(Field<bool>(primary, "_initialized") && Field<bool>(secondary, "_initialized")));
+        var optionsProbe = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+        optionsProbe.ArgumentList.Add("-NoProfile");
+        optionsProbe.ArgumentList.Add("-Command");
+        optionsProbe.ArgumentList.Add($"(Get-CimInstance Win32_Process -Filter \"ProcessId = {primary.CoreWebView!.BrowserProcessId}\").CommandLine");
+        using (var process = System.Diagnostics.Process.Start(optionsProbe)!)
+        {
+            var arguments = await process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            if (process.ExitCode != 0 || !arguments.Contains("msedgewebview2", StringComparison.OrdinalIgnoreCase) ||
+                arguments.Contains("--silent-debugger-extension-api") != AppServices.Settings.Current.SilentDebuggerExtensionApiEnabled)
+                throw new Exception("Actual browser silent-debugger flag does not match saved state");
+            Console.WriteLine($"PASS: actual browser silent-debugger flag matches saved state ({AppServices.Settings.Current.SilentDebuggerExtensionApiEnabled})");
+        }
         const string address = "https://game.granbluefantasy.jp/native-host-zoom-fixture";
         const string otherOrigin = "https://native-zoom.example.test/native-host-zoom-fixture";
         foreach (var pane in new[] { primary, secondary })

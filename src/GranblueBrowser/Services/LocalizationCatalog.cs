@@ -7,6 +7,11 @@ public static partial class LocalizationService
     // Keys are the original Simplified Chinese UI strings. User content is not included here.
     private static readonly Dictionary<string, string[]> Strings = new(StringComparer.Ordinal)
     {
+        ["隐藏网页滚动条"] = ["隱藏網頁捲軸", "Hide webpage scrollbars", "ウェブページのスクロールバーを非表示"],
+        ["默认关闭。开启后，滚动网页时也不显示滚动条，仍可使用滚轮、触控板和键盘滚动。应用后刷新网页生效。"] = ["預設關閉。開啟後，捲動網頁時也不顯示捲軸，仍可使用滾輪、觸控板和鍵盤捲動。套用後重新整理網頁生效。", "Off by default. Hides scrollbars even while scrolling. Mouse wheel, touchpad and keyboard scrolling remain available. Apply, then reload the webpage to take effect.", "初期設定はオフです。スクロール中もバーを表示しません。マウスホイール、タッチパッド、キーボードでのスクロールは引き続き利用できます。適用後にページを再読み込みすると有効になります。"],
+        ["设置已保存；部分浏览器设置未能立即应用，请刷新页面或重启程序。"] = ["設定已儲存；部分瀏覽器設定未能立即套用，請重新整理網頁或重新啟動程式。", "Settings saved. Some browser settings could not be applied immediately; reload the page or restart the app.", "設定は保存されました。一部のブラウザー設定を適用できませんでした。ページを再読み込みするか、アプリを再起動してください。"],
+        ["同时删除所选配置独占的缓存文件夹"] = ["一併刪除所選設定檔獨占的快取資料夾", "Also delete the selected profiles' exclusive cache folders", "選択したプロファイル専用のキャッシュフォルダーも削除"],
+        ["缓存位于配置文件夹内时，需勾选删除独占缓存才能删除整个配置文件夹。"] = ["快取位於設定檔資料夾內時，需勾選刪除獨占快取才能刪除整個設定檔資料夾。", "If a cache is inside a profile folder, select exclusive cache deletion to remove the entire profile folder.", "キャッシュがプロファイル内にある場合、フォルダー全体の削除には専用キャッシュの削除を選択してください。"],
         ["存在多个同名配置，请在用户配置管理中改名，或使用配置固定标识启动。"] = ["存在多個同名設定檔，請在使用者設定檔管理中改名，或使用設定檔固定識別碼啟動。", "Multiple profiles share this name. Rename them in Profile manager or launch using a profile's fixed identifier.", "同名のプロファイルが複数あります。管理画面で名前を変更するか、固定識別子で起動してください。"],
         ["无法启动用户配置"] = ["無法啟動使用者設定檔", "Unable to launch profile", "プロファイルを起動できません"],
         ["打开新窗口"] = ["開啟新視窗", "Open new window", "新しいウィンドウを開く"],

@@ -87,6 +87,7 @@ public sealed partial class SettingsWindow : Window
         ContextMenusEnabledBox.IsOn = settings.ContextMenusEnabled;
         MuteGameWindowsBox.IsOn = settings.MuteGameWindows;
         ElementDraggingEnabledBox.IsOn = settings.ElementDraggingEnabled;
+        HidePageScrollbarsBox.IsOn = settings.HidePageScrollbars;
         SidebarSideBox.SelectedIndex = settings.SidebarOnLeft ? 1 : 0;
         SidebarWidthSlider.Value = settings.SidebarWidth;
         SidebarWidthText.Text = $"{settings.SidebarWidth} px";
@@ -1156,6 +1157,7 @@ public sealed partial class SettingsWindow : Window
         _settings.AutoFlipDockedPanels = AutoFlipDockedPanelsBox.IsChecked == true;
         _settings.ContextMenusEnabled = ContextMenusEnabledBox.IsOn;
         _settings.ElementDraggingEnabled = ElementDraggingEnabledBox.IsOn;
+        _settings.HidePageScrollbars = HidePageScrollbarsBox.IsOn;
         if (_settings.WindowOpacity < 1) _settings.LastTransparentOpacity = _settings.WindowOpacity;
         _settings.SidebarOnLeft = SidebarSideBox.SelectedIndex == 1;
         _settings.SidebarWidth = (int)Math.Round(SidebarWidthSlider.Value);

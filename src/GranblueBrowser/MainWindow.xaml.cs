@@ -1765,18 +1765,6 @@ public sealed partial class MainWindow : Window
         {
             await AppServices.Settings.SaveAsync();
             AppServices.BrowserAudio.SetMuted(AppServices.Settings.Current.MuteGameWindows);
-            var extensionFailure = false;
-            try { await AppServices.Extensions.ApplyExperimentalStateAsync(ActiveBrowser.Profile ?? PrimaryBrowser.Profile); }
-            catch (Exception ex) { extensionFailure = true; AppServices.Log($"Some extensions could not apply settings: {ex}"); }
-            RefreshExtensionButtons();
-            await PrimaryBrowser.RefreshUserScriptsAsync();
-            await SecondaryBrowser.RefreshUserScriptsAsync();
-            if (PrimaryBrowser.CoreWebView is { } primary) await TarouNotificationAudio.RegisterAsync(primary);
-            if (SecondaryBrowser.CoreWebView is { } secondary) await TarouNotificationAudio.RegisterAsync(secondary);
-            await PrimaryBrowser.RefreshShortcutsAsync();
-            await SecondaryBrowser.RefreshShortcutsAsync();
-            await PrimaryBrowser.RefreshInteractionSettingsAsync();
-            await SecondaryBrowser.RefreshInteractionSettingsAsync();
             RegisterBossKeys();
             WindowInterop.SetOpacity(_hwnd, AppServices.Settings.Current.WindowOpacity);
             ApplyAppearance();
@@ -1789,7 +1777,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = restartRequired
                 ? "设置已应用；部分更改将在重启程序后生效。"
                 : "设置已保存";
-            if (extensionFailure) StatusText.Text += "；" + LocalizationService.Translate("部分插件未能加载，请在实验性功能中查看详情。", AppServices.Settings.Current.Language);
+            RequestBrowserSettingsRefresh();
         };
         _settingsWindow.WelcomeRequested += OpenWelcomeWizard;
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;

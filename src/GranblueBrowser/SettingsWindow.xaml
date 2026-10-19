@@ -176,6 +176,8 @@
                                 </StackPanel>
                                 <CheckBox x:Name="KeepBackdropWhenInactiveBox" Content="窗口未激活时保持材质效果" />
                                 <TextBlock Text="默认关闭。开启后，Mica、Mica Alt 和亚克力在切换到其他窗口时仍保持材质效果和设定强度，不因失去焦点而变成不透明背景。应用后生效；系统关闭透明效果、省电模式或设备不支持时仍可能使用纯色背景。普通窗口透明度不受此开关影响。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <ToggleSwitch x:Name="HidePageScrollbarsBox" Header="隐藏网页滚动条" OffContent="关闭" OnContent="开启" />
+                                <TextBlock Text="默认关闭。开启后，滚动网页时也不显示滚动条，仍可使用滚轮、触控板和键盘滚动。应用后刷新网页生效。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                             </StackPanel>
                         </Border>
 

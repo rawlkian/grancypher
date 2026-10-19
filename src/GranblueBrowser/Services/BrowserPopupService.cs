@@ -321,7 +321,11 @@ internal static partial class BrowserPopupService
             {
                 _popupClosed = true;
                 _popupViewportTimer?.Stop();
-                if (_browser.CoreWebView2 is { } core) AppServices.Extensions.UnregisterView(core);
+                if (_browser.CoreWebView2 is { } core)
+                {
+                    AppServices.Extensions.UnregisterView(core);
+                    PageScrollbarService.Unregister(core);
+                }
                 if (_sizeKey is not null && _lastNormalSize is not null)
                 {
                     AppServices.Settings.Current.TarouWindowSizes[_sizeKey] = _lastNormalSize;
@@ -539,6 +543,8 @@ internal static partial class BrowserPopupService
         {
             await _browser.EnsureCoreWebView2Async(environment);
             var webView = _browser.CoreWebView2;
+            // Preserve extension popup styling; apply this preference to webpages.
+            if (!IsExtensionPopup && !IsTarouPanel) await PageScrollbarService.RegisterAsync(webView);
             AppServices.BrowserEnvironment.ConfigureUserAgent(webView);
             MobageNavigationService.Register(webView);
             await BrowserLoginDiagnostics.RegisterAsync(webView);

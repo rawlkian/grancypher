@@ -171,18 +171,30 @@ public sealed partial class ProfileManagerWindow : Window
         if (selected.Length == 0) return;
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(new TextBlock { Text = T("将删除所选配置的资料目录和 Cookies，此操作不可撤销。共享缓存将保留。"), TextWrapping = TextWrapping.Wrap });
+        var deleteCache = new CheckBox { Content = T("同时删除所选配置独占的缓存文件夹"), IsChecked = false };
+        panel.Children.Add(deleteCache);
+        panel.Children.Add(new TextBlock { Text = T("缓存位于配置文件夹内时，需勾选删除独占缓存才能删除整个配置文件夹。"), TextWrapping = TextWrapping.Wrap });
         foreach (var profile in selected) panel.Children.Add(new TextBlock { Text = "• " + Label(profile), TextWrapping = TextWrapping.Wrap });
         var dialog = Dialog("删除所选配置？", new ScrollViewer { Content = panel, MaxHeight = 340 }, "确认删除");
         dialog.DefaultButton = ContentDialogButton.Close;
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var failures = new List<string>();var deleted = 0;
+        // Decide sharing for the whole selection before deleting any profile:
+        // removing one must not make a previously shared cache eligible for deletion.
+        var deleteCaches = new Dictionary<string, bool>();
         foreach (var profile in selected)
         {
+            try { deleteCaches[profile] = deleteCache.IsChecked == true && !AppServices.Profiles.IsCacheShared(profile); }
+            catch (Exception ex) { failures.Add(Label(profile) + "：" + T(ex.Message)); }
+        }
+        foreach (var profile in selected)
+        {
+            if (!deleteCaches.TryGetValue(profile, out var removeCache)) continue;
             var label = Label(profile);
             try
             {
                 if (profile.Equals(AppServices.ProfileName, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("账户正在使用或文件不可访问，无法删除。");
-                AppServices.Profiles.Delete(profile);deleted++;
+                AppServices.Profiles.Delete(profile, removeCache);deleted++;
             }
             catch (Exception ex) { failures.Add(label + "：" + T(ex is IOException ? "账户正在使用或文件不可访问，无法删除。" : ex.Message)); }
         }

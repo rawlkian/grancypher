@@ -92,13 +92,31 @@ public sealed partial class App : Application
             Check(AppServices.Profiles.DisplayName(current) == "主账号已重命名" && AppServices.Profiles.ProfileDirectory(current) == originalDirectory &&
                 AppServices.Profiles.StartupProfileName == current, "native rename dialog preserves data and the selected default identity");
             choices = Field<Dictionary<string, CheckBox>>(manager, "_choices");
-            var deleteIds = choices.Where(pair => pair.Value.IsEnabled).Take(2).Select(pair => pair.Key).ToArray();
+            var deleteIds = choices.Where(pair => pair.Value.IsEnabled).Take(3).Select(pair => pair.Key).ToArray();
+            var nestedCache = Path.Combine(AppServices.Profiles.ProfileDirectory(deleteIds[0]), "Cache");
+            Directory.CreateDirectory(nestedCache);File.WriteAllText(Path.Combine(nestedCache, "sentinel"), "test cache");
+            var nestedSettings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(AppServices.Profiles.SettingsPath(deleteIds[0])))!;
+            nestedSettings["CacheDirectory"] = nestedCache;
+            File.WriteAllText(AppServices.Profiles.SettingsPath(deleteIds[0]), nestedSettings.ToJsonString());
+            var sharedCache = Path.Combine(AppServices.TestRoot, "SharedDeletionCache");
+            Directory.CreateDirectory(sharedCache);File.WriteAllText(Path.Combine(sharedCache, "sentinel"), "keep shared cache");
+            foreach (var id in deleteIds.Skip(1))
+            {
+                var sharedSettings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(AppServices.Profiles.SettingsPath(id)))!;
+                sharedSettings["CacheDirectory"] = sharedCache;
+                File.WriteAllText(AppServices.Profiles.SettingsPath(id), sharedSettings.ToJsonString());
+            }
             foreach (var id in deleteIds) choices[id].IsChecked = true;
             Invoke(Field<Button>(manager, "DeleteSelectedButton"));await Task.Delay(250);
             dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(popup => Tree(popup.Child)).OfType<ContentDialog>().First();
+            var cacheChoice = Tree(dialog).OfType<CheckBox>().Single();
+            Check(cacheChoice.IsChecked == false, "batch deletion keeps caches unless explicitly selected");
+            cacheChoice.IsChecked = true;
             Invoke(Tree(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton"));await Task.Delay(400);
             Check(deleteIds.All(id => !AppServices.Profiles.List().Contains(id)) && AppServices.Profiles.List().Contains(current),
                 "confirmed batch deletion removes all selected inactive profiles and preserves the current profile");
+            Check(!Directory.Exists(nestedCache) && File.ReadAllText(Path.Combine(sharedCache, "sentinel")) == "keep shared cache",
+                "batch deletion removes opted-in nested exclusive cache while preserving shared cache");
             Console.WriteLine("Screenshots: " + output);Console.WriteLine("Temporary data: " + AppServices.TestRoot);
         }
         catch (Exception ex) { Console.WriteLine(ex);Environment.ExitCode = 1; }

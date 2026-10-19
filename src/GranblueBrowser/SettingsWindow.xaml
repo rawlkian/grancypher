@@ -367,10 +367,8 @@
                                         <TextBlock Text="黑屏与渲染进程兼容性" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" />
                                         <TextBlock Text="RenderProcessExited 表示网页渲染进程已退出，不等于内存不足；具体原因需结合退出原因、错误代码和崩溃转储判断。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                         <ToggleSwitch x:Name="BackgroundJsCacheOptimizationBox" Header="启用后台 JS 缓存优化" OffContent="关闭" OnContent="开启" />
-                                        <TextBlock Text="默认关闭。允许在后台线程处理 JavaScript 编译缓存；关闭可绕开部分编译缓存相关崩溃，但可能增加页面加载时的主线程工作量。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                        <ToggleSwitch x:Name="BackgroundResourceLoadingOptimizationBox" Header="启用后台资源加载优化" OffContent="关闭" OnContent="开启" />
-                                        <TextBlock Text="默认开启。允许浏览器使用后台资源加载优化；关闭可能降低加载并行效率。后台 JS 缓存优化已关闭仍出现黑屏或 RenderProcessExited 时，可尝试关闭此项排查。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                        <TextBlock Text="两项均按用户配置保存，应用或保存后需彻底退出并重启程序。不会关闭本地资源磁盘缓存、内存缓存或预取功能，也不保证解决所有渲染进程崩溃。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock Text="默认关闭。WebView2 155.0.4283.62 已复现后台 JS 编译缓存相关的黑屏或 RenderProcessExited。如需开启，建议使用 155.0.4283.60 及以前版本，或等待微软修复该问题后再开启。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock Text="关闭仅停用后台 JS 编译缓存优化，JavaScript、本地资源磁盘缓存、内存缓存及预取功能仍可正常使用，页面加载性能可能受影响。按用户配置保存，更改后需彻底退出并重启程序。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                     </StackPanel>
                                 </Border>
                                 <ToggleSwitch x:Name="SilentDebuggerExtensionApiBox" Header="扩展静默调试" OffContent="关闭" OnContent="开启" />

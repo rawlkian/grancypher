@@ -20,23 +20,25 @@ public partial class App
     {
         var args = Environment.GetCommandLineArgs();
         var jsEnabled = args.Contains("--background-js-enabled");
-        var resourcesEnabled = !args.Contains("--background-resources-disabled") && !args.Contains("--compatibility-enabled");
-        var toggleResources = args.Contains("--toggle-resource-optimization");
         void Check(bool value, string message)
         {
             if (!value) throw new Exception(message);
             Console.WriteLine("PASS: " + message);
         }
-        Check(!new AppSettings().BackgroundJsCacheOptimizationEnabled && new AppSettings().BackgroundResourceLoadingOptimizationEnabled, "defaults: background JS off, resource loading on");
+        Check(!new AppSettings().BackgroundJsCacheOptimizationEnabled, "background JS cache optimization defaults off");
         Directory.CreateDirectory(AppServices.ConfigurationDirectory);
         File.WriteAllText(Path.Combine(AppServices.ConfigurationDirectory, "settings.json"), JsonSerializer.Serialize(new AppSettings
         {
             HomeUrl = "about:blank", CheckForUpdatesOnStartup = false,
             CacheDirectory = Path.Combine(Path.GetTempPath(), "Grancypher-CodeCache-Probe-" + Guid.NewGuid().ToString("N")),
             LocalCacheEnabled = true, MemoryCacheEnabled = true,
-            BackgroundJsCacheOptimizationEnabled = jsEnabled,
-            BackgroundResourceLoadingOptimizationEnabled = resourcesEnabled
+            BackgroundJsCacheOptimizationEnabled = jsEnabled
         }));
+        // Existing profiles may have disabled the retired resource option.
+        var settingsPath = Path.Combine(AppServices.ConfigurationDirectory, "settings.json");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
+        document["BackgroundResourceLoadingOptimizationEnabled"] = false;
+        File.WriteAllText(settingsPath, document.ToJsonString());
         await AppServices.InitializeAsync();
         _window = new MainWindow();
         _window.AppWindow.Show(false);
@@ -56,8 +58,8 @@ public partial class App
             var line = await process.StandardOutput.ReadToEndAsync();
             await process.WaitForExitAsync();
             Check(process.ExitCode == 0 && line.Contains("msedgewebview2", StringComparison.OrdinalIgnoreCase), "read isolated browser process arguments");
-            Check(line.Contains("ConsumeCodeCacheOffThread") == !jsEnabled && line.Contains("BackgroundResourceFetch") == !resourcesEnabled,
-                "actual browser flags independently match both saved optimization settings");
+            Check(line.Contains("ConsumeCodeCacheOffThread") == !jsEnabled && !line.Contains("BackgroundResourceFetch"),
+                "actual browser flags honor JS setting and ignore retired resource setting");
         }
         await Until(() => Task.FromResult(AppServices.ResourceCache.IsRegistered));
         Check(AppServices.Settings.Current.LocalCacheEnabled && AppServices.Settings.Current.MemoryCacheEnabled,
@@ -77,9 +79,9 @@ public partial class App
         var root = Field<Grid>(window, "RootGrid");
         await Until(() => Task.FromResult(root.XamlRoot is not null));
         var jsToggle = Field<ToggleSwitch>(window, "BackgroundJsCacheOptimizationBox");
-        var resourceToggle = Field<ToggleSwitch>(window, "BackgroundResourceLoadingOptimizationBox");
-        Check(jsToggle.IsOn == jsEnabled && resourceToggle.IsOn == resourcesEnabled, "settings UI loads both independent options");
-        var toggle = toggleResources ? resourceToggle : jsToggle;
+        Check(jsToggle.IsOn == jsEnabled && typeof(SettingsWindow).GetField("BackgroundResourceLoadingOptimizationBox", BindingFlags.Instance | BindingFlags.NonPublic) is null,
+            "settings UI only exposes the JS cache optimization option");
+        var toggle = jsToggle;
         if (args.Contains("--capture-compatibility-ui"))
         {
             Field<Border>(window, "BlackScreenCompatibilityGroup").StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
@@ -87,7 +89,7 @@ public partial class App
             var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
             await bitmap.RenderAsync(root);
             var pixels = await bitmap.GetPixelsAsync();
-            var path = Path.GetFullPath("artifacts/split-optimizations-validation/settings.png");
+            var path = Path.GetFullPath("artifacts/js-cache-option-20261020/settings.png");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using var stream = File.Create(path).AsRandomAccessStream();
             var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
@@ -116,14 +118,14 @@ public partial class App
         await applying;
         var saved = new SettingsService(AppServices.ConfigurationDirectory);
         await saved.LoadAsync();
-        Check(saved.Current.BackgroundJsCacheOptimizationEnabled == (toggleResources ? jsEnabled : !jsEnabled) &&
-              saved.Current.BackgroundResourceLoadingOptimizationEnabled == (toggleResources ? !resourcesEnabled : resourcesEnabled),
-            "changing one optimization persists without changing the other");
+        Check(saved.Current.BackgroundJsCacheOptimizationEnabled == !jsEnabled &&
+              !File.ReadAllText(saved.SettingsPath).Contains("BackgroundResourceLoadingOptimizationEnabled"),
+            "JS setting persists and retired resource setting is removed");
         Check(saved.Current.LocalCacheEnabled && saved.Current.MemoryCacheEnabled, "saving compatibility preserves cache settings");
         Check(ReferenceEquals(await AppServices.BrowserEnvironment.GetAsync(), originalEnvironment), "pending setting reuses current browser until restart");
         Check(failed is null, "renderer remains alive");
         window.Close();
-        Console.WriteLine($"PASS: background JS={jsEnabled}; resources={resourcesEnabled}; toggledResources={toggleResources}");
+        Console.WriteLine($"PASS: background JS={jsEnabled}; resource loading uses runtime default");
         _window.Close();
         Environment.Exit(0);
     }

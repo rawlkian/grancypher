@@ -50,11 +50,12 @@ Check(keptLog.Contains("enabled entry") && File.ReadAllText(runtimeLogPath) == k
 var configurationDirectory = Path.Combine(testDirectory, "app");
 var optimizationCases = new[]
 {
-    (Json: "{}", Js: false, Resources: true),
-    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":false}", Js: false, Resources: true),
-    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true}", Js: false, Resources: false),
-    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true,\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":true}", Js: true, Resources: true),
-    (Json: "{\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":false}", Js: true, Resources: false)
+    (Json: "{}", Js: false),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":false}", Js: false),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true}", Js: false),
+    (Json: "{\"BackgroundCodeCacheCompatibilityEnabled\":true,\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":true}", Js: true),
+    (Json: "{\"BackgroundJsCacheOptimizationEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":false}", Js: true),
+    (Json: "{\"NativeDirectoryCacheEnabled\":true,\"CompatibleCacheDeliveryEnabled\":true,\"BackgroundResourceLoadingOptimizationEnabled\":false}", Js: false)
 };
 for (var i = 0; i < optimizationCases.Length; i++)
 {
@@ -64,21 +65,20 @@ for (var i = 0; i < optimizationCases.Length; i++)
     File.WriteAllText(Path.Combine(folder, "settings.json"), fixture.Json);
     var store = new SettingsService(folder);
     await store.LoadAsync();
-    Check(store.Current.BackgroundJsCacheOptimizationEnabled == fixture.Js &&
-          store.Current.BackgroundResourceLoadingOptimizationEnabled == fixture.Resources,
+    Check(store.Current.BackgroundJsCacheOptimizationEnabled == fixture.Js,
         "browser optimization defaults/migration/explicit values: " + i);
     await store.SaveAsync();
     var reloaded = new SettingsService(folder);
     await reloaded.LoadAsync();
     Check(reloaded.Current.BackgroundJsCacheOptimizationEnabled == fixture.Js &&
-          reloaded.Current.BackgroundResourceLoadingOptimizationEnabled == fixture.Resources &&
-          !File.ReadAllText(reloaded.SettingsPath).Contains("BackgroundCodeCacheCompatibilityEnabled"),
+          new[] { "BackgroundCodeCacheCompatibilityEnabled", "BackgroundResourceLoadingOptimizationEnabled", "NativeDirectoryCacheEnabled", "CompatibleCacheDeliveryEnabled" }
+              .All(key => !File.ReadAllText(reloaded.SettingsPath).Contains(key)),
         "browser optimization migration persists once without legacy switch: " + i);
     var backup = Path.Combine(folder, "legacy-backup.json");
     File.WriteAllText(backup, "{\"BackupType\":\"Grancypher.Settings\",\"BackgroundCodeCacheCompatibilityEnabled\":true}");
     await store.ImportSettingsAsync(backup);
-    Check(!store.Current.BackgroundJsCacheOptimizationEnabled && !store.Current.BackgroundResourceLoadingOptimizationEnabled,
-        "importing a legacy compatibility backup keeps both paths disabled: " + i);
+    Check(!store.Current.BackgroundJsCacheOptimizationEnabled,
+        "importing a legacy compatibility backup keeps background JS optimization disabled: " + i);
 }
 var dataDirectory = Path.Combine(testDirectory, "data");
 Directory.CreateDirectory(configurationDirectory);

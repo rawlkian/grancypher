@@ -40,7 +40,6 @@ public sealed class SettingsService
             hasLegacyBookmarks = document.RootElement.ValueKind == JsonValueKind.Object &&
                 document.RootElement.TryGetProperty(nameof(AppSettings.Bookmarks), out _);
             Current = document.RootElement.Deserialize<AppSettings>(JsonOptions) ?? new AppSettings();
-            MigrateBrowserOptimizations(Current, document.RootElement.TryGetProperty(nameof(AppSettings.BackgroundResourceLoadingOptimizationEnabled), out _));
             Normalize(Current);
             settingsLoaded = true;
         }
@@ -116,19 +115,14 @@ public sealed class SettingsService
         }
     }
 
-    private static void MigrateBrowserOptimizations(AppSettings settings, bool hasResourceSetting)
-    {
-        // Retain both disabled paths for profiles that opted into the old combined
-        // workaround, unless the resource option was explicitly saved separately.
-        // All other legacy profiles receive the new default: JS off, resources on.
-        if (settings.AdditionalSettings.Remove("BackgroundCodeCacheCompatibilityEnabled", out var legacy) &&
-            legacy.ValueKind == JsonValueKind.True && !hasResourceSetting)
-            settings.BackgroundResourceLoadingOptimizationEnabled = false;
-    }
-
     public static void Normalize(AppSettings settings)
     {
         settings.AdditionalSettings ??= [];
+        // Retired compatibility switches must not override the single JS option
+        // when older settings or experimental backups are loaded/imported.
+        foreach (var retired in new[] { "BackgroundCodeCacheCompatibilityEnabled", "BackgroundResourceLoadingOptimizationEnabled",
+            "CompatibleCacheDeliveryEnabled", "NativeDirectoryCacheEnabled" })
+            settings.AdditionalSettings.Remove(retired);
         settings.SkippedStartupUpdateVersion = Version.TryParse(settings.SkippedStartupUpdateVersion, out var skippedUpdate)
             ? skippedUpdate.ToString() : string.Empty;
         settings.PrimaryBrowserZoom = double.IsFinite(settings.PrimaryBrowserZoom)
@@ -297,7 +291,6 @@ public sealed class SettingsService
         document.Remove("BackupType");
         var imported = document.Deserialize<AppSettings>(JsonOptions)
             ?? throw new InvalidDataException("备份文件中没有有效的程序设置。");
-        MigrateBrowserOptimizations(imported, document.ContainsKey(nameof(AppSettings.BackgroundResourceLoadingOptimizationEnabled)));
         Normalize(imported);
         foreach (var setting in Current.AdditionalSettings)
             imported.AdditionalSettings.TryAdd(setting.Key, setting.Value);

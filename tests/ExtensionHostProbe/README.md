@@ -144,12 +144,16 @@ display check and refuses to move the cursor when the fixture page is covered.
 # Side panel actions
 
 The `--code-cache-compatibility-probe` uses an isolated `--profile codex-extension-host-<name>-probe`.
-The default fixture has background JS optimization off and background resource loading on.
-Use `--background-js-enabled` and/or `--background-resources-disabled` to cover all four combinations.
-The probe checks actual WebView2 process arguments, retained resource cache registration, JavaScript/cookies/storage,
-both real settings toggles, saving one without changing the other, and restart prompts. Add
-`--toggle-resource-optimization` to exercise changing only the resource option. All page responses are local fixtures.
-The old `--compatibility-enabled` test argument remains an alias for disabling the resource option.
+The default fixture has background JS optimization off. Add `--background-js-enabled` to check the enabled state.
+Background resource loading retains its runtime default and has no settings toggle.
+The fixture seeds the retired resource option as false and checks that it no longer adds a disabling flag.
+It checks actual WebView2 process arguments, retained resource cache registration, JavaScript/cookies/storage,
+the single settings toggle, saving it, removal of the retired preference, and restart prompts.
+All page responses are local fixtures.
+
+`--floating-bookmark-corners-probe` checks actual outer-window and WinUI child
+clipping for three bookmark scales, free-floating/left/right docking and
+solid/Mica/acrylic materials, including runtime size and docking transitions.
 
 ```powershell
 dotnet run --project tests/ExtensionHostProbe -r win-x64 -- --profile codex-extension-host-sidepanel-probe --side-panel-probe --real-extension "C:\Users\taki\Desktop\arcarum3-ext-main\arcarum3-ext"

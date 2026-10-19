@@ -127,7 +127,6 @@ public sealed partial class SettingsWindow : Window
         InitializeChromeExtensions();
         SilentDebuggerExtensionApiBox.IsOn = settings.SilentDebuggerExtensionApiEnabled;
         BackgroundJsCacheOptimizationBox.IsOn = settings.BackgroundJsCacheOptimizationEnabled;
-        BackgroundResourceLoadingOptimizationBox.IsOn = settings.BackgroundResourceLoadingOptimizationEnabled;
         RuntimeLogEnabledBox.IsOn = settings.RuntimeLogEnabled;
         GraphicsBackendBox.SelectedIndex = Enum.IsDefined(settings.GraphicsBackend) ? (int)settings.GraphicsBackend : 0;
         UserAgentModeBox.SelectedIndex = Enum.IsDefined(settings.UserAgentMode) ? (int)settings.UserAgentMode : 0;
@@ -1069,8 +1068,7 @@ public sealed partial class SettingsWindow : Window
                            !string.Equals(_settings.ManualProxy, newProxy, StringComparison.OrdinalIgnoreCase) ||
                            !string.Equals(_settings.PacUrl, newPacUrl, StringComparison.OrdinalIgnoreCase);
         var cacheChanged = _settings.LocalCacheEnabled != LocalCacheEnabledBox.IsOn;
-        var browserOptimizationsChanged = _settings.BackgroundJsCacheOptimizationEnabled != BackgroundJsCacheOptimizationBox.IsOn ||
-                                          _settings.BackgroundResourceLoadingOptimizationEnabled != BackgroundResourceLoadingOptimizationBox.IsOn;
+        var browserOptimizationsChanged = _settings.BackgroundJsCacheOptimizationEnabled != BackgroundJsCacheOptimizationBox.IsOn;
         var silentDebuggerChanged = _settings.SilentDebuggerExtensionApiEnabled != SilentDebuggerExtensionApiBox.IsOn;
         var graphicsBackend = GraphicsBackendBox.SelectedIndex is >= 0 and <= 2
             ? (BrowserGraphicsBackend)GraphicsBackendBox.SelectedIndex : BrowserGraphicsBackend.Default;
@@ -1205,7 +1203,6 @@ public sealed partial class SettingsWindow : Window
         _settings.LocalCacheEnabled = LocalCacheEnabledBox.IsOn;
         _settings.SilentDebuggerExtensionApiEnabled = SilentDebuggerExtensionApiBox.IsOn;
         _settings.BackgroundJsCacheOptimizationEnabled = BackgroundJsCacheOptimizationBox.IsOn;
-        _settings.BackgroundResourceLoadingOptimizationEnabled = BackgroundResourceLoadingOptimizationBox.IsOn;
         _settings.RuntimeLogEnabled = RuntimeLogEnabledBox.IsOn;
         _settings.GraphicsBackend = graphicsBackend;
         _settings.UserAgentMode = userAgentMode;
@@ -1261,7 +1258,7 @@ public sealed partial class SettingsWindow : Window
                     XamlRoot = RootGrid.XamlRoot,
                     Title = T("需要重启程序"),
                     Content = T(browserOptimizationsChanged
-                            ? "后台 JS 缓存和资源加载优化及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
+                            ? "后台 JS 缓存优化及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
                             : userAgentChanged
                             ? "浏览器身份及其它需要重启的更改将在重启后生效。点击确定后程序将自动重启。"
                             : graphicsBackendChanged

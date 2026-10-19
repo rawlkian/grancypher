@@ -39,6 +39,7 @@ internal sealed class FloatingBookmarkWindow : Window
     private int _contentAlignmentMode = -1;
     private WindowFlatEdge _flatEdge;
     private double _edgeScale = -1;
+    private (int Width, int Height, int Diameter, WindowFlatEdge Edge)? _windowShape;
     private bool _positioning;
     private bool _closed;
     private bool _hasPositioned;
@@ -143,6 +144,8 @@ internal sealed class FloatingBookmarkWindow : Window
         _surface.DragOver += OnDragOver;
         _surface.Drop += OnDrop;
         Content = _surface;
+        _surface.Loaded += (_, _) => UpdateWindowShape();
+        _surface.SizeChanged += (_, _) => UpdateWindowShape();
         owner.AppWindow.Changed += Owner_OnChanged;
         Closed += (_, _) =>
         {
@@ -685,6 +688,7 @@ internal sealed class FloatingBookmarkWindow : Window
                 Math.Abs(x - ownerRight) <= 8 ? TarouDockMode.Right : TarouDockMode.None;
             UpdateDockShape(settings.BookmarkFloatDocked && !leftOpensRight
                 ? adjacent : TarouDockMode.None);
+            UpdateWindowShape();
             BrowserPopupService.SetBookmarkDockSpan(adjacent == TarouDockMode.None ? null : owner,
                 adjacent, adjacent == TarouDockMode.None ? 0 :
                     (leftOpensRight
@@ -757,6 +761,21 @@ internal sealed class FloatingBookmarkWindow : Window
             _ => new Thickness(1)
         };
         ApplyRowWidths(CurrentWidth(AppServices.Settings.Current));
+    }
+
+    private void UpdateWindowShape()
+    {
+        if (_closed) return;
+        var size = AppWindow.Size;
+        if (size.Width <= 0 || size.Height <= 0) return;
+        var diameter = Math.Max(1, (int)Math.Round(16 * BookmarkScale * WindowInterop.GetDpiScale(_hwnd)));
+        var shape = (size.Width, size.Height, diameter, _flatEdge);
+        if (_windowShape == shape) return;
+        // A XAML Border rounds its own brush, but does not clip the HWND backdrop
+        // or child content. Keep both native surfaces on the same scaled outline.
+        if (WindowInterop.SetRoundedRegions(_hwnd,
+            [new RectInt32(0, 0, size.Width, size.Height)], diameter, _flatEdge))
+            _windowShape = shape;
     }
 
     private static TarouDockMode ResolveSide(AppSettings settings) => settings.BookmarkFloatSide switch

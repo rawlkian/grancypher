@@ -192,10 +192,10 @@
                                 <TextBlock Text="侧栏宽度" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <Slider x:Name="SidebarWidthSlider" Minimum="28" Maximum="68" StepFrequency="2" ValueChanged="SidebarWidthSlider_OnValueChanged" />
+                                    <Slider x:Name="SidebarWidthSlider" Minimum="28" Maximum="100" StepFrequency="2" ValueChanged="SidebarWidthSlider_OnValueChanged" />
                                     <TextBlock x:Name="SidebarWidthText" Grid.Column="1" Width="52" Text="34 px" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
                                 </Grid>
-                                <TextBlock Text="范围 28–68 px，侧栏按钮和聚合书签按宽度等比例缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                <TextBlock Text="范围 28–100 px，侧栏按钮和聚合书签按宽度等比例缩放。" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <TextBlock Text="区域顺序（从上到下）" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
                                 <ComboBox x:Name="SidebarOrderBox" HorizontalAlignment="Stretch">
                                     <ComboBoxItem Content="书签 → 工具 → 导航" />

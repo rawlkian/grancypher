@@ -151,7 +151,7 @@ public partial class App
         settings.SidebarLayoutLocked = false;
         Call("ApplyBookmarkSectionLayout");
         Check(Field<Button>(_window, "HomeButton").CanDrag && pinned.Children.OfType<Border>().All(button => !button.CanDrag), "unlocking sidebar preserves bookmark sorting preference");
-        settings.SidebarWidth = 68;
+        settings.SidebarWidth = 100;
         _window.AppWindow.Resize(new Windows.Graphics.SizeInt32(800, 200));
         Call("ApplyAppearance");
         root.UpdateLayout();

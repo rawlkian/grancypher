@@ -156,7 +156,7 @@ public sealed class SettingsService
         settings.PacUrl = settings.PacUrl?.Trim() ?? string.Empty;
         settings.SidebarSectionRatio = double.IsFinite(settings.SidebarSectionRatio) ? Math.Clamp(settings.SidebarSectionRatio, 0.15, 0.85) : .5;
         SidebarLayoutPolicy.Normalize(settings);
-        settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, 28, 68);
+        settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, 28, 100);
         settings.BookmarkBarScale = double.IsFinite(settings.BookmarkBarScale)
             ? Math.Clamp(settings.BookmarkBarScale, .75, 2) : 1;
         settings.BookmarkEmbeddedMaxRows = Math.Clamp(settings.BookmarkEmbeddedMaxRows, 1, 3);

@@ -343,7 +343,7 @@ public static partial class LocalizationService
         ["侧边菜单栏"] = ["側邊選單列", "Side toolbar", "サイドツールバー"],
         ["侧栏宽度"] = ["側欄寬度", "Sidebar width", "サイドバーの幅"],
         ["书签栏大小"] = ["書籤列大小", "Bookmark bar size", "ブックマークバーのサイズ"],
-        ["范围 28–68 px，侧栏按钮和聚合书签按宽度等比例缩放。"] = ["範圍 28–68 px，側欄按鈕和整合書籤依寬度等比例縮放。", "28–68 px. Sidebar buttons and integrated bookmarks scale with the width.", "28–68 px。サイドバーのボタンと統合ブックマークは幅に合わせて拡大縮小します。"],
+        ["范围 28–100 px，侧栏按钮和聚合书签按宽度等比例缩放。"] = ["範圍 28–100 px，側欄按鈕和整合書籤依寬度等比例縮放。", "28–100 px. Sidebar buttons and integrated bookmarks scale with the width.", "28–100 px。サイドバーのボタンと統合ブックマークは幅に合わせて拡大縮小します。"],
         ["范围 75%–200%，仅影响悬浮、顶部和底部书签栏；图标、文字、面板及间距一起缩放。"] = ["範圍 75%–200%，僅影響浮動、頂部和底部書籤列；圖示、文字、面板及間距一起縮放。", "75%–200%. Scales icons, text, panels and spacing in floating, top and bottom bookmark bars.", "75%–200%。フローティング・上部・下部のブックマークバーのアイコン、文字、パネル、間隔をまとめて拡大縮小します。"],
         ["右侧"] = ["右側", "Right", "右側"],
         ["左侧"] = ["左側", "Left", "左側"],

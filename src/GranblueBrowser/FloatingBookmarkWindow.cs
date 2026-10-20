@@ -26,6 +26,8 @@ internal sealed class FloatingBookmarkWindow : Window
     private readonly MainWindow _owner;
     private readonly nint _hwnd;
     private readonly OverlappedPresenter? _presenter;
+    private readonly Grid _frame = new();
+    private readonly Border _backgroundCover = new() { Margin = new Thickness(-1), IsHitTestVisible = false };
     private readonly Border _surface = new();
     private readonly Grid _layout = new();
     private readonly StackPanel _rows = new();
@@ -82,7 +84,7 @@ internal sealed class FloatingBookmarkWindow : Window
             _presenter.IsMaximizable = false;
         }
         WindowInterop.RemoveFloatingWindowEdge(_hwnd);
-        WindowInterop.UseNormalRoundedFrame(_hwnd);
+        WindowInterop.UseCustomRoundedFrame(_hwnd);
         _surface.BorderThickness = new Thickness(1);
         _surface.CornerRadius = new CornerRadius(8);
         _surface.Padding = new Thickness(0);
@@ -143,7 +145,12 @@ internal sealed class FloatingBookmarkWindow : Window
         };
         _surface.DragOver += OnDragOver;
         _surface.Drop += OnDrop;
-        Content = _surface;
+        // Paint beyond the native clip, rather than rounding the fill a second
+        // time in XAML. Different rasterizers otherwise expose the HWND backdrop
+        // between the two curves, especially at fractional display scaling.
+        _frame.Children.Add(_backgroundCover);
+        _frame.Children.Add(_surface);
+        Content = _frame;
         _surface.Loaded += (_, _) => UpdateWindowShape();
         _surface.SizeChanged += (_, _) => UpdateWindowShape();
         owner.AppWindow.Changed += Owner_OnChanged;
@@ -185,7 +192,8 @@ internal sealed class FloatingBookmarkWindow : Window
         var opacity = 1 - Math.Clamp(settings.BookmarkFloatSurfaceTransparency, 0, 1);
         var surfaceAlpha = ((SolidColorBrush)Brush("SidebarBrush")).Color.A;
         var borderAlpha = ((SolidColorBrush)Brush("HairlineBrush")).Color.A;
-        _surface.Background = ThemeBrushWithAlpha("SidebarBrush", (byte)Math.Round(surfaceAlpha * opacity));
+        _backgroundCover.Background = ThemeBrushWithAlpha("SidebarBrush", (byte)Math.Round(surfaceAlpha * opacity));
+        _surface.Background = TransparentBrush();
         _surface.BorderBrush = ThemeBrushWithAlpha("HairlineBrush", (byte)Math.Round(borderAlpha * opacity));
         ToolTipService.SetToolTip(_resizeGrip, LocalizationService.Translate(
             "调整书签栏宽度", settings.Language));

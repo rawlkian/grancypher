@@ -160,6 +160,17 @@ internal static partial class WindowInterop
         DwmSetWindowAttribute(hwnd, 34, in noBorderColor, sizeof(int));
     }
 
+    public static void UseCustomRoundedFrame(nint hwnd)
+    {
+        // The XAML surface and window region own the outline. DWM must not
+        // composite a second frame/corner outside that custom-painted surface.
+        var disabled = 1; // DWMNCRP_DISABLED / DWMWCP_DONOTROUND
+        DwmSetWindowAttribute(hwnd, 2, in disabled, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 33, in disabled, sizeof(int));
+        var noBorderColor = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hwnd, 34, in noBorderColor, sizeof(int));
+    }
+
     public static void RemoveFloatingWindowEdge(nint hwnd)
     {
         const long windowChrome = 0x00CF0000; // caption, resizing border, system/min/max buttons

@@ -77,6 +77,8 @@ public sealed partial class MainWindow : Window
                 return await _captureBroker!.SetNativeZoomAsync(core, factor);
             };
         }
+        else
+            AppServices.Log("CSS page zoom enabled; map input boundary correction uses the displayed canvas bounds.");
         ApplyColorfulSidebarIcons();
         AppServices.Log("MainWindow.InitializeComponent completed.");
 

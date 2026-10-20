@@ -17,9 +17,10 @@ public partial class App
         Directory.CreateDirectory(AppServices.ConfigurationDirectory);
         File.WriteAllText(Path.Combine(AppServices.ConfigurationDirectory, "settings.json"), JsonSerializer.Serialize(new AppSettings
         {
-            HomeUrl = "about:blank", CheckForUpdatesOnStartup = false, LocalCacheEnabled = false,
+            HomeUrl = "about:blank", CheckForUpdatesOnStartup = false, LocalCacheEnabled = true,
+            MemoryCacheEnabled = Environment.GetCommandLineArgs().Contains("--memory-cache"),
             CacheDirectory = Path.Combine(AppServices.ConfigurationDirectory, "InputCache"),
-            ChromeExtensionsEnabled = false, PrimaryBrowserZoom = 1.3, WindowWidth = 1100, WindowHeight = 700
+            RuntimeLogEnabled = true, ChromeExtensionsEnabled = false, PrimaryBrowserZoom = 1.3, WindowWidth = 1100, WindowHeight = 700
         }));
         await AppServices.InitializeAsync();
         _window = new MainWindow();
@@ -29,7 +30,7 @@ public partial class App
         SetForegroundWindow(owner);
         var pane = Field<BrowserPane>(_window, "PrimaryBrowser");
         var view = (WebView2)pane.FindName("GameView");
-        await Until(() => Task.FromResult(view.CoreWebView2 is not null));
+        await Until(() => Task.FromResult(Field<bool>(pane, "_initialized")));
         var core = view.CoreWebView2;
         const string address = "https://game.granbluefantasy.jp/crop-input-fixture";
         const string moduleAddress = "https://prd-game-a-granbluefantasy.akamaized.net/assets/1791424018/js/lib/locallib.js";
@@ -46,14 +47,26 @@ public partial class App
             var end = source.IndexOf("\ndefine(", start, StringComparison.Ordinal);
             touchModule = end < 0 ? source[start..] : source[start..end];
         }
+        // Seed an original managed-cache entry: WinUI-generated fixture responses
+        // bypass Fetch, so exercise the actual production cache-hit correction.
+        var bytes = System.Text.Encoding.UTF8.GetBytes(touchModule);
+        var key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(moduleAddress)));
+        var cacheBase = Path.Combine(AppServices.ConfigurationDirectory, "InputCache", "ManagedResources", key[..2], key);
+        Directory.CreateDirectory(Path.GetDirectoryName(cacheBase)!);
+        File.WriteAllBytes(cacheBase + ".body", bytes);
+        File.WriteAllText(cacheBase + ".json", JsonSerializer.Serialize(new {
+            Url = moduleAddress, ContentType = "text/javascript", AllowOrigin = "*", ExposeHeaders = "",
+            Length = bytes.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), StoredAt = DateTimeOffset.UtcNow
+        }));
         var dependency = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game-touch-dependency.js"));
         core.AddWebResourceRequestedFilter(address + "*", CoreWebView2WebResourceContext.All);
         core.AddWebResourceRequestedFilter(moduleAddress, CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += (_, args) => args.Response = core.Environment.CreateWebResourceResponse(
-            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(args.Request.Uri.EndsWith("/engine.js")
+        core.WebResourceRequested += (_, args) => {
+            if (args.Request.Uri == moduleAddress) return;
+            var content = args.Request.Uri.EndsWith("/engine.js")
                 ? engine ?? "" : args.Request.Uri.EndsWith("/dependency.js") ? dependency
-                : args.Request.Uri == moduleAddress ? touchModule : """
-                <!doctype html><style>body{margin:0;background:#140f12}#wrapper{width:320px}
+                : """
+                <!doctype html><link rel="icon" href="data:,"><style>body{margin:0;background:#140f12}#wrapper{width:320px}
                 canvas{display:block;width:320px;height:220px;background:#398bb5}</style>
                 <div id="mobage-game-container"><div id="wrapper"><canvas id="map" width="640" height="440"></canvas></div></div>
                 <script>window.hits=[];window.engineHits=[];window.define=module=>window.createjs=module;</script>
@@ -74,7 +87,9 @@ public partial class App
                     const r=map.getBoundingClientRect();
                     hits.push({clientX:e.clientX,canvasX:(e.clientX-r.left)*map.width/r.width});
                 });</script>
-                """)).AsRandomAccessStream(), 200, "OK", "Content-Type: text/html");
+                """;
+            args.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(content)).AsRandomAccessStream(), 200, "OK", "Content-Type: " + (new Uri(args.Request.Uri).AbsolutePath.EndsWith(".js") ? "text/javascript" : "text/html") + "\r\nContent-Length: " + System.Text.Encoding.UTF8.GetByteCount(content));
+        };
         pane.Navigate(address);
         await Until(async () => await core.ExecuteScriptAsync("!!document.getElementById('map')") == "true");
         await Task.Delay(1200);
@@ -85,6 +100,22 @@ public partial class App
             if (GameInputBoundaryService.IsRegistered(core)) throw new Exception("Native crop probe must not use the map response patch");
             Console.WriteLine("Native zoom: CSS zoom=1; no AMD or response boundary patch");
         }
+        else
+        {
+            await Until(async () => await core.ExecuteScriptAsync("Math.abs(parseFloat(getComputedStyle(document.documentElement).zoom)-1.3)<.001&&!!window.__grancypherZoom&&!window.__grancypherNativeZoom") == "true");
+            if (!GameInputBoundaryService.IsRegistered(core)) throw new Exception("CSS crop probe requires the map response patch");
+            if (await core.ExecuteScriptAsync("Object.hasOwn(window,'__grancypherInputBoundary')") != "false") throw new Exception("Global AMD input hook installed");
+            Console.WriteLine("CSS zoom: 130%; map response boundary correction active; no global AMD hook");
+        }
+        var loaded = new TaskCompletionSource();
+        void Reloaded(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args) => loaded.TrySetResult();
+        core.NavigationCompleted += Reloaded;
+        try { core.Reload(); await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+        finally { core.NavigationCompleted -= Reloaded; }
+        if (AppServices.ResourceCache.GetStatistics().Hits < 2) throw new Exception("Cache reload was not exercised");
+        var memory = AppServices.ResourceCache.GetMemoryCacheStatistics();
+        if (AppServices.Settings.Current.MemoryCacheEnabled && memory.Hits == 0) throw new Exception("RAM cache hit was not exercised");
+        Console.WriteLine("CACHE: " + JsonSerializer.Serialize(memory));
         Console.WriteLine($"Runtime={core.Environment.BrowserVersionString}; native DPI={view.XamlRoot.RasterizationScale}; page zoom=1.3");
         if (engine is not null && await core.ExecuteScriptAsync("!!window.stage") != "true") throw new Exception("Engine fixture not initialized");
         GetCursorPos(out var previous);
@@ -133,7 +164,7 @@ public partial class App
                         if (hits.RootElement.GetArrayLength() != 1 || Math.Abs(hits.RootElement[0].GetProperty("canvasX").GetDouble() - 640 * fraction) > 5)
                             throw new Exception($"Missing/wrong canvas hit: optimization={enabled}, gameZoom={gameZoom}, extra={extra}, x={fraction}: {hits.RootElement}");
                         if (await core.ExecuteScriptAsync("touchHits.length") != "1")
-                            throw new Exception($"Desktop-to-touch bridge rejected input at x={fraction}");
+                            throw new Exception($"Desktop-to-touch bridge rejected input at x={fraction}; " + await core.ExecuteScriptAsync("({rect:map.getBoundingClientRect().toJSON(),container:map.parentElement.parentElement.getBoundingClientRect().toJSON(),hits,zoom:getComputedStyle(map.parentElement.parentElement).zoom})"));
                         if (engine is not null)
                         {
                             using var engineHits = JsonDocument.Parse(await core.ExecuteScriptAsync("engineHits"));
@@ -141,11 +172,13 @@ public partial class App
                                 throw new Exception($"Engine hit failed at x={fraction}: {engineHits.RootElement}; " + await core.ExecuteScriptAsync("({mouseX:stage.mouseX,mouseY:stage.mouseY,inBounds:stage.mouseInBounds,bounds:stage.getChildAt(0).getBounds(),under:!!stage.getObjectUnderPoint(stage.mouseX,stage.mouseY),rect:map.getBoundingClientRect().toJSON()})"));
                         }
                     }
-                    Console.WriteLine($"PASS: native canvas clicks at 50/75/90/98%; optimization={enabled}, gameZoom={gameZoom}, extra={extra}px");
+                    Console.WriteLine($"PASS: physical canvas clicks at 50/75/90/98%; optimization={enabled}, gameZoom={gameZoom}, extra={extra}px");
                 }
             }
         }
         finally { SetCursorPos(previous.X, previous.Y); }
+        if (!File.ReadAllBytes(cacheBase + ".body").SequenceEqual(bytes)) throw new Exception("Original cached module was changed");
+        Console.WriteLine("PASS: original cached module preserved after corrected responses");
         Console.WriteLine("PASS: production WinUI host desktop-to-touch input and crop probe; live-map content and other monitor DPI still require verification.");
     }
 }

@@ -80,14 +80,14 @@ public partial class App
         finally { primary.Close(); helper.Close(); window.Close(); }
     }
 
-    private async Task RunNativeHostZoomProbeAsync()
+    private async Task RunCssHostZoomProbeAsync()
     {
         if (Environment.GetEnvironmentVariable("GRANCYPHER_NATIVE_ZOOM") is not null)
             throw new Exception("Default-launch regression must run without the former native zoom trial override");
         Directory.CreateDirectory(AppServices.ConfigurationDirectory);
         var settingsPath = Path.Combine(AppServices.ConfigurationDirectory, "settings.json");
         var silentDebugger = !Environment.GetCommandLineArgs().Contains("--silent-debugger-disabled");
-        var restore = Environment.GetCommandLineArgs().Contains("--restore-native-zoom");
+        var restore = Environment.GetCommandLineArgs().Contains("--restore-css-zoom");
         if (restore && !File.Exists(settingsPath)) throw new Exception("Run the initial host probe before restore verification");
         if (!restore) File.WriteAllText(settingsPath, JsonSerializer.Serialize(new AppSettings
         {
@@ -147,17 +147,17 @@ public partial class App
         {
             var core = pane.CoreWebView!;
             var view = (WebView2)pane.FindName("GameView");
-            var expectedDpr = (factor * view.XamlRoot.RasterizationScale).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            await Until(async () => await core.ExecuteScriptAsync($"window.fixtureReady===true&&Math.abs(devicePixelRatio-{expectedDpr})<.02&&getComputedStyle(document.documentElement).zoom==='1'&&!!window.__grancypherNativeZoom&&!window.__grancypherZoom") == "true");
-            if (GameInputBoundaryService.IsRegistered(core)) throw new Exception("Map response interception was registered in native mode");
+            var expectedDpr = view.XamlRoot.RasterizationScale.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await Until(async () => await core.ExecuteScriptAsync($"window.fixtureReady===true&&Math.abs(devicePixelRatio-{expectedDpr})<.02&&Math.abs(parseFloat(getComputedStyle(document.documentElement).zoom)-{factor.ToString(System.Globalization.CultureInfo.InvariantCulture)})<.001&&!window.__grancypherNativeZoom&&!!window.__grancypherZoom") == "true");
+            if (!GameInputBoundaryService.IsRegistered(core)) throw new Exception("CSS zoom requires map response boundary correction");
             if (await core.ExecuteScriptAsync("Object.hasOwn(window,'__grancypherInputBoundary')") != "false") throw new Exception("AMD input patch is present");
             if (!AppServices.ResourceCache.IsRegistered) throw new Exception("Resource cache was disabled");
             if (core.Source.StartsWith(address) && (!await pane.ReapplyGameCropAsync() || pane.LastGameContentWidth is not > 300)) throw new Exception("Crop measurement failed");
         }
         await Check(primary, 1.3);
         await Check(secondary, 1.1);
-        if (restore) Console.WriteLine("PASS: saved primary/secondary native zoom restored in a new process");
-        Console.WriteLine("PASS: primary 130%, secondary 110%, same origin; CSS zoom 1; no AMD or response patch; resource cache retained");
+        if (restore) Console.WriteLine("PASS: saved primary/secondary CSS zoom restored in a new process");
+        Console.WriteLine("PASS: primary 130%, secondary 110%, same origin; CSS zoom; response boundary correction active; no global AMD hook; resource cache retained");
         async Task NavigateAndWait(Action navigate)
         {
             var ready = new TaskCompletionSource<bool>();
@@ -181,7 +181,7 @@ public partial class App
         await Until(() => Task.FromResult(Math.Abs(AppServices.Settings.Current.PrimaryBrowserZoom - 1.4) < .001));
         await Check(primary, 1.4);
         await Check(secondary, 1.1);
-        await primary.CoreWebView.ExecuteScriptAsync(BrowserZoomScript.Create(1.4, native: true));
+        await primary.CoreWebView.ExecuteScriptAsync(BrowserZoomScript.Create(1.4));
         await primary.CoreWebView.ExecuteScriptAsync("window.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:100,cancelable:true}))");
         await Until(() => Task.FromResult(Math.Abs(AppServices.Settings.Current.PrimaryBrowserZoom - 1.3) < .001));
         await Check(primary, 1.3);
@@ -191,7 +191,7 @@ public partial class App
             return Math.Abs(settings.RootElement.GetProperty("PrimaryBrowserZoom").GetDouble() - 1.3) < .001;
         });
         await primary.CoreWebView.ExecuteScriptAsync("document.open();document.write('<style>body{margin:0}</style><div id=mobage-game-container style=width:320px><div id=wrapper style=width:320px></div></div><script>window.fixtureReady=true;</script>');document.close()");
-        await primary.CoreWebView.ExecuteScriptAsync(BrowserZoomScript.Create(1.3, native: true));
+        await primary.CoreWebView.ExecuteScriptAsync(BrowserZoomScript.Create(1.3));
         await Check(primary, 1.3);
         Console.WriteLine("PASS: reload, same/cross-origin navigation, Ctrl+wheel, saved settings, document replacement, independent secondary pane and crop measurements");
     }

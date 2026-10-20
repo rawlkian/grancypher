@@ -245,8 +245,14 @@ public static class PageCustomizationService
 
     public static async Task RegisterAsync(CoreWebView2 webView)
     {
-        // Browser-native zoom keeps display and input in the same coordinate
-        // system; do not intercept/rewrite the game's module responses.
+        // CSS page zoom needs the displayed canvas boundary, rather than the
+        // game's unscaled offset/width formula. Patch only the response module;
+        // do not install a global AMD hook or persist the modified asset.
+        if (!NativeBrowserZoom.IsEnabled && GameInputBoundaryService.IsEnabled)
+        {
+            try { await GameInputBoundaryService.RegisterAsync(webView, AppServices.Log); }
+            catch (Exception ex) { AppServices.Log($"Map input boundary correction unavailable: {ex.Message}"); }
+        }
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(IdentityResizeGuardScript);
         await webView.AddScriptToExecuteOnDocumentCreatedAsync(GameViewportScript);
     }

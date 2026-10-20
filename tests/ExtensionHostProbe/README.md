@@ -1,26 +1,17 @@
 # Native sidebar probes
 
-Native browser zoom is the default in v0.5.1. Run without any zoom override:
-`--profile codex-extension-host-native-host-zoom-probe --native-host-zoom-probe`.
-Repeat with `--restore-native-zoom` to check saved factors in a new process.
-This checks real Chromium per-tab zoom, independent same-origin primary/secondary
-panes, reload and cross-origin navigation, Ctrl+wheel, document replacement,
-crop measurements and retained resource-cache registration, without the map patch.
-`--native-zoom-probe` independently checks extension API support in a fresh WinUI
-control/profile. See [trial details](../../docs/Native-Browser-Zoom-Trial.md).
-For real mouse input, use the existing crop input probe
-and local original engine/touch module paths; it also asserts no CSS page zoom or
-map boundary interceptor is active.
-
-Silent-debugger startup comparison: use the same isolated native-host profile.
-Run normally, then with `--restore-native-zoom --silent-debugger-disabled`,
-then `--restore-native-zoom`, and finally
-`--restore-native-zoom --silent-debugger-enabled`. Each run checks the actual
-browser command line against the saved setting without printing the raw line.
-Only the selected setting is changed in restore runs; existing WebView2/cache
-directories are retained. The local fixture has third-party extensions disabled,
-so passing this does not exclude interactions with affected users' extensions
-or persistent cache state.
+Production zoom uses CSS page zoom and the scoped util/touch response correction.
+Run `--profile codex-extension-host-css56-probe --css-host-zoom-probe`, then
+repeat with `--restore-css-zoom` to verify saved factors in a new process.
+This checks independent same-origin panes, reload and cross-origin navigation,
+Ctrl+wheel, document replacement, crop measurements, active boundary correction,
+retained resource-cache registration and absence of a global AMD hook.
+Repeat the restore run with `--silent-debugger-disabled` / `--silent-debugger-enabled`
+to check independence from extension-host startup options. Existing cache data is retained.
+For physical clicks, run the crop input probe with local original engine/touch
+module files, including the rightmost 98% canvas position.
+`--native-zoom-probe` remains an isolated historical extension API capability test;
+it does not select the production zoom implementation.
 
 Persistent cache startup regression (all requests answered locally):
 
@@ -72,7 +63,10 @@ engine with touch enabled and checks engine click coordinates too. The fixture
 uses the desktop-to-touch bridge, including its input boundary guard, rather than
 calling the engine pointer handler directly. Optional `--touch-module-path <locallib.js>`
 uses a locally supplied original util/touch factory instead of the reduced model.
-The engine file is read only and is not bundled or downloaded. This fixture does
+The engine file is read only and is not bundled or downloaded. The original touch
+module is seeded in the isolated managed cache, then reloaded through production
+responses. Repeat with `--memory-cache` to cover RAM hits; the disk original is
+verified unchanged after the clicks. This fixture does
 not reproduce the live map DOM or prove correctness at a different monitor DPI.
 Input is refused when the target is covered or the left mouse button is held, and
 the original cursor position is restored.

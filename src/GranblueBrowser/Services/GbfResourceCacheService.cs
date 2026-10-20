@@ -408,8 +408,27 @@ public sealed partial class GbfResourceCacheService
                         }
                     }
                 }
-                stream = new CacheSliceStream(stream, range.Start, range.Length);
-                var headers = BuildResponseHeaders(metadata, range.Length) + "Accept-Ranges: bytes\r\n";
+                // WinUI's synthetic responses can bypass CDP Fetch response interception.
+                // Correct only the outgoing full module; keep disk/RAM originals intact.
+                var correctedInputBoundary = false;
+                if (range.Kind == CacheRangeKind.Full && GameInputBoundaryService.IsTargetResponse(sender, metadata.Url))
+                {
+                    using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+                    var source = await reader.ReadToEndAsync();
+                    stream.Position = 0;
+                    if (GameInputBoundaryService.TryRewrite(source, out var corrected))
+                    {
+                        stream.Dispose();
+                        stream = new MemoryStream(Encoding.UTF8.GetBytes(corrected), writable: false);
+                        memoryResponse = true;
+                        correctedInputBoundary = true;
+                    }
+                }
+                stream = new CacheSliceStream(stream, range.Start, correctedInputBoundary ? stream.Length : range.Length);
+                var headers = BuildResponseHeaders(metadata, stream.Length) + "Accept-Ranges: bytes\r\n";
+                if (correctedInputBoundary)
+                    headers = headers.Replace("public, max-age=31536000, immutable", "no-store", StringComparison.Ordinal) +
+                        GameInputBoundaryService.ResponseHeader + ": 1\r\n";
                 var status = 200;
                 if (range.Kind == CacheRangeKind.Partial)
                 {

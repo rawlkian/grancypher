@@ -1,7 +1,7 @@
 namespace GranblueBrowser.Services;
 
-// Native zoom is the standard path; normal EXE launches need no trial override.
+// Keep the established CSS zoom path independent of extension-host readiness.
 internal static class NativeBrowserZoom
 {
-    internal static bool IsEnabled => true;
+    internal static bool IsEnabled => false;
 }

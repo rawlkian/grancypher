@@ -18,6 +18,12 @@ internal static class GameInputBoundaryService
 
     internal static bool IsRegistered(CoreWebView2 core) => Registrations.TryGetValue(core, out _);
 
+    internal static bool IsTargetResponse(CoreWebView2 core, string url) =>
+        IsEnabled && IsRegistered(core) &&
+        Uri.TryCreate(core.Source, UriKind.Absolute, out var page) && page.Host == "game.granbluefantasy.jp" &&
+        GbfResourceCachePolicy.IsCacheableUrl(url) &&
+        new Uri(url).AbsolutePath.EndsWith("/js/lib/locallib.js", StringComparison.Ordinal);
+
     internal static bool TryRewrite(string source, out string corrected)
     {
         corrected = source;

@@ -64,8 +64,8 @@ TEST(CacheContentTest, AcceptsMatchingMagicBytes) {
 }
 
 TEST(CacheContentTest, RejectsMismatchedContent) {
-  EXPECT_FALSE(Valid(".png", "image/png", "GIF89a"));
-  EXPECT_FALSE(Valid(".jpg", "image/jpeg", "\x89PNG\r\n\x1a\n"));
+  EXPECT_FALSE(Valid(".png", "image/png", "not an image"));
+  EXPECT_FALSE(Valid(".jpg", "image/jpeg", "\xff\xd8"));
   EXPECT_FALSE(Valid(".webp", "image/webp", std::string("RIFF\0\0\0\0WAVE", 12)));
   EXPECT_FALSE(Valid(".mp4", "video/mp4", "not a video"));
   EXPECT_FALSE(Valid(".json", "application/json", "var a = 1;"));
@@ -73,6 +73,20 @@ TEST(CacheContentTest, RejectsMismatchedContent) {
   EXPECT_FALSE(Valid(".js", "text/javascript",
                      std::string("var a = 1;\0", 11)));
   EXPECT_FALSE(Valid(".txt", "text/plain", "hello"));
+}
+
+TEST(CacheContentTest, AcceptsCdnImageEncodingDifferentFromUrlExtension) {
+  for (const char* extension : {".png", ".jpg", ".jpeg", ".gif", ".webp"}) {
+    EXPECT_TRUE(Valid(extension, "image/jpeg",
+                      std::string("\xff\xd8\xff\xe0", 4)));
+    EXPECT_TRUE(Valid(extension, "image/webp",
+                      std::string("RIFF\0\0\0\0WEBP", 12)));
+    EXPECT_TRUE(Valid(extension, "image/png", "\x89PNG\r\n\x1a\n"));
+    EXPECT_TRUE(Valid(extension, "image/gif", "GIF89a..."));
+    EXPECT_FALSE(Valid(extension, "text/html", "<html>error</html>"));
+    EXPECT_FALSE(Valid(extension, "image/png",
+                       std::string("RIFF\0\0\0\0WAVE", 12)));
+  }
 }
 
 TEST(CacheContentTest, RequiresParsableAbsoluteUrl) {

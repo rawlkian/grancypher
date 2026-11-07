@@ -122,22 +122,19 @@ bool IsValidCacheContent(const std::string& url,
     return false;
   }
 
-  if (extension == ".png") {
+  // GBF image URLs can retain their original extension while the CDN serves
+  // another image encoding. Validate the image family, not the URL suffix.
+  if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+      extension == ".gif" || extension == ".webp") {
     static const uint8_t kMagic[] = {0x89, 0x50, 0x4E, 0x47,
                                      0x0D, 0x0A, 0x1A, 0x0A};
-    return StartsWith(prefix, prefix_size, kMagic, sizeof(kMagic));
-  }
-  if (extension == ".jpg" || extension == ".jpeg") {
-    static const uint8_t kMagic[] = {0xFF, 0xD8, 0xFF};
-    return StartsWith(prefix, prefix_size, kMagic, sizeof(kMagic));
-  }
-  if (extension == ".gif") {
-    return StartsWithAscii(prefix, prefix_size, "GIF87a") ||
-           StartsWithAscii(prefix, prefix_size, "GIF89a");
-  }
-  if (extension == ".webp") {
-    return prefix_size >= 12 && StartsWithAscii(prefix, prefix_size, "RIFF") &&
-           std::memcmp(prefix + 8, "WEBP", 4) == 0;
+    static const uint8_t kJpeg[] = {0xFF, 0xD8, 0xFF};
+    return StartsWith(prefix, prefix_size, kMagic, sizeof(kMagic)) ||
+           StartsWith(prefix, prefix_size, kJpeg, sizeof(kJpeg)) ||
+           StartsWithAscii(prefix, prefix_size, "GIF87a") ||
+           StartsWithAscii(prefix, prefix_size, "GIF89a") ||
+           (prefix_size >= 12 && StartsWithAscii(prefix, prefix_size, "RIFF") &&
+            std::memcmp(prefix + 8, "WEBP", 4) == 0);
   }
   if (extension == ".woff") {
     return StartsWithAscii(prefix, prefix_size, "wOFF");

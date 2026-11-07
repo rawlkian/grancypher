@@ -252,7 +252,7 @@ class WelcomeWindow : public ShellDialog {
     auto* display=Card(page);auto* dpi_row=new QHBoxLayout;
     auto* dpi_text=new QVBoxLayout;Label(dpi_text,"适合当前屏幕的窗口尺寸",true);Label(dpi_text,"高分辨率优化");dpi_row->addLayout(dpi_text,1);
     dpi_switch_=new ElaToggleSwitch(this);dpi_switch_->setObjectName("welcomeHighDpiEnabled");dpi_switch_->setIsToggled(settings_.high_dpi_optimization_enabled);dpi_row->addWidget(dpi_switch_);display->addLayout(dpi_row);
-    Label(display,"按屏幕缩放比例安排设置与弹窗的初始尺寸；关闭后偏向紧凑布局。");
+    Label(display,"按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。");
     page->addStretch();
   }
   void BuildReview() {auto* page=Page();auto* card=Card(page);review_=new QLabel(this);review_->setObjectName("welcomeReview");review_->setWordWrap(true);review_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);review_->setTextInteractionFlags(Qt::TextSelectableByMouse);card->addWidget(review_);page->addStretch();}

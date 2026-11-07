@@ -3,7 +3,7 @@
 The rewrite now implements the legacy WelcomeWindow's first-run workflow:
 language, profile folder, adoption of valid existing settings, move/new choices
 when reopening into an empty folder, independent shared cache storage, static
-resource caching, high-DPI window sizing and reopening from Settings / General.
+resource caching, high-DPI popup sizing and reopening from Settings / General.
 Existing-profile adoption previews and locks imported choices without saving
 over the selected profile. Folder checks test actual writability and reject
 equal/nested profile and cache paths, including canonicalized aliases.
@@ -53,3 +53,10 @@ feedback keeps its original center fill, feathers only the edges, and animates
 sidebar tools, selection changes, sidebar bookmarks and text-button feedback.
 The address Go button retains its solid accent-colored circular background.
 Animations stop before their owner and private paint state are destroyed.
+
+Settings windows use their normal logical-pixel size regardless of the popup
+DPI preference. Homepage URLs fill the card width and start at the left edge;
+server presets sit beside the heading. Shortcut rows put the action, key and
+delete action on one line, with bookmark targets on a conditional second line.
+The layout was verified at a narrower 720 logical-pixel width, with both DPI
+preference values, plus add/remove/apply and homepage preset persistence.

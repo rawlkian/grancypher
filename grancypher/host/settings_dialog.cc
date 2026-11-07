@@ -100,10 +100,8 @@
 namespace grancypher {
 namespace {
 
-// 默认宽度必须盖得住最宽的那一页（快捷键行：按键框 170 + 动作下拉 190 +
-// 书签下拉 96 + 删除 84，加卡片和页面留白 = 636，再加导航栏和纵向滚动条
-// ≈ 822），否则一进快捷键页就会被 RaiseMinimumWidthForPage 当场撑宽，
-// 看着像窗口自己跳了一下。
+// Use logical pixels consistently. Qt already applies the screen's DPI scale.
+// Shortcut bookmark targets occupy a second line instead of widening the dialog.
 constexpr int kDialogWidth = 840;
 constexpr int kDialogHeight = 660;
 // 日文「ユーザースクリプト」比中文长，124 会被省略号截断。
@@ -564,9 +562,8 @@ SettingsDialog::SettingsDialog(AppSettings* settings,
   setIsFixedSize(false);
   setAppBarHeight(30);
   setMinimumSize(kDialogMinWidth, kDialogMinHeight);
-  const qreal initial_scale = settings_->high_dpi_optimization_enabled ? 1.0 : 1.0 / devicePixelRatioF();
-  resize(qRound((profiles_only_ ? 760 : kDialogWidth) * initial_scale),
-         qRound((profiles_only_ ? 580 : kDialogHeight) * initial_scale));
+  resize(profiles_only_ ? 760 : kDialogWidth,
+         profiles_only_ ? 580 : kDialogHeight);
   // 和主窗口同一套窗口表面：自绘标题栏、同一倍率圆角、同一模式的原生材质。
   setProperty("GrancypherCustomFrame", true);
   setProperty("GrancypherShellWindow", true);
@@ -1306,13 +1303,19 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   home_edit->setMinimumWidth(200);
   home_edit->setIsClearButtonEnable(true);
   home_edit->setText(QString::fromStdString(settings_->home_url));
+  home_edit->setCursorPosition(0);
+  home_edit->setToolTip(home_edit->text());
   home_layout->addWidget(home_edit);
   auto* presets = new QHBoxLayout;
   presets->setContentsMargins(0, 0, 0, 0);
-  home_layout->addLayout(presets);
+  presets->addWidget(new ElaText(Tr("主页地址"), kLabelPixelSize, home_box));
+  presets->addStretch();
+  home_layout->insertLayout(0, presets);
   const auto commit_home = [this, home_edit] {
     const auto value = home_edit->text().toStdString();
     if (value != settings_->home_url) { settings_->home_url = value; changed_ = true; }
+    home_edit->setToolTip(home_edit->text());
+    home_edit->setCursorPosition(0);
   };
   QObject::connect(home_edit, &QLineEdit::editingFinished, this, commit_home);
   const auto add_preset = [this, home_box, presets, home_edit, commit_home](
@@ -1327,8 +1330,7 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   };
   add_preset("官服", "officialHomePreset", grancypher::kDefaultHomeUrl);
   add_preset("Steam服", "steamHomePreset", "https://steam.granbluefantasy.com/#mypage");
-  presets->addStretch();
-  AddRow(column, Tr("主页地址"), QString(), home_box);
+  AddSectionWidget(column, home_box, 12, 14);
   AddToggle(column, QString::fromUtf8("启动时检查更新"),
             QString::fromUtf8("有新版本时在菜单里提示，不自动下载。"),
             &settings_->check_for_updates_on_startup);
@@ -1352,7 +1354,7 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
 void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   AddSection(column, QString::fromUtf8("画面"));
   AddToggle(column, Tr("高分辨率优化"),
-            Tr("按屏幕缩放比例安排设置与弹窗的初始尺寸；关闭后偏向紧凑布局。"),
+            Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),
             &settings_->high_dpi_optimization_enabled, true);
   AddToggle(column, QString::fromUtf8("自动裁切游戏画面"), QString(),
             &settings_->auto_crop_game_content_on_page_load);
@@ -1696,13 +1698,17 @@ void SettingsDialog::ReloadShortcutRows() {
     ShortcutBindingEntry& binding = settings_->shortcut_bindings[i];
 
     auto* row = new QWidget(shortcut_rows_);
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    auto* group = new QVBoxLayout(row);
+    group->setContentsMargins(0, 10, 0, 10);
+    group->setSpacing(10);
+    auto* layout = new QHBoxLayout;
+    layout->setSpacing(10);
+    group->addLayout(layout);
 
     auto* binder = new KeyCapture(row);
     binder->SetGesture(binding.gesture);
-    binder->setFixedWidth(170);
+    binder->setMinimumWidth(150);
+    binder->setMaximumWidth(220);
     binder->SetChangedCallback([this, index, binder](const std::string& gesture) {
       if (index < 0 ||
           index >= static_cast<int>(settings_->shortcut_bindings.size())) {
@@ -1733,14 +1739,15 @@ void SettingsDialog::ReloadShortcutRows() {
       settings_->shortcut_bindings[index].gesture = normalized;
       changed_ = true;
     });
-    layout->addWidget(binder);
 
     // 动作下拉。选项顺序与 shortcut_actions 的名称表一致，靠下标对应。
     auto* action_combo = new ElaComboBox(row);
     for (const ShortcutActionOption& option : ShortcutActionOptions()) {
       action_combo->addItem(QString::fromUtf8(option.label));
     }
-    action_combo->setMinimumWidth(190);
+    action_combo->setMinimumWidth(160);
+    action_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    action_combo->setMinimumContentsLength(12);
     int selected = 0;
     const std::vector<ShortcutActionOption>& options = ShortcutActionOptions();
     for (size_t a = 0; a < options.size(); ++a) {
@@ -1751,6 +1758,7 @@ void SettingsDialog::ReloadShortcutRows() {
     }
     action_combo->setCurrentIndex(selected);
     layout->addWidget(action_combo, 1);
+    layout->addWidget(binder);
 
     // 书签下拉。只在动作为 Bookmark 时显示；第 0 项是占位。
     auto* bookmark_combo = new ElaComboBox(row);
@@ -1771,15 +1779,24 @@ void SettingsDialog::ReloadShortcutRows() {
       }
     }
     bookmark_combo->setCurrentIndex(bookmark_index);
-    // 一行里四个控件的下限相加，决定窗口要多宽才放得下这一页；书签标题交给
-    // 下拉自己截省略号。窗口变宽时它和动作下拉按 stretch 1:1 一起长。
-    bookmark_combo->setMinimumWidth(96);
-    bookmark_combo->setVisible(binding.action == shortcut_actions::kBookmark);
-    layout->addWidget(bookmark_combo, 1);
+    // Bookmark selection is contextual detail, not another top-level column.
+    auto* bookmark_row = new QWidget(row);
+    auto* bookmark_layout = new QHBoxLayout(bookmark_row);
+    bookmark_layout->setContentsMargins(0, 0, 0, 0);
+    bookmark_layout->setSpacing(10);
+    auto* bookmark_label = new ElaText(Tr("选择书签"), kHintPixelSize, bookmark_row);
+    bookmark_label->setTextStyle(ElaTextType::Caption);
+    bookmark_layout->addWidget(bookmark_label);
+    bookmark_combo->setMinimumWidth(160);
+    bookmark_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    bookmark_combo->setMinimumContentsLength(12);
+    bookmark_layout->addWidget(bookmark_combo, 1);
+    bookmark_row->setVisible(binding.action == shortcut_actions::kBookmark);
+    group->addWidget(bookmark_row);
 
     QObject::connect(
         action_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-        [this, index, bookmark_combo, action_combo](int choice) {
+        [this, index, bookmark_row, action_combo](int choice) {
           if (loading_shortcut_rows_) {
             return;
           }
@@ -1809,7 +1826,7 @@ void SettingsDialog::ReloadShortcutRows() {
             return;
           }
           settings_->shortcut_bindings[index].action = action;
-          bookmark_combo->setVisible(action == shortcut_actions::kBookmark);
+          bookmark_row->setVisible(action == shortcut_actions::kBookmark);
           changed_ = true;
         });
 
@@ -1845,6 +1862,8 @@ void SettingsDialog::ReloadShortcutRows() {
     layout->addWidget(remove);
 
     shortcut_rows_layout_->addWidget(row);
+    if(i+1<settings_->shortcut_bindings.size())
+      shortcut_rows_layout_->addWidget(new SettingsHairLine(shortcut_rows_));
   }
 
   loading_shortcut_rows_ = false;

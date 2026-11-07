@@ -436,3 +436,5 @@
 {"将当前配置迁移到这里，还是新建一份空白配置？", "將目前設定遷移到這裡，還是新建一份空白設定？", "Move your current profile here, or create a fresh profile?", "現在のプロファイルを移動しますか？新しい空のプロファイルを作成しますか？"},
 {"请选择可写的绝对目录。", "請選擇可寫入的絕對目錄。", "Choose a writable folder with an absolute path.", "書き込み可能な絶対パスのフォルダーを選択してください。"},
 {"无法写入所选目录，请选择其他位置。", "無法寫入所選目錄，請選擇其他位置。", "Cannot write to this folder. Choose another location.", "このフォルダーに書き込めません。別の保存先を選択してください。"},
+
+{"按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。", "依螢幕縮放比例安排彈出視窗的初始尺寸；關閉後彈出視窗偏向緊湊版面。", "Scale initial popup sizes with your display. Turn off for more compact popups.", "画面の倍率に合わせてポップアップの初期サイズを調整します。オフにするとポップアップがコンパクトになります。"},

@@ -5,7 +5,6 @@
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include <ElaComboBox.h>
-#include <ElaCheckBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaToggleSwitch.h>
@@ -56,7 +55,7 @@ class VoyageArt : public QWidget {
   }
   void SetStep(int step) { step_ = step; update(); }
   void SetMotion(bool enabled) { motion_ = enabled; SetActive(isVisible() && window()->isActiveWindow()); update(); }
-  void SetActive(bool active) { if (active && motion_) timer_.start(); else timer_.stop(); }
+  void SetActive(bool active) { if (active && isVisible() && motion_) timer_.start(); else timer_.stop(); }
  protected:
   void paintEvent(QPaintEvent*) override {
     QPainter p(this); p.setRenderHint(QPainter::Antialiasing);
@@ -100,17 +99,19 @@ class VoyageArt : public QWidget {
     for(int i=0;i<3;++i) p.drawLine(QPointF(-112-i*5,47+i*11),QPointF(-35-i*9,47+i*11));
     p.restore();
     }
-    p.setPen(QColor("#9fd6df")); QFont f=font(); f.setPixelSize(11); f.setLetterSpacing(QFont::AbsoluteSpacing,2.3); p.setFont(f);
-    p.drawText(QRect(28,42,width()-56,25),Qt::AlignLeft,"WELCOME ABOARD");
-    f.setPixelSize(24); f.setLetterSpacing(QFont::AbsoluteSpacing,0); f.setWeight(QFont::DemiBold); p.setFont(f); p.setPen(QColor("#f1f8f8"));
-    p.drawText(QRect(28,int(height()*.65),width()-56,44),Qt::AlignLeft,"Grancypher");
-    f.setPixelSize(12);f.setWeight(QFont::Normal);p.setFont(f);p.setPen(QColor("#c3dee4"));
-    QString caption=Tr("安放好你的旅程，剩下的交给天空。");caption.replace(QStringLiteral("，"),QStringLiteral("，\n"));
-    p.drawText(QRect(28,int(height()*.65)+44,width()-56,70),Qt::TextWordWrap,caption);
+    QFont f;f.setFamilies({"Baskerville Old Face","Palatino Linotype","Georgia",
+      "Noto Serif CJK SC","Source Han Serif SC","STSong","SimSun","Segoe UI Symbol"});
+    f.setStyleHint(QFont::Serif);f.setPixelSize(12);f.setLetterSpacing(QFont::AbsoluteSpacing,2);
+    p.setFont(f);p.setPen(QColor("#d8edf5"));
+    p.drawText(QRect(20,28,width()-40,25),Qt::AlignCenter,"WELCOME ABOARD");
+    f.setPixelSize(25);f.setLetterSpacing(QFont::AbsoluteSpacing,.3);f.setWeight(QFont::Bold);
+    p.setFont(f);p.setPen(QColor("#f1f8f8"));
+    p.drawText(QRect(18,height()-158,width()-36,44),Qt::AlignCenter,"Grancypher");
+    const qreal start=(width()-144)/2.0;
     for(int i=0;i<4;++i) {
       p.setPen(QPen(QColor(184,224,231,70),1));
-      if(i<3)p.drawLine(QPointF(38+i*48,height()-57),QPointF(86+i*48,height()-57));
-      p.setBrush(i<=step_?QColor("#b9e5e9"):QColor("#315d71"));p.drawEllipse(QPointF(38+i*48,height()-57),i==step_?5:3,i==step_?5:3);
+      if(i<3)p.drawLine(QPointF(start+i*48,height()-57),QPointF(start+(i+1)*48,height()-57));
+      p.setBrush(i<=step_?QColor("#b9e5e9"):QColor("#315d71"));p.drawEllipse(QPointF(start+i*48,height()-57),i==step_?5:3,i==step_?5:3);
     }
   }
  private:
@@ -161,8 +162,7 @@ class WelcomeWindow : public ShellDialog {
       SetUiLanguage(static_cast<AppLanguage>(index));ApplyUiLocalization(this);SetStep(step_,false);
     });
     SetStep(0,false);
-    const bool reduced=settings.low_usage_mode || !settings.welcome_motion_enabled;
-    motion_->setChecked(!reduced);motion_->setEnabled(!settings.low_usage_mode);art_->SetMotion(!reduced);
+    art_->SetMotion(!settings.low_usage_mode);
   }
   WelcomeResult outcome() const {return outcome_;}
  protected:
@@ -222,8 +222,7 @@ class WelcomeWindow : public ShellDialog {
     server_->setProperty("_grancypher_i18n_items",QStringList{QString::fromUtf8("官服"),QString::fromUtf8("Steam服"),QString::fromUtf8("保留当前主页")});
     server_->setCurrentIndex(settings_.home_url=="https://steam.granbluefantasy.com/#mypage"?1:settings_.home_url==kDefaultHomeUrl?0:2);choices->addWidget(server_);
     server_->setFont(font());server_->setFixedHeight(36);
-    motion_=new ElaCheckBox(Tr("启用轻量动态效果"),this);motion_->setFont(font());motion_->setObjectName("welcomeMotion");motion_->setProperty("_grancypher_i18n_text",QString::fromUtf8("启用轻量动态效果"));choices->addWidget(motion_);
-    connect(motion_,&QAbstractButton::toggled,this,[this](bool enabled){art_->SetMotion(enabled);});page->addStretch();
+    page->addStretch();
   }
   ElaLineEdit* Directory(QVBoxLayout* page,const char* title,const char* name,const QString& path) {
     Label(page,title,true);auto* edit=new ElaLineEdit(this);edit->setObjectName(name);edit->setReadOnly(true);edit->setText(path);edit->setCursorPosition(0);edit->setToolTip(path);edit->setFixedHeight(36);QFont path_font=font();path_font.setPixelSize(12);edit->setFont(path_font);connect(edit,&QLineEdit::textChanged,edit,[edit](const QString& text){edit->setToolTip(text);edit->setCursorPosition(0);});page->addWidget(edit);return edit;
@@ -271,7 +270,7 @@ class WelcomeWindow : public ShellDialog {
         Tr("高分辨率优化")+" · "+Tr(dpi_switch_->getIsToggled()?"开启":"关闭")+"\n\n"+
         Tr(mode_==ProfileRelocationMode::kExisting?"将接管所选目录，不覆盖已有配置。":"设置将在完成引导后保存。"));
     }
-    if(animate && motion_->isChecked()) {
+    if(animate && !settings_.low_usage_mode) {
       auto* effect=qobject_cast<QGraphicsOpacityEffect*>(pages_->graphicsEffect());
       if(!effect){effect=new QGraphicsOpacityEffect(pages_);pages_->setGraphicsEffect(effect);}
       if(fade_){fade_->stop();fade_->deleteLater();}
@@ -316,7 +315,6 @@ class WelcomeWindow : public ShellDialog {
     AppSettings candidate=existing_?*existing_:settings_;
     if(!existing_) {
       candidate.language=static_cast<AppLanguage>(language_->currentIndex());candidate.local_cache_enabled=cache_switch_->getIsToggled();candidate.high_dpi_optimization_enabled=dpi_switch_->getIsToggled();
-      if(!candidate.low_usage_mode)candidate.welcome_motion_enabled=motion_->isChecked();
       candidate.cache_directory=SamePath(cache_->text(),default_cache_)?"":NormalPath(cache_->text()).toStdString();
       if(server_->currentIndex()==0)candidate.home_url=kDefaultHomeUrl;else if(server_->currentIndex()==1)candidate.home_url="https://steam.granbluefantasy.com/#mypage";
     }
@@ -350,7 +348,7 @@ class WelcomeWindow : public ShellDialog {
   QString current_profile_,default_cache_;int step_=0;
   VoyageArt* art_=nullptr;QStackedWidget* pages_=nullptr;QLabel *title_=nullptr,*subtitle_=nullptr,*step_label_=nullptr,*status_=nullptr,*profile_hint_=nullptr,*review_=nullptr;
   QPointer<QPropertyAnimation> fade_;
-  ElaComboBox *language_=nullptr,*server_=nullptr;ElaCheckBox* motion_=nullptr;ElaLineEdit *profile_=nullptr,*cache_=nullptr;
+  ElaComboBox *language_=nullptr,*server_=nullptr;ElaLineEdit *profile_=nullptr,*cache_=nullptr;
   ElaToggleSwitch *cache_switch_=nullptr,*dpi_switch_=nullptr;ElaPushButton *back_=nullptr,*next_=nullptr,*cache_choose_=nullptr,*cache_default_=nullptr;
 };
 }

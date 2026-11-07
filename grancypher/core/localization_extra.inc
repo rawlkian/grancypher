@@ -413,7 +413,6 @@
 {"每个账号保留自己的设置与登录资料。多个账号可以共用游戏静态资源缓存，减少重复下载。", "每個帳號保留自己的設定與登入資料。多個帳號可以共用遊戲靜態資源快取，減少重複下載。", "Each account keeps its own settings and sign-in data. Share the game resource cache to avoid downloading assets twice.", "設定とログイン情報はアカウントごとに保存します。ゲームのキャッシュを共有すると重複ダウンロードを減らせます。"},
 {"从你的服务器出发", "從你的伺服器出發", "Choose your starting point", "利用するサーバーを選択"},
 {"保留当前主页", "保留目前首頁", "Keep current homepage", "現在のホームを維持"},
-{"启用轻量动态效果", "啟用輕量動態效果", "Enable gentle motion", "軽いアニメーションを有効にする"},
 {"设置与登录资料放在这里；接管已有配置时，会保留其中的内容。", "設定與登入資料放在這裡；接管已有設定時，會保留其中的內容。", "Store settings and sign-in data here. Connecting an existing profile preserves its contents.", "設定とログイン情報の保存先です。既存のプロファイルを使う場合、中のデータは保持されます。"},
 {"与配置目录分开存放；多个账号可以共用同一个缓存目录。", "與設定目錄分開存放；多個帳號可以共用同一個快取目錄。", "Keep this separate from your profile. Multiple accounts can share one cache folder.", "プロファイルとは別の場所に保存します。複数のアカウントで同じキャッシュを共有できます。"},
 {"把常用资源留在本地", "把常用資源留在本機", "Keep frequently used assets nearby", "よく使うリソースをローカルに保存"},

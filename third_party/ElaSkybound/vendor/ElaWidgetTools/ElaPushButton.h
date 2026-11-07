@@ -2,6 +2,8 @@
 #define ELAWORKSPACE_ELAWIDGETTOOLS_ELAPUSHBUTTON_H_
 
 #include <QPushButton>
+#include <QPointer>
+class QVariantAnimation;
 
 #include "ElaWidgetToolsExport.h"
 #include "ElaPropertyMacro.h"
@@ -21,6 +23,8 @@ public:
     explicit ElaPushButton(QWidget* parent = nullptr);
     explicit ElaPushButton(const QString& text, QWidget* parent = nullptr);
     ~ElaPushButton();
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 
     void setLightTextColor(const QColor& color);
     const QColor& getLightTextColor() const;
@@ -29,9 +33,13 @@ public:
     const QColor& getDarkTextColor() const;
 
 protected:
+    bool event(QEvent* event) override;
     virtual void mousePressEvent(QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
     virtual void paintEvent(QPaintEvent* event) override;
+private:
+    qreal _hoverProgress{0};
+    QPointer<QVariantAnimation> _hoverFade;
 };
 
 #endif // ELAWORKSPACE_ELAWIDGETTOOLS_ELAPUSHBUTTON_H_

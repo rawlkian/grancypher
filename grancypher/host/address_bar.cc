@@ -90,6 +90,8 @@ void AddressBar::BuildUi() {
   go_ = new ElaIconButton(ElaIconType::ArrowRight, 14, 28, 28, this);
   go_->setFluentGlyph(ElaFluentIcon::Glyph::kForward);
   go_->setObjectName("AddressGoButton");
+  go_->setProperty("GrancypherSolidHighlight", true);
+  go_->setBorderRadius(14);
   go_->setToolTip(QString::fromUtf8("跳转"));
   go_->setAccessibleName(QString::fromUtf8("跳转"));
   go_->setCursor(Qt::PointingHandCursor);

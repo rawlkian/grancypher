@@ -40,8 +40,8 @@ ElaIconButton::ElaIconButton(const QPixmap& pix, QWidget* parent)
     d->_pIsSelected = false;
     d->_pBorderRadius = 0;
     d->_themeMode = eTheme->getThemeMode();
-    connect(this, &ElaIconButton::pIsSelectedChanged, this, [=]() {
-        update();
+    connect(this, &ElaIconButton::pIsSelectedChanged, this, [this]() {
+        AnimateHighlight();
     });
     connect(eTheme, &ElaTheme::themeModeChanged, this, [=](ElaThemeType::ThemeMode themeMode) {
         d->_themeMode = themeMode;
@@ -70,8 +70,8 @@ ElaIconButton::ElaIconButton(ElaIconType::IconName awesome, QWidget* parent)
     this->setFont(iconFont);
     d->_pAwesome = awesome;
     this->setText(QChar(awesome));
-    connect(this, &ElaIconButton::pIsSelectedChanged, this, [=]() {
-        update();
+    connect(this, &ElaIconButton::pIsSelectedChanged, this, [this]() {
+        AnimateHighlight();
     });
     connect(eTheme, &ElaTheme::themeModeChanged, this, [=](ElaThemeType::ThemeMode themeMode) {
         d->_themeMode = themeMode;
@@ -100,8 +100,8 @@ ElaIconButton::ElaIconButton(ElaIconType::IconName awesome, int pixelSize, QWidg
     this->setFont(iconFont);
     d->_pAwesome = awesome;
     this->setText(QChar(awesome));
-    connect(this, &ElaIconButton::pIsSelectedChanged, this, [=]() {
-        update();
+    connect(this, &ElaIconButton::pIsSelectedChanged, this, [this]() {
+        AnimateHighlight();
     });
     connect(eTheme, &ElaTheme::themeModeChanged, this, [=](ElaThemeType::ThemeMode themeMode) {
         d->_themeMode = themeMode;
@@ -131,8 +131,8 @@ ElaIconButton::ElaIconButton(ElaIconType::IconName awesome, int pixelSize, int f
     d->_pAwesome = awesome;
     this->setText(QChar(awesome));
     this->setFixedSize(fixedWidth, fixedHeight);
-    connect(this, &ElaIconButton::pIsSelectedChanged, this, [=]() {
-        update();
+    connect(this, &ElaIconButton::pIsSelectedChanged, this, [this]() {
+        AnimateHighlight();
     });
     connect(eTheme, &ElaTheme::themeModeChanged, this, [=](ElaThemeType::ThemeMode themeMode) {
         d->_themeMode = themeMode;
@@ -141,6 +141,11 @@ ElaIconButton::ElaIconButton(ElaIconType::IconName awesome, int pixelSize, int f
 
 ElaIconButton::~ElaIconButton()
 {
+    // Animation targets live in the private object, which is released before
+    // QObject deletes child animations. Stop them while both are still valid.
+    for(auto* fade:findChildren<QPropertyAnimation*>(QString(),Qt::FindDirectChildrenOnly)) {
+        QObject::disconnect(fade,nullptr,this,nullptr);fade->stop();delete fade;
+    }
 }
 
 void ElaIconButton::setAwesome(ElaIconType::IconName awesome)
@@ -182,55 +187,25 @@ void ElaIconButton::setGlyphRotation(qreal degrees)
     update();
 }
 
-bool ElaIconButton::event(QEvent* event)
+void ElaIconButton::AnimateHighlight()
 {
     Q_D(ElaIconButton);
-    switch (event->type())
-    {
-    case QEvent::Enter:
-    {
-        if (isEnabled() && !d->_pIsSelected)
-        {
-            d->_isAlphaAnimationFinished = false;
-            QPropertyAnimation* alphaAnimation = new QPropertyAnimation(d, "pHoverAlpha");
-            connect(alphaAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-                update();
-            });
-            connect(alphaAnimation, &QPropertyAnimation::finished, this, [=]() {
-                d->_isAlphaAnimationFinished = true;
-            });
-            alphaAnimation->setDuration(175);
-            alphaAnimation->setStartValue(d->_pHoverAlpha);
-            alphaAnimation->setEndValue(d->_themeMode == ElaThemeType::Light ? d->_pLightHoverColor.alpha() : d->_pDarkHoverColor.alpha());
-            alphaAnimation->start(QAbstractAnimation::DeleteWhenStopped);
-        }
-        break;
-    }
-    case QEvent::Leave:
-    {
-        if (isEnabled() && !d->_pIsSelected)
-        {
-            d->_isAlphaAnimationFinished = false;
-            QPropertyAnimation* alphaAnimation = new QPropertyAnimation(d, "pHoverAlpha");
-            connect(alphaAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-                update();
-            });
-            connect(alphaAnimation, &QPropertyAnimation::finished, this, [=]() {
-                d->_isAlphaAnimationFinished = true;
-            });
-            alphaAnimation->setDuration(175);
-            alphaAnimation->setStartValue(d->_pHoverAlpha);
-            alphaAnimation->setEndValue(0);
-            alphaAnimation->start(QAbstractAnimation::DeleteWhenStopped);
-        }
-        break;
-    }
-    default:
-    {
-        break;
-    }
-    }
-    return QPushButton::event(event);
+    const QColor color=d->_themeMode==ElaThemeType::Light?d->_pLightHoverColor:d->_pDarkHoverColor;
+    const int target=isEnabled() && (underMouse() || d->_pIsSelected)?color.alpha():0;
+    if(d->_hoverAnimation){d->_hoverAnimation->stop();d->_hoverAnimation->deleteLater();}
+    auto* fade=new QPropertyAnimation(d,"pHoverAlpha",this);d->_hoverAnimation=fade;
+    fade->setStartValue(d->_pHoverAlpha);fade->setEndValue(target);
+    fade->setDuration(target?160:210);fade->setEasingCurve(QEasingCurve::OutCubic);
+    connect(fade,&QPropertyAnimation::valueChanged,this,[this]{update();});
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+bool ElaIconButton::event(QEvent* event)
+{
+    const bool result=QPushButton::event(event);
+    if(event->type()==QEvent::Enter || event->type()==QEvent::Leave || event->type()==QEvent::EnabledChange)
+        AnimateHighlight();
+    return result;
 }
 
 void ElaIconButton::paintEvent(QPaintEvent* event)
@@ -242,23 +217,21 @@ void ElaIconButton::paintEvent(QPaintEvent* event)
     painter.setOpacity(d->_pOpacity);
     painter.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter.setPen(Qt::NoPen);
-    if (d->_isAlphaAnimationFinished || d->_pIsSelected)
-    {
-        painter.setBrush(d->_pIsSelected   ? d->_themeMode == ElaThemeType::Light ? d->_pLightHoverColor : d->_pDarkHoverColor
-                             : isEnabled() ? underMouse() ? d->_themeMode == ElaThemeType::Light ? d->_pLightHoverColor : d->_pDarkHoverColor : Qt::transparent
-                                           : Qt::transparent);
-    }
+    QColor hoverColor=d->_themeMode==ElaThemeType::Light?d->_pLightHoverColor:d->_pDarkHoverColor;
+    const bool solid=property("GrancypherSolidHighlight").toBool();
+    hoverColor.setAlpha(!isEnabled()?0:solid && d->_pIsSelected?hoverColor.alpha():d->_pHoverAlpha);
+    painter.setBrush(hoverColor);
+    if(property("GrancypherSolidHighlight").toBool())
+        painter.drawRoundedRect(rect(), d->_pBorderRadius, d->_pBorderRadius);
     else
-    {
-        QColor hoverColor = d->_themeMode == ElaThemeType::Light ? d->_pLightHoverColor : d->_pDarkHoverColor;
-        hoverColor.setAlpha(d->_pHoverAlpha);
-        painter.setBrush(hoverColor);
-    }
-    ElaPaintSoftHighlight(painter, QRectF(rect()), painter.brush().color());
+        ElaPaintSoftHighlight(painter, QRectF(rect()), painter.brush().color());
     if (isEnabled() && isDown())
     {
         painter.setBrush(ElaThemeColor(d->_themeMode, BasicPressAlpha));
-        ElaPaintSoftHighlight(painter, QRectF(rect()), painter.brush().color());
+        if(property("GrancypherSolidHighlight").toBool())
+            painter.drawRoundedRect(rect(), d->_pBorderRadius, d->_pBorderRadius);
+        else
+            ElaPaintSoftHighlight(painter, QRectF(rect()), painter.brush().color());
     }
     // Grancypher：不画键盘焦点描边。图标按钮点完会保留焦点，那条 1.5px
     // 的主题色边框会一直留在按钮上；点击反馈已经有按下的底色，不需要它。

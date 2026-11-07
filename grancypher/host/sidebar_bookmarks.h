@@ -23,6 +23,9 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <map>
+#include <QtCore/QPointer>
+class QVariantAnimation;
 
 #include <QPoint>
 #include <QRect>
@@ -90,6 +93,7 @@ class SidebarBookmarks : public QWidget {
   int IndexAt(const QPoint& point) const;
   int Capacity() const;
   void UpdateVisibleCount();
+  void SetHover(int index);
   QPoint AnchorGlobal(const QRect& rect, int menu_width, int menu_height) const;
   void Activate(int index);
   // 拖动插入位置（书签条目的下标，0..visible_）。-1 表示不在拖动。
@@ -114,6 +118,8 @@ class SidebarBookmarks : public QWidget {
   int logged_visible_ = -1;
   bool show_items_ = true;
   int hover_ = -1;
+  std::map<int,qreal> hover_opacities_;
+  QPointer<QVariantAnimation> hover_animation_;
   int pressed_ = -1;
   int tooltip_ = -1;
   // 拖动排序：按下的条目、按下位置和当前插入缝。

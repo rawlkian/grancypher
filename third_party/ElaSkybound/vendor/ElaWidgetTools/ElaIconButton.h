@@ -49,6 +49,7 @@ protected:
     virtual void paintEvent(QPaintEvent* event) override;
 
 private:
+    void AnimateHighlight();
     char16_t _fluentGlyph{0};
     qreal _glyphRotation{0};
 };

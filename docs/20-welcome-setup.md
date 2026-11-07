@@ -23,9 +23,11 @@ storage/preference cards, 32 px secondary actions and 40 px footer actions keep
 the four steps consistent. Below 800 px width or 560 px height the illustration is hidden and
 the content remains scrollable; portrait width follows the asset aspect ratio.
 The sidebar uses `grancypher/host/assets/welcome_sidebar.png`, generated with
-the built-in imagegen tool from the existing Grancypher icon. Slow image drift
-and 180 ms page transitions pause on hide/deactivation. Low-usage mode suppresses
-motion, and the user's reduced-motion choice is saved separately.
+the built-in imagegen tool from the existing Grancypher icon. Slow image drift pauses on hide/deactivation; page changes use a 180 ms fade.
+Low-usage mode suppresses motion automatically. The guide has no separate
+animation option or saved animation preference. Left-side branding uses the
+same serif family stack as the title bar, with just the welcome label, app name
+and progress nodes over the illustration.
 
 ## Artwork generation
 
@@ -44,3 +46,10 @@ Validation: 261 core tests passed, including fresh-profile preference migration.
 The isolated UI probe covers first-run cancellation, resuming all four steps,
 completion into the browser and reopening/cancelling from Settings. Homepage
 preset persistence was verified in light and dark themes.
+
+Text buttons now include the custom painter padding in both size hints, so
+settings presets and the reopen-guide button retain their full labels. Hover
+feedback keeps its original center fill, feathers only the edges, and animates
+sidebar tools, selection changes, sidebar bookmarks and text-button feedback.
+The address Go button retains its solid accent-colored circular background.
+Animations stop before their owner and private paint state are destroyed.

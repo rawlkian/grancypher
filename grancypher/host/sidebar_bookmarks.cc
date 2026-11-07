@@ -12,6 +12,8 @@
 #include <cmath>
 
 #include <QtCore/QEvent>
+#include <QtCore/QVariantAnimation>
+#include <ElaSoftHighlight.h>
 #include <QtGui/QFont>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
@@ -89,6 +91,7 @@ SidebarBookmarks::SidebarBookmarks(QWidget* parent) : QWidget(parent) {
 }
 
 SidebarBookmarks::~SidebarBookmarks() {
+  if(hover_animation_){hover_animation_->disconnect(this);hover_animation_->stop();delete hover_animation_;}
   if (icons_ != nullptr && icon_observer_ != 0) {
     icons_->RemoveObserver(icon_observer_);
   }
@@ -202,7 +205,7 @@ void SidebarBookmarks::UpdateVisibleCount() {
                  ? std::min(static_cast<int>(items_.size()), room)
                  : 0;
   if (hover_ >= RowCount()) {
-    hover_ = -1;
+    SetHover(-1);
   }
   if (pressed_ >= RowCount()) {
     pressed_ = -1;
@@ -236,21 +239,42 @@ QSize SidebarBookmarks::minimumSizeHint() const {
   return QSize(0, Cell() * kFixedRows + Spacing() * (kFixedRows - 1));
 }
 
+void SidebarBookmarks::SetHover(int index) {
+  if(index==hover_)return;
+  hover_=index;
+  if(hover_animation_){hover_animation_->stop();hover_animation_->deleteLater();}
+  if(index>=0)hover_opacities_.try_emplace(index,0.);
+  const auto starts=hover_opacities_;
+  auto* fade=new QVariantAnimation(this);hover_animation_=fade;
+  fade->setStartValue(0.);fade->setEndValue(1.);fade->setDuration(190);
+  fade->setEasingCurve(QEasingCurve::OutCubic);
+  connect(fade,&QVariantAnimation::valueChanged,this,[this,starts,index](const QVariant& value){
+    const qreal t=value.toReal();
+    for(const auto& [row,start]:starts)hover_opacities_[row]=start+((row==index?1.:0.)-start)*t;
+    update();
+  });
+  connect(fade,&QVariantAnimation::finished,this,[this]{
+    for(auto it=hover_opacities_.begin();it!=hover_opacities_.end();) {
+      if(it->second<=0)it=hover_opacities_.erase(it);else ++it;
+    }
+  });
+  fade->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
 void SidebarBookmarks::paintEvent(QPaintEvent*) {
   QPainter painter(this);
   painter.translate(property("GrancypherIconOffsetX").toDouble(), 0);
   painter.setRenderHint(QPainter::Antialiasing, true);
   const int icon = IconSide();
-  const int radius = Radius();
   const bool dark = DarkMode();
   // 固定行的图标跟随强调色，和竖栏工具按钮一致；书签条目仍是各自的图标。
   const QColor accent = ElaThemeColor(eTheme->getThemeMode(), PrimaryNormal);
 
   for (int index = 0; index < RowCount(); ++index) {
     const QRect box = RowRect(index);
-    const bool is_hover = index == hover_;
+    const qreal hover_alpha=hover_opacities_.count(index)?hover_opacities_.at(index):0;
     const bool is_pressed = index == pressed_;
-    if (is_hover || is_pressed) {
+    if (hover_alpha > 0 || is_pressed) {
       painter.setPen(Qt::NoPen);
       // ElaThemeColor 是宏，第二个参数不能塞三元表达式。
       if (is_pressed) {
@@ -258,7 +282,9 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
       } else {
         painter.setBrush(ElaThemeColor(eTheme->getThemeMode(), BasicHover));
       }
-      painter.drawRoundedRect(box, radius, radius);
+      QColor fill=painter.brush().color();
+      fill.setAlphaF(fill.alphaF()*(is_pressed?1.:hover_alpha));
+      ElaPaintSoftHighlight(painter,box,fill);
     }
 
     const QPointF center = QRectF(box).center();
@@ -323,7 +349,7 @@ void SidebarBookmarks::mousePressEvent(QMouseEvent* event) {
     return;
   }
   pressed_ = index;
-  hover_ = index;
+  SetHover(index);
   if (index >= kFixedRows) {
     drag_row_ = index;
     drag_start_ = event->position().toPoint();
@@ -340,7 +366,7 @@ void SidebarBookmarks::mouseMoveEvent(QMouseEvent* event) {
   const QPoint point = event->position().toPoint();
   const int index = IndexAt(point);
   if (index != hover_) {
-    hover_ = index;
+    SetHover(index);
     update();
   }
   // 按住书签条目并拖过阈值 → 进入排序拖动。固定两行不参与。
@@ -436,7 +462,7 @@ void SidebarBookmarks::leaveEvent(QEvent* event) {
   // 不清 pressed_：按下后 Qt 持有鼠标抓取，真正松开时 release 仍会送到这里
   // （坐标可能在控件外，index=-1 自然作废）。而工具提示、合成鼠标消息都可能
   // 触发一次瞬时 Leave，清掉会让一次正常的点击收不到 Activate。
-  hover_ = -1;
+  SetHover(-1);
   tooltip_ = -1;
   QToolTip::hideText();
   update();

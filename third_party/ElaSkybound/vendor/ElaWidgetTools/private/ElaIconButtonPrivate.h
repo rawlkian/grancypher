@@ -5,6 +5,8 @@
 #include <QColor>
 #include <QObject>
 #include <QPixmap>
+#include <QPointer>
+#include <QPropertyAnimation>
 
 #include "ElaWidgetToolsDef.h"
 class ElaIconButton;
@@ -29,6 +31,7 @@ public:
 
 private:
     QPixmap _iconPix;
+    QPointer<QPropertyAnimation> _hoverAnimation;
     bool _isAlphaAnimationFinished{true};
     ElaThemeType::ThemeMode _themeMode;
 };

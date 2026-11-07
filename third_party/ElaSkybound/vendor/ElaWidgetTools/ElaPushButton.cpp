@@ -4,6 +4,8 @@
 #include "ElaApplication.h"
 #include <QPainter>
 #include <QPainterPath>
+#include <QEvent>
+#include <QVariantAnimation>
 
 #include "ElaTheme.h"
 #include "ElaSkyboundPaint.h"
@@ -50,6 +52,24 @@ ElaPushButton::ElaPushButton(const QString& text, QWidget* parent)
 
 ElaPushButton::~ElaPushButton()
 {
+    for(auto* fade:findChildren<QVariantAnimation*>(QString(),Qt::FindDirectChildrenOnly)) {
+        QObject::disconnect(fade,nullptr,this,nullptr);fade->stop();delete fade;
+    }
+}
+
+QSize ElaPushButton::sizeHint() const
+{
+    QSize result = QPushButton::sizeHint();
+    const int textWidth = fontMetrics().size(Qt::TextShowMnemonic, text()).width();
+    const int iconWidth = icon().isNull() ? 0 : iconSize().width() + 7;
+    // Custom painting reserves 10 px on each side, plus the surface inset.
+    result.setWidth(qMax(result.width(), textWidth + iconWidth + 32));
+    return result;
+}
+
+QSize ElaPushButton::minimumSizeHint() const
+{
+    return sizeHint();
 }
 
 void ElaPushButton::setLightTextColor(const QColor& color)
@@ -83,6 +103,20 @@ void ElaPushButton::mousePressEvent(QMouseEvent* event)
     QPushButton::mousePressEvent(event);
 }
 
+bool ElaPushButton::event(QEvent* event)
+{
+    const bool result=QPushButton::event(event);
+    if(event->type()==QEvent::Enter || event->type()==QEvent::Leave || event->type()==QEvent::EnabledChange) {
+        if(_hoverFade){_hoverFade->stop();_hoverFade->deleteLater();}
+        auto* fade=new QVariantAnimation(this);_hoverFade=fade;
+        fade->setStartValue(_hoverProgress);fade->setEndValue(isEnabled() && underMouse()?1.:0.);
+        fade->setDuration(180);fade->setEasingCurve(QEasingCurve::OutCubic);
+        connect(fade,&QVariantAnimation::valueChanged,this,[this](const QVariant& value){_hoverProgress=value.toReal();update();});
+        fade->start(QAbstractAnimation::DeleteWhenStopped);
+    }
+    return result;
+}
+
 void ElaPushButton::mouseReleaseEvent(QMouseEvent* event)
 {
     Q_D(ElaPushButton);
@@ -106,9 +140,9 @@ void ElaPushButton::paintEvent(QPaintEvent* event)
           : dark ? d->_pDarkDefaultColor : d->_pLightDefaultColor;
         QRectF box = QRectF(rect()).adjusted(1.5,1.5,-1.5,-2.5);
         ElaSkyboundPaint::surface(painter,box,base,ElaThemeColor(d->_themeMode, BasicBorder),d->_pBorderRadius,pressed);
-        if (isEnabled() && (underMouse() || pressed)) {
+        if (isEnabled() && (_hoverProgress > 0 || pressed)) {
             QColor glow = ElaThemeColor(d->_themeMode, PrimaryNormal);
-            glow.setAlpha(pressed ? 80 : 48);
+            glow.setAlpha(pressed ? 80 : qRound(64 * _hoverProgress));
             ElaPaintSoftHighlight(painter, box, glow);
         }
         QColor textColor = !isEnabled() ? ElaThemeColor(d->_themeMode, BasicTextDisable)

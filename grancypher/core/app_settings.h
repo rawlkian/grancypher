@@ -201,7 +201,6 @@ struct BrowserExtensionEntry {
   F(Bool, HardwareAccelerationEnabled,                               \
     hardware_acceleration_enabled, true)                             \
   F(Bool, HighDpiOptimizationEnabled, high_dpi_optimization_enabled, true) \
-  F(Bool, WelcomeMotionEnabled, welcome_motion_enabled, true)          \
   F(Bool, PreferHighPerformanceGpu, prefer_high_performance_gpu, false) \
   F(String, GraphicsAdapterId, graphics_adapter_id, std::string())     \
   F(Bool, ChromeExtensionsEnabled, chrome_extensions_enabled, false)  \

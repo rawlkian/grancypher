@@ -115,14 +115,19 @@ std::string TemplatePattern(const std::string& source, int* placeholders) {
 }
 
 std::string FormatTemplate(const std::string& translated,
-                           const std::smatch& match) {
+                           const std::smatch& match, AppLanguage language,
+                           bool cache_values) {
+  const auto value = [&](size_t slot) {
+    const std::string text = match[slot].str();
+    return cache_values && text == "未知" ? Localize(text, language) : text;
+  };
   std::string out;
   for (size_t i = 0; i < translated.size(); ++i) {
     if (translated[i] == '%' && i + 1 < translated.size() &&
         translated[i + 1] >= '1' && translated[i + 1] <= '9') {
       const size_t slot = static_cast<size_t>(translated[i + 1] - '0');
       if (slot < match.size()) {
-        out += match[slot].str();
+        out += value(slot);
         ++i;
         continue;
       }
@@ -137,7 +142,7 @@ std::string FormatTemplate(const std::string& translated,
             })) {
           const size_t slot = static_cast<size_t>(std::stoul(index));
           if (slot + 1 < match.size()) {
-            out += match[slot + 1].str();
+            out += value(slot + 1);
             i = end;
             continue;
           }
@@ -240,6 +245,24 @@ std::string Localize(std::string_view source, AppLanguage language) {
     return std::string(TranslatedText(*prefix, language)) +
            (diagnostic ? Localize(tail, language) : std::string(tail));
   }
+  // Cache panels concatenate independent status templates. A placeholder in
+  // the first line must not capture later lines and leave them untranslated.
+  const bool cache_status = source.find('\n') != std::string_view::npos &&
+      (source.starts_with("缓存目录：") || source.find("\n会话：") != std::string_view::npos ||
+       source.find("\n累计：") != std::string_view::npos);
+  if (cache_status) {
+    std::string result;
+    size_t begin = 0;
+    while (begin < source.size()) {
+      const size_t end = source.find('\n', begin);
+      result += Localize(source.substr(begin, end == std::string_view::npos
+                                                ? source.size() - begin : end - begin), language);
+      if (end == std::string_view::npos) break;
+      result += '\n';
+      begin = end + 1;
+    }
+    return result;
+  }
   for (const MessagePattern& pattern : Patterns()) {
     std::string text(source);
     std::smatch match;
@@ -256,7 +279,8 @@ std::string Localize(std::string_view source, AppLanguage language) {
         result.replace(position, 2, Localize(match[1].str(), language));
       return result;
     }
-    return FormatTemplate(TranslatedText(*pattern.entry, language), match);
+    return FormatTemplate(TranslatedText(*pattern.entry, language), match, language,
+        std::string_view(pattern.entry->source).find("所在磁盘剩余") != std::string_view::npos);
   }
   if (prefix) {
     return std::string(TranslatedText(*prefix, language)) +

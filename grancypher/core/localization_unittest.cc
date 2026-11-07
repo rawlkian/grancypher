@@ -140,5 +140,16 @@ TEST(LocalizationTest, AccessibleMoveActionsTranslateCatalogLabels) {
   EXPECT_EQ("Move Settings down", Localize("下移 设置", AppLanguage::kEnglish));
 }
 
+TEST(LocalizationTest, PopulatedCacheStatusDoesNotCaptureFollowingLines) {
+  EXPECT_EQ("2 entries, using 3 MB; 4 GB free on disk.\n"
+            "Session: 5 hits / 6 misses (45% hit rate), 7 writes (8 MB), 9 MB served from cache.\n"
+            "Memory cache: disabled.",
+      Localize("2 个条目，占用 3 MB；所在磁盘剩余 4 GB。\n"
+               "会话：命中 5 / 未命中 6（命中率 45%），写入 7 次 8 MB，已从缓存送出 9 MB。\n"
+               "内存：已关闭。", AppLanguage::kEnglish));
+  EXPECT_EQ("2 files, 3 MB used; Unknown free on the drive.",
+      Localize("2 个文件，占用 3 MB；所在磁盘剩余 未知。", AppLanguage::kEnglish));
+}
+
 }  // namespace
 }  // namespace grancypher

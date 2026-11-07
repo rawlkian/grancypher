@@ -1,4 +1,6 @@
 // Release UI additions. Keep placeholders and punctuation consistent with source.
+{"缓存目录：%1", "快取目錄：%1", "Cache folder: %1", "キャッシュフォルダー：%1"},
+{"%1 个文件，占用 %2；所在磁盘剩余 %3。", "%1 個檔案，佔用 %2；所在磁碟剩餘 %3。", "%1 files, %2 used; %3 free on the drive.", "%1 ファイル、使用量 %2、ドライブの空き %3。"},
 {"配置值：", "設定值：", "Configured: ", "設定値："},
 {"（实际状态见 GPU 检查）", "（實際狀態請見 GPU 檢查）", " (see GPU inspection for actual status)", "（実際の状態は GPU 検査を参照）"},
 {"；显卡偏好：高性能", "；顯示卡偏好：高效能", "; GPU preference: high performance", "、GPU 優先設定：高パフォーマンス"},
@@ -287,3 +289,20 @@
 {"；%1 ms", "；%1 ms", "; %1 ms", "、%1 ms"},
 {"HTTP %1；TLS 证书验证开启；不跟随重定向", "HTTP %1；TLS 憑證驗證已啟用；不跟隨重新導向", "HTTP %1; TLS certificate verification enabled; redirects not followed", "HTTP %1、TLS 証明書を検証、リダイレクトは追跡しません"},
 {"HTTP HEAD 失败（网络错误码 %1）", "HTTP HEAD 失敗（網路錯誤碼 %1）", "HTTP HEAD failed (network error %1)", "HTTP HEAD に失敗しました（ネットワークエラー %1）"},
+
+// Standalone lines used in composed cache status panels.
+{"还没有缓存数据。", "還沒有快取資料。", "No cache data yet.", "キャッシュデータはまだありません。"},
+{"分类：%1", "分類：%1", "Categories: %1", "カテゴリ：%1"},
+{"重启后切换到该目录；旧缓存会在关闭程序后复制过来。", "重新啟動後切換至此目錄；舊快取會在關閉程式後複製過來。", "This folder will be used after a restart. The existing cache will be copied after Grancypher closes.", "再起動後にこのフォルダーへ切り替えます。既存のキャッシュは終了後にコピーします。"},
+{"会话：命中 %1 / 未命中 %2（命中率 %3），写入 %4 次 %5，已从缓存送出 %6。", "工作階段：命中 %1 / 未命中 %2（命中率 %3），寫入 %4 次 %5，已從快取送出 %6。", "Session: %1 hits / %2 misses (%3 hit rate), %4 writes (%5), %6 served from cache.", "セッション：ヒット %1 / ミス %2（ヒット率 %3）、書き込み %4 回・%5、キャッシュ配信 %6。"},
+{"累计：命中 %1 / 未命中 %2（命中率 %3），写入 %4 次 %5，已送出 %6。", "累計：命中 %1 / 未命中 %2（命中率 %3），寫入 %4 次 %5，已送出 %6。", "Total: %1 hits / %2 misses (%3 hit rate), %4 writes (%5), %6 served.", "累計：ヒット %1 / ミス %2（ヒット率 %3）、書き込み %4 回・%5、配信 %6。"},
+{"内存：%1 / %2，%3 条，命中 %4 次。", "記憶體：%1 / %2，%3 筆，命中 %4 次。", "Memory: %1 / %2, %3 entries, %4 hits.", "メモリ：%1 / %2、%3 項目、ヒット %4 回。"},
+{"内存：已关闭。", "記憶體：已關閉。", "Memory cache: disabled.", "メモリキャッシュ：無効。"},
+{"预取：页面 %1，依赖 %2；已学 %3 条，预热 %4，下载 %5。", "預先擷取：頁面 %1，相依項 %2；已學習 %3 筆，預熱 %4，下載 %5。", "Prefetch: pages %1, dependencies %2; %3 learned, %4 warmed, %5 downloaded.", "プリフェッチ：ページ %1、依存関係 %2、学習済み %3、準備済み %4、ダウンロード %5。"},
+{"依赖扫描：%1 个源 / 找到 %2 条 / 下载 %3；待处理引用 %4。", "相依項掃描：%1 個來源 / 找到 %2 筆 / 下載 %3；待處理參照 %4。", "Dependency scan: %1 sources / %2 found / %3 downloaded; %4 pending references.", "依存関係の検出：ソース %1 / 検出 %2 / ダウンロード %3、未処理の参照 %4。"},
+{"后台下载：队列 %1，进行中 %2，已下载 %3；暂停 %4，前台忙碌 %5，合并 %6。", "背景下載：佇列 %1，進行中 %2，已下載 %3；暫停 %4，前景忙碌 %5，合併 %6。", "Background downloads: %1 queued, %2 active, %3 downloaded; paused %4, foreground busy %5, %6 merged.", "バックグラウンドダウンロード：待機 %1、実行中 %2、完了 %3、一時停止 %4、フォアグラウンド使用中 %5、統合 %6。"},
+{"版本：%1", "版本：%1", "Version: %1", "バージョン：%1"},
+{"体检：%1，检查 %2 项，删除 %3 项 / %4。", "檢查：%1，檢查 %2 項，刪除 %3 項 / %4。", "Inspection: %1, %2 checked, %3 deleted / %4.", "検査：%1、確認 %2 項目、削除 %3 項目 / %4。"},
+{"体检：尚未执行。", "檢查：尚未執行。", "Inspection: not yet run.", "検査：未実行。"},
+
+{"还没有创建，首次启动内核时会自动生成。", "還沒有建立，首次啟動內核時會自動產生。", "Not created yet; it will be generated on the first engine start.", "まだ作成されていません。初回のエンジン起動時に自動生成されます。"},

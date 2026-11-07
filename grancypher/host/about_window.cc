@@ -322,7 +322,7 @@ void AboutWindow::BuildUi() {
   title_column->addWidget(MakeLabel(title_box, VersionLine(), kHintPixelSize,
                                     false, ElaThemeType::BasicDetailsText));
   title_column->addWidget(MakeLabel(
-      title_box, Utf8("面向《碧蓝幻想》的轻量桌面浏览器"), 13, false,
+      title_box, Utf8("专为《碧蓝幻想》设计的桌面浏览器。"), 13, false,
       ElaThemeType::BasicText));
   header_row->addWidget(title_box, 1);
   column->addWidget(header);

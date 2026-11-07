@@ -24,6 +24,7 @@ struct CatalogEntry {
 const CatalogEntry kCatalog[] = {
 #include "localization_catalog.inc"
 #include "localization_extra.inc"
+#include "localization_release.inc"
 };
 
 const char* TranslatedText(const CatalogEntry& entry, AppLanguage language) {
@@ -117,6 +118,15 @@ std::string FormatTemplate(const std::string& translated,
                            const std::smatch& match) {
   std::string out;
   for (size_t i = 0; i < translated.size(); ++i) {
+    if (translated[i] == '%' && i + 1 < translated.size() &&
+        translated[i + 1] >= '1' && translated[i + 1] <= '9') {
+      const size_t slot = static_cast<size_t>(translated[i + 1] - '0');
+      if (slot < match.size()) {
+        out += match[slot].str();
+        ++i;
+        continue;
+      }
+    }
     if (translated[i] == '{') {
       size_t end = translated.find('}', i + 1);
       if (end != std::string::npos && end > i + 1) {
@@ -207,13 +217,67 @@ std::string Localize(std::string_view source, AppLanguage language) {
   if (source.size() > 8192) {
     return std::string(source);
   }
+  // Error messages often append a path or a lower-level diagnostic to a fixed
+  // prefix. Only recognize catalogued prefixes ending in a colon, longest first.
+  const CatalogEntry* prefix = nullptr;
+  for (const CatalogEntry& entry : kCatalog) {
+    const std::string_view key(entry.source);
+    if (key.empty() || key.find('\n') != std::string_view::npos ||
+        !(key.ends_with("：") || key.ends_with(": ") || key == "版本 ") ||
+        source.size() <= key.size() || !source.starts_with(key)) continue;
+    if (!prefix || key.size() > std::string_view(prefix->source).size())
+      prefix = &entry;
+  }
+  if (prefix && (std::string_view(prefix->source).find("失败") != std::string_view::npos ||
+                 std::string_view(prefix->source).starts_with("无法"))) {
+    const auto tail = source.substr(std::string_view(prefix->source).size());
+    // A path or user-supplied name can itself be a catalog word. Recurse only
+    // into another diagnostic, never into an arbitrary appended value.
+    const bool diagnostic = tail.starts_with("无法") ||
+        tail.starts_with("读取失败") || tail.starts_with("写入失败") ||
+        tail.starts_with("保存失败") || tail.starts_with("JSON ") ||
+        (tail.ends_with("。") && Index().find(tail) != Index().end());
+    return std::string(TranslatedText(*prefix, language)) +
+           (diagnostic ? Localize(tail, language) : std::string(tail));
+  }
   for (const MessagePattern& pattern : Patterns()) {
     std::string text(source);
     std::smatch match;
     if (!std::regex_match(text, match, pattern.regex)) {
       continue;
     }
+    // These arguments are fixed sidebar catalog labels, not user names.
+    // Localize them as well for screen-reader move buttons.
+    if ((std::string_view(pattern.entry->source) == "上移 %1" ||
+         std::string_view(pattern.entry->source) == "下移 %1") && match.size() == 2) {
+      std::string result = TranslatedText(*pattern.entry, language);
+      const auto position = result.find("%1");
+      if (position != std::string::npos)
+        result.replace(position, 2, Localize(match[1].str(), language));
+      return result;
+    }
     return FormatTemplate(TranslatedText(*pattern.entry, language), match);
+  }
+  if (prefix) {
+    return std::string(TranslatedText(*prefix, language)) +
+           std::string(source.substr(std::string_view(prefix->source).size()));
+  }
+  // Dynamic status blocks are assembled from independently translated lines.
+  // Keep separators intact; paths and user-provided values are never rewritten.
+  if (source.find('\n') != std::string_view::npos) {
+    std::string translated;
+    size_t begin = 0;
+    while (begin < source.size()) {
+      const size_t end = source.find('\n', begin);
+      const auto line = source.substr(begin, end == std::string_view::npos
+                                                 ? source.size() - begin
+                                                 : end - begin);
+      translated += Localize(line, language);
+      if (end == std::string_view::npos) break;
+      translated += '\n';
+      begin = end + 1;
+    }
+    return translated;
   }
   return std::string(source);
 }

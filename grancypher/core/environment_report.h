@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "grancypher/core/app_settings.h"
 
 namespace grancypher {
 
@@ -80,10 +81,12 @@ EnvironmentReport BuildEnvironmentReport(const EnvironmentReportInput& input,
 
 // 旧版脚本的文本报告格式：标题、时间、摘要、限制，然后逐条
 // [STATUS] 分类 / 名称: 详情，有建议时缩进一行。
-std::string EnvironmentReportText(const EnvironmentReport& report);
+std::string EnvironmentReportText(const EnvironmentReport& report,
+    AppLanguage language = AppLanguage::kSimplifiedChinese);
 
 // 与文本报告同源的 JSON（字段名沿用旧版脚本的 PascalCase）。
-std::string EnvironmentReportJson(const EnvironmentReport& report);
+std::string EnvironmentReportJson(const EnvironmentReport& report,
+    AppLanguage language = AppLanguage::kSimplifiedChinese);
 
 }  // namespace grancypher
 

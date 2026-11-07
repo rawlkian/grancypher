@@ -50,7 +50,14 @@ Translations=translations
 '@ | Set-Content -LiteralPath (Join-Path $destination 'qt.conf') -Encoding ascii
 @'
 Grancypher 绿色便携版（Windows x64）
+版本状态：1.0.0 内测版
 构建日期：__BUILD_DATE__
+
+旧版升级说明
+本次为 Qt 6 + Chromium（CEF）重写版，无法通过旧版程序内自动更新。
+请从 GitHub 下载完整发行包并重新安装，不要只替换主程序。
+迁移前请备份配置与书签；旧版登录资料可能需要重新登录。
+发行页面：https://github.com/rawlkian/grancypher-release/releases/tag/v1.0.0
 
 使用方法
 1. 将整个压缩包解压到一个可写文件夹，不要直接在压缩包内运行。

@@ -2340,6 +2340,7 @@ void SettingsDialog::ReloadProfileList() {
       checked.push_back(item->data(Qt::UserRole).toString());
   }
   const QSignalBlocker block(profile_list_);
+  profile_list_->setProperty("_grancypher_i18n_profile_rows", true);
   profile_list_->clear();
   const std::string startup = profiles_->StartupProfileName();
   for (const auto& id : profiles_->List()) {
@@ -2353,6 +2354,8 @@ void SettingsDialog::ReloadProfileList() {
     if (profiles_->PendingRelocation(id)) marks << QString::fromUtf8("待迁移");
     const QString accessible = name + (marks.isEmpty() ? QString() : QStringLiteral("  (") + marks.join(QStringLiteral(" · ")) + ")");
     auto* item = new QListWidgetItem(accessible, profile_list_);
+    // Preserve the user name separately from translatable status badges.
+    item->setData(Qt::UserRole + 100, QStringList{name} + marks);
     item->setData(Qt::UserRole, QString::fromStdString(id));
     item->setSizeHint(QSize(0, 70));
     auto* holder = new QWidget(profile_list_);
@@ -2411,6 +2414,7 @@ void SettingsDialog::ReloadProfileList() {
         .arg(fill.name(QColor::HexArgb), Tint(ui::Role(ElaThemeType::BasicBorder), 130)));
   }
   UpdateProfileActions();
+  ApplyUiLocalization(profile_list_);
 }
 
 void SettingsDialog::UpdateProfileActions() {

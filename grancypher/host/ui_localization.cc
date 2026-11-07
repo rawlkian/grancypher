@@ -123,7 +123,10 @@ void ApplyCombo(QComboBox* combo) {
     for (int i = 0; i < combo->count(); ++i) {
       const QString current = combo->itemText(i);
       const QString source = sources.at(i);
-      if (current != source && current != Translate(source)) {
+      if (current != source &&
+          current != QString::fromStdString(Localize(source.toStdString(), AppLanguage::kTraditionalChinese)) &&
+          current != QString::fromStdString(Localize(source.toStdString(), AppLanguage::kEnglish)) &&
+          current != QString::fromStdString(Localize(source.toStdString(), AppLanguage::kJapanese))) {
         sources[i] = current;
       }
     }
@@ -140,6 +143,19 @@ void ApplyCombo(QComboBox* combo) {
 // 只有显式标记过的列表才翻译（设置左侧导航这类固定条目）。书签、配置、
 // 脚本列表都是用户数据，绝不能动。
 void ApplyStaticList(QListWidget* list) {
+  if (list->property("_grancypher_i18n_profile_rows").toBool()) {
+    for (int i = 0; i < list->count(); ++i) {
+      auto* item = list->item(i);
+      const auto fields = item->data(Qt::UserRole + 100).toStringList();
+      if (fields.isEmpty()) continue;
+      QStringList marks;
+      for (int j = 1; j < fields.size(); ++j) marks << Translate(fields[j]);
+      const auto text = fields[0] + (marks.isEmpty() ? QString() :
+          QStringLiteral("  (") + marks.join(QStringLiteral(" · ")) + ")");
+      if (item->text() != text) item->setText(text);
+    }
+    return;
+  }
   if (!list->property("_grancypher_i18n_static").toBool()) {
     return;
   }
@@ -190,6 +206,22 @@ void ApplyObject(QObject* object) {
       if (widget->toolTip() != tip) {
         widget->setToolTip(tip);
       }
+    }
+    if (!widget->accessibleName().isEmpty()) {
+      const QString name = LocalizedProperty(widget, "accessible_name", widget->accessibleName());
+      if (widget->accessibleName() != name) widget->setAccessibleName(name);
+    }
+    if (!widget->accessibleDescription().isEmpty()) {
+      const QString description = LocalizedProperty(widget, "accessible_description", widget->accessibleDescription());
+      if (widget->accessibleDescription() != description) widget->setAccessibleDescription(description);
+    }
+    if (!widget->statusTip().isEmpty()) {
+      const QString tip = LocalizedProperty(widget, "status_tip", widget->statusTip());
+      if (widget->statusTip() != tip) widget->setStatusTip(tip);
+    }
+    if (!widget->whatsThis().isEmpty()) {
+      const QString help = LocalizedProperty(widget, "help", widget->whatsThis());
+      if (widget->whatsThis() != help) widget->setWhatsThis(help);
     }
   }
   if (auto* label = qobject_cast<QLabel*>(object)) {

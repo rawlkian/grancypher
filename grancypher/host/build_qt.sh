@@ -476,7 +476,7 @@ for src in "${HOST_SOURCES[@]}"; do
   host_obj_of "${src}"
   source_deps="${NEWEST_HEADER_REL} ${HOST_HEADERS_REL}"
   if [ "${src}" = "${CORE_DIR}/localization.cc" ]; then
-    source_deps+=" grancypher/core/localization_catalog.inc grancypher/core/localization_extra.inc"
+    source_deps+=" grancypher/core/localization_catalog.inc grancypher/core/localization_extra.inc grancypher/core/localization_release.inc"
   fi
   emit_rule "${src}" "${REPLY}" HOST_FLAGS "${source_deps}"
 done

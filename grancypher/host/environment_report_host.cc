@@ -22,6 +22,8 @@
 
 #include "grancypher/core/environment_report.h"
 #include "grancypher/host/network_config_win.h"
+#include "grancypher/host/ui_localization.h"
+#include "grancypher/core/localization.h"
 
 namespace grancypher {
 namespace {
@@ -176,20 +178,20 @@ bool WriteEnvironmentReport(const EnvironmentReportContext& context,
   }
 
   const AppSettings& settings = *context.settings;
-  input.proxy_mode = ProxyModeName(settings.proxy_mode);
+  input.proxy_mode = Tr(ProxyModeName(settings.proxy_mode).c_str()).toStdString();
   input.proxy_configured =
       (settings.proxy_mode == ProxyMode::kManual && !settings.manual_proxy.empty()) ||
       (settings.proxy_mode == ProxyMode::kPac && !settings.pac_url.empty());
-  input.user_agent_mode = UserAgentModeName(settings.user_agent_mode);
+  input.user_agent_mode = Tr(UserAgentModeName(settings.user_agent_mode).c_str()).toStdString();
   input.user_agent_overridden =
       settings.user_agent_mode != BrowserUserAgentMode::kDefault;
   input.graphics_backend = settings.hardware_acceleration_enabled
-      ? "配置值：" + GraphicsBackendName(settings.graphics_backend) + "（实际状态见 GPU 检查）"
-      : "配置值：软件渲染（硬件加速已关闭，重启后生效）";
+      ? Tr("配置值：").toStdString() + Tr(GraphicsBackendName(settings.graphics_backend).c_str()).toStdString() + Tr("（实际状态见 GPU 检查）").toStdString()
+      : Tr("配置值：软件渲染（硬件加速已关闭，重启后生效）").toStdString();
   input.graphics_backend += settings.prefer_high_performance_gpu
-      ? "；显卡偏好：高性能" : "；显卡偏好：自动";
+      ? Tr("；显卡偏好：高性能").toStdString() : Tr("；显卡偏好：自动").toStdString();
   if (!settings.graphics_adapter_id.empty())
-    input.graphics_backend += "；指定显卡 ID：" + settings.graphics_adapter_id + "（Direct3D 11）";
+    input.graphics_backend += Tr("；指定显卡 ID：").toStdString() + settings.graphics_adapter_id + " (Direct3D 11)";
   input.extension_count = static_cast<int>(settings.extension_folders.size());
 
   // 网卡与 DNS 是本次快照，排在各目标探测之前，与旧版脚本的顺序一致。
@@ -199,7 +201,7 @@ bool WriteEnvironmentReport(const EnvironmentReportContext& context,
                         context.network_checks.end());
 
   const QDateTime now = QDateTime::currentDateTime();
-  const EnvironmentReport report = BuildEnvironmentReport(
+  EnvironmentReport report = BuildEnvironmentReport(
       input, now.toOffsetFromUtc(now.offsetFromUtc())
                 .toString(Qt::ISODate)
                 .toStdString(), network_checks);
@@ -221,14 +223,26 @@ bool WriteEnvironmentReport(const EnvironmentReportContext& context,
   const QString text_file = directory + "/" + base_name + ".txt";
   const QString json_file = directory + "/" + base_name + ".json";
 
-  std::string text = EnvironmentReportText(report);
-  text += "文本报告：" + text_file.toStdString() + "\n";
-  text += "JSON 报告：" + json_file.toStdString() + "\n";
+  const auto language = UiLanguage();
+  report.summary = Localize(report.summary, language);
+  for (auto& check : report.checks) {
+    // Profile names, paths and adapter names are user/system data.
+    const bool preserve_detail = check.name == "当前配置" || check.name == "配置目录" ||
+        check.name == "数据根目录" || check.name == "日志文件" || check.name == "活动网卡";
+    if (!preserve_detail || check.detail == "未知")
+      check.detail = Localize(check.detail, language);
+    check.category = Localize(check.category, language);
+    check.name = Localize(check.name, language);
+    check.advice = Localize(check.advice, language);
+  }
+  std::string text = EnvironmentReportText(report, language);
+  text += Tr("文本报告：").toStdString() + text_file.toStdString() + "\n";
+  text += Tr("JSON 报告：").toStdString() + json_file.toStdString() + "\n";
 
   if (!WriteUtf8BomFile(text_file, text, error)) {
     return false;
   }
-  if (!WriteUtf8BomFile(json_file, EnvironmentReportJson(report), error)) {
+  if (!WriteUtf8BomFile(json_file, EnvironmentReportJson(report, language), error)) {
     QFile::remove(text_file);
     return false;
   }

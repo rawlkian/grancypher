@@ -5801,6 +5801,14 @@ int WINAPI WinMain(HINSTANCE instance,
   LogApp("当前配置: " + profile_name + " → " + Narrow(profile_directory));
 
   // ---- 单实例 ----
+  const auto startup_notice = [&profile_directory](const char* source) {
+    std::string error;
+    const auto saved = grancypher::LoadSettings(
+        base::FilePath(profile_directory + L"\\settings.json"), &error);
+    const auto language = saved ? saved->language : grancypher::AppLanguage::kSimplifiedChinese;
+    const auto message = QString::fromStdString(grancypher::Localize(source, language)).toStdWString();
+    ::MessageBoxW(nullptr, message.c_str(), L"Grancypher", MB_ICONINFORMATION | MB_OK);
+  };
   //
   // 第二个实例不再硬撞 CEF 的目录锁：先请已有实例把窗口调到前台（事件 +
   // ack 确认），失败说明旧实例正在退出，就等它把锁放掉再接手。
@@ -5833,11 +5841,7 @@ int WINAPI WinMain(HINSTANCE instance,
       if (wait_result != WAIT_OBJECT_0 && wait_result != WAIT_ABANDONED) {
         LogApp("重启：旧实例仍未退出，放弃本次启动");
         ::CloseHandle(instance_mutex);
-        ::MessageBoxW(
-            nullptr,
-            L"Grancypher 旧进程还没有退出，重启没有完成。\n"
-            L"请稍后手动打开程序。",
-            L"Grancypher", MB_ICONINFORMATION | MB_OK);
+        startup_notice("Grancypher 旧进程还没有退出，重启没有完成。\n请稍后手动打开程序。");
         return 0;
       }
       LogApp("旧实例已退出，继续启动");
@@ -5869,11 +5873,7 @@ int WINAPI WinMain(HINSTANCE instance,
       if (wait_result != WAIT_OBJECT_0 && wait_result != WAIT_ABANDONED) {
         LogApp("旧实例仍未退出，放弃本次启动");
         ::CloseHandle(instance_mutex);
-        ::MessageBoxW(
-            nullptr,
-            L"Grancypher 正在运行，但暂时无法把窗口调到前台。\n"
-            L"请等它完全退出后再启动。",
-            L"Grancypher", MB_ICONINFORMATION | MB_OK);
+        startup_notice("Grancypher 正在运行，但暂时无法把窗口调到前台。\n请等它完全退出后再启动。");
         return 0;
       }
       LogApp("旧实例已退出，继续启动");

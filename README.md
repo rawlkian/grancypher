@@ -39,7 +39,7 @@ Grancypher 的重写工程：以**预编译 CEF / Chromium** 为内核，重做�
 - 旧版源码：`github.com/rawlkian/grancypher`（私有，v0.5.6，20,511 行 C#）
 - 内核路线：预编译 Chromium + 原生外壳
 - 外壳技术栈：C++20 + Qt 6 Widgets（ElaSkybound）+ 进程内 CEF
-- `grancypher/core/` 数据模块和宿主日志当前源码经 MinGW 重编，单测 **185 条全部通过**
+- `grancypher/core/` 数据模块和宿主日志当前源码经 MinGW 重编，单测 **266 条全部通过**
   （`bash harness/build_and_test.sh`，详见 `harness/README.md`）
 - 已落地：设置十一页、书签栏/管理器、侧栏（含图标管理 / 更多溢出）、
   快捷键（键盘 + **鼠标 D2** + **绑定列表 D3/D4**）、老板键、用户脚本、

@@ -1,6 +1,7 @@
 // Copyright 2026 Grancypher. All rights reserved.
 
 #include "grancypher/core/environment_report.h"
+#include "grancypher/core/localization.h"
 
 #include <cstdio>
 #include <cstdint>
@@ -218,30 +219,30 @@ EnvironmentReport BuildEnvironmentReport(const EnvironmentReportInput& input,
   return report;
 }
 
-std::string EnvironmentReportText(const EnvironmentReport& report) {
-  std::string out = "Grancypher 运行环境检查\n";
-  out += "时间：" + report.generated_at + "\n";
+std::string EnvironmentReportText(const EnvironmentReport& report, AppLanguage language) {
+  std::string out = Localize("Grancypher 运行环境检查\n", language);
+  out += Localize("时间：", language) + report.generated_at + "\n";
   out += report.summary + "\n";
-  out += kLimitations;
+  out += Localize(kLimitations, language);
   out += "\n\n";
   for (const EnvironmentCheck& check : report.checks) {
     out += "[" + check.status + "] " + check.category + " / " + check.name +
            ": " + check.detail + "\n";
     if (!check.advice.empty()) {
-      out += "  说明/建议：" + check.advice + "\n";
+      out += Localize("  说明/建议：", language) + check.advice + "\n";
     }
   }
   return out;
 }
 
-std::string EnvironmentReportJson(const EnvironmentReport& report) {
+std::string EnvironmentReportJson(const EnvironmentReport& report, AppLanguage language) {
   std::string out = "{\n";
   out += "  \"GeneratedAt\": \"" + EscapeJson(report.generated_at) + "\",\n";
   out += "  \"Summary\": \"" + EscapeJson(report.summary) + "\",\n";
   out += "  \"ExitCode\": " + std::to_string(report.exit_code) + ",\n";
   out += "  \"FailCount\": " + std::to_string(report.fail_count) + ",\n";
   out += "  \"WarnCount\": " + std::to_string(report.warn_count) + ",\n";
-  out += "  \"Limitations\": \"" + EscapeJson(kLimitations) + "\",\n";
+  out += "  \"Limitations\": \"" + EscapeJson(Localize(kLimitations, language)) + "\",\n";
   out += "  \"Checks\": [\n";
   for (size_t i = 0; i < report.checks.size(); ++i) {
     const EnvironmentCheck& check = report.checks[i];

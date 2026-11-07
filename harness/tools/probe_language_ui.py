@@ -25,21 +25,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "harness/tools"))
 from probe_dual_pane_fit import close_window, start_server  # noqa: E402
+from probe_popup_window import top_level_windows, post_close
 
 BINARY = Path(os.environ.get("GRANCYPHER_HOST_BINARY",
                              ROOT / "harness/out/grancypher_qt.exe"))
 
 NAV = {
-    "SimplifiedChinese": ["常规", "外观", "侧栏", "网络", "快捷键", "扩展",
-                          "配置", "书签", "数据", "诊断"],
-    "TraditionalChinese": ["一般", "外觀", "側欄", "網路", "快速鍵", "擴充功能",
-                           "設定檔", "書籤", "資料", "診斷"],
-    "English": ["General", "Appearance", "Sidebar", "Network", "Shortcuts",
-                "Extensions", "Profiles", "Bookmarks", "Data",
-                "Diagnostics"],
-    "Japanese": ["一般", "外観", "サイドバー", "ネットワーク", "ショートカット",
-                 "拡張機能", "プロファイル", "ブックマーク",
-                 "データ", "診断"],
+    "SimplifiedChinese": ["常规", "游戏", "外观", "网络", "性能", "快捷键",
+                          "书签", "数据", "诊断"],
+    "TraditionalChinese": ["一般", "遊戲", "外觀", "網路", "效能", "快速鍵",
+                           "書籤", "資料", "診斷"],
+    "English": ["General", "Game", "Appearance", "Network", "Performance", "Shortcuts",
+                "Bookmarks", "Data", "Diagnostics"],
+    "Japanese": ["一般", "ゲーム", "外観", "ネットワーク", "パフォーマンス", "ショートカット",
+                 "ブックマーク", "データ", "診断"],
 }
 FOOTER = {
     "SimplifiedChinese": {"取消", "应用", "确定"},
@@ -49,16 +48,16 @@ FOOTER = {
 }
 # Representative copy that must appear translated, per language.
 SAMPLES = {
-    "TraditionalChinese": ["視窗不透明度", "開啟快取目錄", "側欄分三段",
+    "TraditionalChinese": ["視窗不透明度", "開啟快取目錄",
                            "環境報告", "記憶體熱快取", "託管資源快取",
-                           "雙視圖", "快取位置："],
+                           "快取位置："],
     "English": ["Window opacity", "Open cache folder",
                 "Check for updates on startup", "Environment report",
-                "RAM hot cache", "Managed resource cache", "Split view",
+                "RAM hot cache", "Managed resource cache",
                 "Cache location:"],
     "Japanese": ["ウィンドウの不透明度", "キャッシュフォルダーを開く",
                  "起動時に更新を確認", "環境レポート", "メモリホットキャッシュ",
-                 "管理リソースキャッシュ", "デュアルビュー", "キャッシュの場所："],
+                 "管理リソースキャッシュ", "キャッシュの場所："],
 }
 # Leftovers that would mean a page still shows the Simplified source text.
 SIMPLIFIED_NAV = set(NAV["SimplifiedChinese"])
@@ -87,6 +86,13 @@ def close_host(process, timeout=25):
     while time.monotonic() < deadline:
         if process.poll() is not None:
             return
+        settings = [w for w in top_level_windows(process.pid)
+                    if w['title'] in ('设置', '設定', 'Settings')]
+        if settings:
+            for window in settings:
+                post_close(window['hwnd'])
+            time.sleep(0.5)
+            continue
         close_window(process.pid)
         time.sleep(0.5)
     subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],

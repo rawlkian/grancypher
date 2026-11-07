@@ -110,5 +110,35 @@ TEST(LocalizationTest, PercentSignIsLiteralInPlainText) {
   EXPECT_NE(source, text);
 }
 
+TEST(LocalizationTest, NestedErrorPrefixesKeepUserPaths) {
+  EXPECT_EQ("Save failed: Cannot save bookmarks file: D:\\书签\\bookmarks.json",
+            Localize("保存失败：无法写入书签文件：D:\\书签\\bookmarks.json",
+                     AppLanguage::kEnglish));
+  EXPECT_EQ("Current account: 设置",
+            Localize("当前账户：设置", AppLanguage::kEnglish));
+  EXPECT_EQ("Cannot save bookmarks file: 设置",
+            Localize("无法写入书签文件：设置", AppLanguage::kEnglish));
+}
+
+TEST(LocalizationTest, MixedStatusLinesTranslateIndependently) {
+  EXPECT_EQ("Managed cache cleared.\nUnknown\nD:\\用户数据\\文件",
+            Localize("托管缓存已清空。\n未知\nD:\\用户数据\\文件",
+                     AppLanguage::kEnglish));
+}
+
+TEST(LocalizationTest, AboutDescriptionInEveryLanguage) {
+  const std::string source = "专为《碧蓝幻想》设计的桌面浏览器。";
+  for (auto language : {AppLanguage::kTraditionalChinese,
+                        AppLanguage::kEnglish, AppLanguage::kJapanese}) {
+    EXPECT_NE(source, Localize(source, language));
+    EXPECT_FALSE(Localize(source, language).empty());
+  }
+}
+
+TEST(LocalizationTest, AccessibleMoveActionsTranslateCatalogLabels) {
+  EXPECT_EQ("Move Back up", Localize("上移 后退", AppLanguage::kEnglish));
+  EXPECT_EQ("Move Settings down", Localize("下移 设置", AppLanguage::kEnglish));
+}
+
 }  // namespace
 }  // namespace grancypher

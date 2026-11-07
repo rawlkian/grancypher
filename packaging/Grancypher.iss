@@ -41,6 +41,8 @@ CreateUninstallRegKey=not IsSmokeTest
 [Languages]
 Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesetrad"; MessagesFile: "ChineseTraditional.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 [Messages]
 chinesesimp.WelcomeLabel1=欢迎使用 Grancypher 安装向导
 chinesesimp.WelcomeLabel2=此向导将引导您在计算机上安装 Grancypher。%n%n建议在继续安装前关闭正在运行的 Grancypher。
@@ -50,6 +52,14 @@ english.WelcomeLabel1=Welcome to the Grancypher Setup Wizard
 english.WelcomeLabel2=This wizard will guide you through the installation of Grancypher on your computer.%n%nPlease close any running instances of Grancypher before continuing.
 english.FinishedHeadingLabel=Grancypher installation complete
 english.FinishedLabel=Grancypher has been successfully installed on your computer.%n%nClick Finish to exit Setup.
+chinesetrad.WelcomeLabel1=歡迎使用 Grancypher 安裝精靈
+chinesetrad.WelcomeLabel2=此精靈將引導您在電腦上安裝 Grancypher。%n%n建議在繼續安裝前關閉正在執行的 Grancypher。
+chinesetrad.FinishedHeadingLabel=Grancypher 安裝完成
+chinesetrad.FinishedLabel=Grancypher 已成功安裝到您的電腦。%n%n按一下「完成」結束安裝精靈。
+japanese.WelcomeLabel1=Grancypher セットアップへようこそ
+japanese.WelcomeLabel2=このウィザードでは、コンピューターに Grancypher をインストールします。%n%n続行する前に、実行中の Grancypher を終了してください。
+japanese.FinishedHeadingLabel=Grancypher のインストールが完了しました
+japanese.FinishedLabel=Grancypher は正常にインストールされました。%n%n「完了」をクリックしてセットアップを終了してください。
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 [Files]

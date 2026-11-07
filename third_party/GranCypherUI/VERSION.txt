@@ -1,0 +1,2 @@
+3.0.0
+Continuous SVG paths / smooth RGBA edges / 1x 2x 3x / DPI-aware rendering

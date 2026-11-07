@@ -1,0 +1,466 @@
+{
+  "titlebar": {
+    "transparent_pixels": 1415,
+    "partial_pixels": 3577,
+    "opaque_pixels": 26334,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "bookmarkbar": {
+    "transparent_pixels": 1415,
+    "partial_pixels": 3577,
+    "opaque_pixels": 26334,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "bookmarkbar_plain": {
+    "transparent_pixels": 1415,
+    "partial_pixels": 3574,
+    "opaque_pixels": 25656,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "toolbar": {
+    "transparent_pixels": 640,
+    "partial_pixels": 1600,
+    "opaque_pixels": 18014,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "popup": {
+    "transparent_pixels": 572,
+    "partial_pixels": 1430,
+    "opaque_pixels": 15464,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "menu": {
+    "transparent_pixels": 510,
+    "partial_pixels": 1275,
+    "opaque_pixels": 13139,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "window": {
+    "transparent_pixels": 747,
+    "partial_pixels": 4795,
+    "opaque_pixels": 229392,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "address_normal": {
+    "transparent_pixels": 1273,
+    "partial_pixels": 2020,
+    "opaque_pixels": 11467,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "address_focus": {
+    "transparent_pixels": 1284,
+    "partial_pixels": 2369,
+    "opaque_pixels": 11467,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "address_hover": {
+    "transparent_pixels": 903,
+    "partial_pixels": 2030,
+    "opaque_pixels": 11467,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "address_editing": {
+    "transparent_pixels": 913,
+    "partial_pixels": 2020,
+    "opaque_pixels": 11467,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "button_normal": {
+    "transparent_pixels": 349,
+    "partial_pixels": 586,
+    "opaque_pixels": 2200,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "button_hover": {
+    "transparent_pixels": 320,
+    "partial_pixels": 670,
+    "opaque_pixels": 2200,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "button_pressed": {
+    "transparent_pixels": 352,
+    "partial_pixels": 592,
+    "opaque_pixels": 2246,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "button_checked": {
+    "transparent_pixels": 305,
+    "partial_pixels": 639,
+    "opaque_pixels": 2246,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "button_disabled": {
+    "transparent_pixels": 352,
+    "partial_pixels": 592,
+    "opaque_pixels": 2246,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "close_normal": {
+    "transparent_pixels": 411,
+    "partial_pixels": 635,
+    "opaque_pixels": 2518,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "close_hover": {
+    "transparent_pixels": 363,
+    "partial_pixels": 692,
+    "opaque_pixels": 2563,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "close_pressed": {
+    "transparent_pixels": 420,
+    "partial_pixels": 653,
+    "opaque_pixels": 2653,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "bookmark_normal": {
+    "transparent_pixels": 581,
+    "partial_pixels": 1290,
+    "opaque_pixels": 6952,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "bookmark_hover": {
+    "transparent_pixels": 607,
+    "partial_pixels": 1392,
+    "opaque_pixels": 7640,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "bookmark_checked": {
+    "transparent_pixels": 607,
+    "partial_pixels": 1392,
+    "opaque_pixels": 7640,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "tab_normal": {
+    "transparent_pixels": 1173,
+    "partial_pixels": 1099,
+    "opaque_pixels": 5048,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "tab_checked": {
+    "transparent_pixels": 1013,
+    "partial_pixels": 1227,
+    "opaque_pixels": 4920,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "tab_hover": {
+    "transparent_pixels": 1017,
+    "partial_pixels": 1239,
+    "opaque_pixels": 4984,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "tab_new": {
+    "transparent_pixels": 557,
+    "partial_pixels": 840,
+    "opaque_pixels": 3328,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "tooltip": {
+    "transparent_pixels": 1155,
+    "partial_pixels": 921,
+    "opaque_pixels": 4014,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "badge": {
+    "transparent_pixels": 650,
+    "partial_pixels": 618,
+    "opaque_pixels": 1501,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  },
+  "window_button": {
+    "transparent_pixels": 12,
+    "partial_pixels": 167,
+    "opaque_pixels": 627,
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "rendering": "continuous SVG paths; premultiplied area downsampling; no threshold matte",
+    "densities": [
+      1,
+      2,
+      3
+    ]
+  }
+}

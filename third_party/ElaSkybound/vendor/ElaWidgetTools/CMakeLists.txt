@@ -1,0 +1,15 @@
+file(GLOB_RECURSE ELA_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
+add_library(ElaWidgetTools STATIC ${ELA_SOURCES} ElaWidgetTools.qrc)
+add_library(Ela::WidgetTools ALIAS ElaWidgetTools)
+target_compile_definitions(ElaWidgetTools PUBLIC ELAWIDGETTOOLS_STATIC)
+target_compile_definitions(ElaWidgetTools PRIVATE ELAWIDGETTOOLS_LIBRARY)
+target_include_directories(ElaWidgetTools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+ ${CMAKE_CURRENT_SOURCE_DIR}/private ${CMAKE_CURRENT_SOURCE_DIR}/Development
+ ${CMAKE_CURRENT_SOURCE_DIR}/Development/Command)
+target_link_libraries(ElaWidgetTools PUBLIC Qt6::Widgets PRIVATE Qt6::WidgetsPrivate)
+if(MSVC)
+ target_compile_options(ElaWidgetTools PRIVATE /utf-8)
+endif()
+if(WIN32)
+ target_link_libraries(ElaWidgetTools PRIVATE D3D11 DXGI Dwmapi)
+endif()

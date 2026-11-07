@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Grancypher API Probe",
+  "version": "1.0",
+  "description": "带全套权限的探针，用来区分「runtime 不支持」和「没申请权限」。",
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "action": {
+    "default_title": "probe",
+    "default_popup": "popup.html"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "tabCapture",
+    "sidePanel",
+    "debugger",
+    "bookmarks",
+    "alarms",
+    "contextMenus",
+    "cookies",
+    "declarativeNetRequest",
+    "webNavigation",
+    "webRequest",
+    "userScripts",
+    "downloads",
+    "history",
+    "notifications",
+    "offscreen",
+    "identity",
+    "management",
+    "privacy",
+    "proxy",
+    "sessions",
+    "idle",
+    "power"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ]
+}

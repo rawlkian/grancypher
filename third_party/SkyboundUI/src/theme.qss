@@ -1,0 +1,34 @@
+QToolTip { color:#f0ecd8; background:#263e46; border:1px solid #ada58c; padding:8px 12px; border-radius:4px; }
+QComboBox, QSpinBox, QDoubleSpinBox { color:#3b5355; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dbe6df,stop:1 #faf7eb); border:1px solid #89a2a0; border-radius:4px; min-height:32px; padding:0 11px; selection-background-color:#5b9baa; }
+QComboBox:focus, QSpinBox:focus { border-color:#3e98ab; }
+QComboBox::drop-down { width:26px; border:0; border-left:1px solid #b4c0af; }
+QComboBox QAbstractItemView { color:#3b5355; background:#f2eee0; border:1px solid #9d9c85; selection-background-color:#5e9ea9; selection-color:#fff9e7; padding:5px; outline:0; }
+QScrollArea { background:transparent; border:0; }
+QScrollArea > QWidget > QWidget { background:transparent; }
+QAbstractItemView { color:#3b5355; background:#efecdf; alternate-background-color:#dbe0d3; border:1px solid #a3ac98; selection-background-color:#639ca5; selection-color:#fff9e9; outline:0; }
+QHeaderView::section { color:#465552; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f5efdc,stop:1 #c9d2c3); border:0; border-right:1px solid #b5b7a1; border-bottom:1px solid #959f8d; padding:8px; }
+QScrollBar:vertical { background:#7c8172; border:1px solid #b7b39b; border-radius:5px; width:12px; margin:2px 1px; }
+QScrollBar::handle:vertical { min-height:32px; margin:1px; border:1px solid #6e8e8b; border-radius:3px; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #c4d5c9,stop:.35 #8fbbb7,stop:.7 #6f9d9e,stop:1 #b6cfc4); }
+QScrollBar::handle:vertical:hover { border-color:#4d98a7; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #d3f4eb,stop:.45 #7abfc9,stop:1 #a6d4cf); }
+QScrollBar::handle:vertical:pressed { border-color:#c4ab65; background:#5e9fab; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; border:0; background:none; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; }
+QScrollBar:horizontal { background:#7c8172; border:1px solid #b7b39b; border-radius:5px; height:12px; margin:1px 2px; }
+QScrollBar::handle:horizontal { min-width:32px; margin:1px; border:1px solid #6e8e8b; border-radius:3px; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #c4d5c9,stop:.35 #8fbbb7,stop:.7 #6f9d9e,stop:1 #b6cfc4); }
+QScrollBar::handle:horizontal:hover { border-color:#4d98a7; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #d3f4eb,stop:.45 #7abfc9,stop:1 #a6d4cf); }
+QScrollBar::handle:horizontal:pressed { border-color:#c4ab65; background:#5e9fab; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; border:0; background:none; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background:transparent; }
+QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar::right-arrow { width:0;height:0; }
+QSlider::groove:horizontal { height:5px; border:1px solid #a6ac94; background:#5a706a; border-radius:3px; }
+QSlider::sub-page:horizontal { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #9ad4d9,stop:1 #3d8795); border-radius:3px; }
+QSlider::handle:horizontal { width:15px; margin:-6px 0; border:1px solid #7c8e7c; border-radius:5px; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dff2df,stop:.4 #91c4c3,stop:1 #51838d); }
+QSlider::handle:horizontal:hover { border-color:#c8af6b; }
+QMenu { color:#3e5350; background:#eee9d9; border:2px solid #a0a18b; padding:7px; }
+QMenu::item { padding:7px 28px 7px 17px; border-radius:3px; outline:none; }
+QMenu::item:selected { color:#fff8e3; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #88b5b5,stop:1 #4a7984); }
+QMenu::separator { height:1px; margin:5px 8px; background:#b6b6a0; }
+QCheckBox::indicator, QRadioButton::indicator { width:16px; height:16px; }
+QPushButton { color:#3d5353; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f2ebd7,stop:1 #aebfad); border:1px solid #8e9e8b; border-radius:4px; padding:7px 15px; outline:none; }
+QPushButton:hover { border-color:#4d98a8; background:#c5e0d8; }
+QPushButton:pressed { background:#9ebdb4; }

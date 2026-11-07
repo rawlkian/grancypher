@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Grancypher API Probe",
+  "version": "1.0",
+  "description": "枚举运行时实际暴露的 chrome.* 命名空间，结果写进 storage.local 供外部读取。",
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "probe",
+    "default_popup": "popup.html"
+  }
+}

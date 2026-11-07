@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PROBE_POPUP_OPENED</title>
+<body style="font:14px system-ui;padding:12px">
+  <h3>扩展 popup 被打开了</h3>
+  <p>如果这个页面能被创建出来，说明 action 的 popup 宿主路径是通的。</p>
+  <script>
+    // 把「我确实作为 popup 跑起来了」写进 title，外部可以靠 CDP 看到。
+    document.title = 'PROBE_POPUP_OPENED';
+  </script>
+</body>

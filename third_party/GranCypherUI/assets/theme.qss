@@ -1,0 +1,22 @@
+QToolTip { color:#205b97; border-image:url(:/grancypher/tooltip.png) 15 23 20 23 stretch stretch; padding:10px 14px 18px 14px; }
+QComboBox { color:#205b97; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:1 #f1f8fc); border:1px solid #91b4ce; border-radius:4px; min-height:22px; padding:0 9px; }
+QComboBox QAbstractItemView { color:#205b97; background:#f8fcff; selection-background-color:#d8efff; }
+QCheckBox, QRadioButton { color:#205b97; spacing:7px; }
+QCheckBox::indicator { width:15px; height:15px; border:1px solid #8caec9; border-radius:3px; background:white; }
+QCheckBox::indicator:checked { image:url(:/grancypher/check.png); border-color:#008af5; }
+QRadioButton::indicator { width:16px; height:16px; border:1px solid #8caec9; border-radius:9px; background:white; }
+QRadioButton::indicator:checked { background:qradialgradient(cx:.5,cy:.5,radius:.5,stop:0 #168fe7,stop:.55 #168fe7,stop:.6 white,stop:1 white); border-color:#168fe7; }
+QProgressBar { border:1px solid #90b3ce; border-radius:4px; background:#e5eff7; min-height:7px; max-height:7px; text-align:center; }
+QProgressBar::chunk { border-radius:3px; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #54baf0,stop:1 #188dcc); }
+QSlider::groove:horizontal { height:4px; background:#c6e0f0; border:1px solid #8cb2d0; border-radius:3px; }
+QSlider::handle:horizontal { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:1 #e4f3ff); border:1px solid #7bb4df; border-radius:8px; width:15px; margin:-6px 0; }
+QMenu { border-image:url(:/grancypher/menu.png) 20 20 20 20 stretch stretch; padding:12px; color:#205b97; }
+QMenu::item { padding:6px 25px 6px 16px; border-radius:4px; }
+QMenu::item:selected { background:#dcefff; }
+QMenu::separator { height:1px; background:#c1d8e9; margin:4px; }
+QTabBar::close-button { image:url(:/grancypher/tab_close.png); width:14px; height:14px; }
+QTabBar::close-button:hover { image:url(:/grancypher/tab_close_hover.png); }
+QWidget:disabled { color:#a9bfd0; }
+
+QComboBox::drop-down { border:0; width:22px; }
+QComboBox::down-arrow { image:url(:/grancypher/chevron.png); width:12px; height:12px; }

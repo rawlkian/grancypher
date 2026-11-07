@@ -1,0 +1,4 @@
+// Windows 资源：exe 文件图标（资源管理器 / 固定到任务栏时读取）。
+// 窗口与标题栏的图标由 qt_main.cc 在运行时设置。
+1 ICON "assets/grancypher.ico"
+1 24 "grancypher.manifest"

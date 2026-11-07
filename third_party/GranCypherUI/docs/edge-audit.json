@@ -1,0 +1,437 @@
+[
+  {
+    "file": "assets/layers/address_editing_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_editing_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_editing_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_focus_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_focus_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_focus_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_hover_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_hover_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_hover_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_normal_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_normal_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/address_normal_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/badge_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/badge_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/badge_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_checked_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_checked_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_checked_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_hover_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_hover_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_hover_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_normal_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_normal_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmark_normal_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_plain_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_plain_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/bookmarkbar_plain_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_checked_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_checked_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_checked_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_disabled_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_disabled_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_disabled_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_hover_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_hover_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_hover_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_normal_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_normal_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_normal_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_pressed_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_pressed_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/button_pressed_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_hover_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_hover_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_hover_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_normal_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_normal_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_normal_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_pressed_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_pressed_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/close_pressed_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/menu_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/menu_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/menu_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/popup_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/popup_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/popup_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_checked_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_checked_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_checked_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_hover_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_hover_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_hover_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_new_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_new_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_new_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_normal_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_normal_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tab_normal_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/titlebar_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/titlebar_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/titlebar_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/toolbar_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/toolbar_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/toolbar_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tooltip_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tooltip_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/tooltip_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_button_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_button_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_button_fill@3x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_fill.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_fill@2x.png",
+    "pass": true,
+    "issues": []
+  },
+  {
+    "file": "assets/layers/window_fill@3x.png",
+    "pass": true,
+    "issues": []
+  }
+]

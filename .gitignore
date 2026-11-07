@@ -1,12 +1,54 @@
+# --- Chromium / depot_tools ---
+# 注意：不要忽略整个 /chromium/——那个目录里放的是我们自己的构建文档。
+# 只忽略 gclient 拉下来的源码树与工具链。
+/chromium/src/
+/chromium/depot_tools/
+/chromium/out/
+/src/
+/depot_tools/
+.gclient
+.gclient_entries
+.gclient_entries.old
+out/
+*.ninja
+*.ninja_log
+compile_commands.json
+.DS_Store
+
+# --- C/C++ ---
+*.o
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+/build/
+/cmake-build-*/
+
+# --- Rust ---
+target/
+
+# --- .NET / WinUI ---
 bin/
 obj/
-.vs/
-.idea/
 *.user
 *.suo
-AppPackages/
-BundleArtifacts/
-Generated Files/
+.vs/
 
-# Local publish output and release assets are uploaded separately to GitHub Releases.
-artifacts/
+# --- Node ---
+node_modules/
+dist/
+*.log
+__pycache__/
+
+# --- 本地 ---
+.env
+.env.local
+/.ref/
+/tmp/
+/.workbuddy-ai/
+/tmp_lowusage_*

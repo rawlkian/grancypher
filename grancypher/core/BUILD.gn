@@ -1,0 +1,93 @@
+# Copyright 2026 Grancypher. All rights reserved.
+#
+# 放在 Chromium 源码树里：src/grancypher/core/BUILD.gn
+
+source_set("core") {
+  sources = [
+    "app_settings.cc",
+    "app_settings.h",
+    "bookmark_native_mirror.cc",
+    "bookmark_native_mirror.h",
+    "bookmark_store.cc",
+    "bookmark_store.h",
+    "cache_content.cc",
+    "cache_content.h",
+    "cache_dependency.cc",
+    "cache_dependency.h",
+    "cache_info.cc",
+    "cache_info.h",
+    "cache_memory.cc",
+    "cache_memory.h",
+    "cache_policy.cc",
+    "cache_policy.h",
+    "cache_range.cc",
+    "cache_range.h",
+    "cache_versions.cc",
+    "cache_versions.h",
+    "environment_report.cc",
+    "environment_report.h",
+    "kernel_command_line.cc",
+    "kernel_command_line.h",
+    "localization.cc",
+    "localization.h",
+    "localization_catalog.inc",
+    "localization_extra.inc",
+    "profile_manager.cc",
+    "profile_manager.h",
+    "update_check.cc",
+    "update_check.h",
+    "update_package.cc",
+    "update_package.h",
+    "url_check.cc",
+    "url_check.h",
+  ]
+
+  deps = [
+    "//base",
+    # profile_manager 用 u_isalnum / u_iscntrl 判断名称里的汉字与字母，
+    # 与旧版 C# char.IsLetterOrDigit 的行为对齐。
+    "//third_party/icu:icuuc",
+  ]
+}
+
+# 独立可执行单测。编完直接跑：
+#   out/Default/grancypher_unittests
+# 想并进 Chromium 自己的 unit_tests，把 :core_unittests_sources 加进
+# //chrome/test:unit_tests 的 deps 即可（见 grancypher/INTEGRATION.md）。
+source_set("core_unittests_sources") {
+  testonly = true
+  sources = [
+    "app_settings_unittest.cc",
+    "bookmark_native_mirror_unittest.cc",
+    "bookmark_store_unittest.cc",
+    "cache_content_unittest.cc",
+    "cache_dependency_unittest.cc",
+    "cache_info_unittest.cc",
+    "cache_memory_unittest.cc",
+    "cache_policy_unittest.cc",
+    "cache_range_unittest.cc",
+    "cache_versions_unittest.cc",
+    "environment_report_unittest.cc",
+    "kernel_command_line_unittest.cc",
+    "localization_unittest.cc",
+    "profile_manager_unittest.cc",
+    "update_check_unittest.cc",
+    "update_package_unittest.cc",
+  ]
+
+  deps = [
+    ":core",
+    "//base",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}
+
+test("grancypher_unittests") {
+  testonly = true
+
+  deps = [
+    ":core_unittests_sources",
+    "//base/test:run_all_unittests",
+  ]
+}

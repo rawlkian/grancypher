@@ -1,0 +1,1047 @@
+{
+  "titlebar": {
+    "source_rect": [
+      741,
+      142,
+      1422,
+      188
+    ],
+    "size": [
+      681,
+      46
+    ],
+    "caps": [
+      24,
+      12,
+      24,
+      12
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      1.5,
+      2.5,
+      678.5,
+      40.5
+    ]
+  },
+  "bookmarkbar": {
+    "source_rect": [
+      741,
+      217,
+      1422,
+      263
+    ],
+    "size": [
+      681,
+      46
+    ],
+    "caps": [
+      20,
+      12,
+      20,
+      12
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      1.5,
+      2.5,
+      678.5,
+      40.5
+    ]
+  },
+  "bookmarkbar_plain": {
+    "source_rect": [
+      741,
+      293,
+      1422,
+      338
+    ],
+    "size": [
+      681,
+      45
+    ],
+    "caps": [
+      14,
+      12,
+      14,
+      12
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      1.5,
+      2.5,
+      678.5,
+      39.5
+    ]
+  },
+  "toolbar": {
+    "source_rect": [
+      740,
+      378,
+      987,
+      460
+    ],
+    "size": [
+      247,
+      82
+    ],
+    "caps": [
+      20,
+      20,
+      20,
+      20
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      2.5,
+      243.5,
+      76.5
+    ]
+  },
+  "popup": {
+    "source_rect": [
+      1005,
+      378,
+      1218,
+      460
+    ],
+    "size": [
+      213,
+      82
+    ],
+    "caps": [
+      20,
+      20,
+      20,
+      20
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      2.5,
+      209.5,
+      76.5
+    ]
+  },
+  "menu": {
+    "source_rect": [
+      1238,
+      378,
+      1420,
+      460
+    ],
+    "size": [
+      182,
+      82
+    ],
+    "caps": [
+      20,
+      20,
+      20,
+      20
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      2.5,
+      178.5,
+      76.5
+    ]
+  },
+  "window": {
+    "source_rect": [
+      26,
+      124,
+      705,
+      470
+    ],
+    "size": [
+      679,
+      346
+    ],
+    "caps": [
+      22,
+      40,
+      22,
+      22
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      2.5,
+      676.5,
+      341.5
+    ]
+  },
+  "address_normal": {
+    "source_rect": [
+      31,
+      554,
+      391,
+      595
+    ],
+    "size": [
+      360,
+      41
+    ],
+    "caps": [
+      26,
+      14,
+      16,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      355.5,
+      35.5
+    ]
+  },
+  "address_focus": {
+    "source_rect": [
+      405,
+      553,
+      765,
+      595
+    ],
+    "size": [
+      360,
+      42
+    ],
+    "caps": [
+      26,
+      14,
+      16,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      4.5,
+      355.5,
+      36.5
+    ]
+  },
+  "address_hover": {
+    "source_rect": [
+      31,
+      623,
+      391,
+      663
+    ],
+    "size": [
+      360,
+      40
+    ],
+    "caps": [
+      26,
+      14,
+      16,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      2.5,
+      355.5,
+      34.5
+    ]
+  },
+  "address_editing": {
+    "source_rect": [
+      405,
+      623,
+      765,
+      663
+    ],
+    "size": [
+      360,
+      40
+    ],
+    "caps": [
+      26,
+      14,
+      16,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      2.5,
+      355.5,
+      34.5
+    ]
+  },
+  "button_normal": {
+    "source_rect": [
+      44,
+      735,
+      101,
+      790
+    ],
+    "size": [
+      57,
+      55
+    ],
+    "caps": [
+      13,
+      13,
+      13,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      52.5,
+      48.5
+    ]
+  },
+  "button_hover": {
+    "source_rect": [
+      119,
+      735,
+      177,
+      790
+    ],
+    "size": [
+      58,
+      55
+    ],
+    "caps": [
+      13,
+      13,
+      13,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      3.5,
+      53.5,
+      48.5
+    ]
+  },
+  "button_pressed": {
+    "source_rect": [
+      194,
+      735,
+      252,
+      790
+    ],
+    "size": [
+      58,
+      55
+    ],
+    "caps": [
+      13,
+      13,
+      13,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      53.5,
+      48.5
+    ]
+  },
+  "button_checked": {
+    "source_rect": [
+      270,
+      735,
+      328,
+      790
+    ],
+    "size": [
+      58,
+      55
+    ],
+    "caps": [
+      13,
+      13,
+      13,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      53.5,
+      48.5
+    ]
+  },
+  "button_disabled": {
+    "source_rect": [
+      344,
+      735,
+      402,
+      790
+    ],
+    "size": [
+      58,
+      55
+    ],
+    "caps": [
+      13,
+      13,
+      13,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      53.5,
+      48.5
+    ]
+  },
+  "close_normal": {
+    "source_rect": [
+      721,
+      735,
+      787,
+      789
+    ],
+    "size": [
+      66,
+      54
+    ],
+    "caps": [
+      14,
+      13,
+      14,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      60.5,
+      47.5
+    ]
+  },
+  "close_hover": {
+    "source_rect": [
+      822,
+      735,
+      889,
+      789
+    ],
+    "size": [
+      67,
+      54
+    ],
+    "caps": [
+      14,
+      13,
+      14,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      61.5,
+      47.5
+    ]
+  },
+  "close_pressed": {
+    "source_rect": [
+      923,
+      735,
+      992,
+      789
+    ],
+    "size": [
+      69,
+      54
+    ],
+    "caps": [
+      14,
+      13,
+      14,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      3.5,
+      3.5,
+      63.5,
+      47.5
+    ]
+  },
+  "bookmark_normal": {
+    "source_rect": [
+      813,
+      569,
+      986,
+      620
+    ],
+    "size": [
+      173,
+      51
+    ],
+    "caps": [
+      15,
+      14,
+      15,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      2.5,
+      167.5,
+      44.5
+    ]
+  },
+  "bookmark_hover": {
+    "source_rect": [
+      1011,
+      569,
+      1200,
+      620
+    ],
+    "size": [
+      189,
+      51
+    ],
+    "caps": [
+      15,
+      14,
+      15,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      2.5,
+      183.5,
+      44.5
+    ]
+  },
+  "bookmark_checked": {
+    "source_rect": [
+      1228,
+      569,
+      1417,
+      620
+    ],
+    "size": [
+      189,
+      51
+    ],
+    "caps": [
+      15,
+      14,
+      15,
+      14
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      2.5,
+      183.5,
+      44.5
+    ]
+  },
+  "tab_normal": {
+    "source_rect": [
+      742,
+      882,
+      925,
+      922
+    ],
+    "size": [
+      183,
+      40
+    ],
+    "caps": [
+      24,
+      15,
+      24,
+      5
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      4.5,
+      178.5,
+      35.5
+    ]
+  },
+  "tab_checked": {
+    "source_rect": [
+      920,
+      882,
+      1099,
+      922
+    ],
+    "size": [
+      179,
+      40
+    ],
+    "caps": [
+      24,
+      15,
+      24,
+      5
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      4.5,
+      174.5,
+      35.5
+    ]
+  },
+  "tab_hover": {
+    "source_rect": [
+      1093,
+      882,
+      1274,
+      922
+    ],
+    "size": [
+      181,
+      40
+    ],
+    "caps": [
+      24,
+      15,
+      24,
+      5
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      2.5,
+      4.5,
+      176.5,
+      35.5
+    ]
+  },
+  "tab_new": {
+    "source_rect": [
+      1273,
+      878,
+      1378,
+      923
+    ],
+    "size": [
+      105,
+      45
+    ],
+    "caps": [
+      14,
+      13,
+      14,
+      13
+    ],
+    "content_removed": true,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      3.5,
+      98.5,
+      38.5
+    ]
+  },
+  "tooltip": {
+    "source_rect": [
+      1318,
+      1002,
+      1423,
+      1060
+    ],
+    "size": [
+      105,
+      58
+    ],
+    "caps": [
+      23,
+      15,
+      23,
+      20
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      4.5,
+      3.5,
+      99.5,
+      44.5
+    ]
+  },
+  "badge": {
+    "source_rect": [
+      1214,
+      1008,
+      1285,
+      1047
+    ],
+    "size": [
+      71,
+      39
+    ],
+    "caps": [
+      24,
+      14,
+      24,
+      14
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      5.5,
+      4.5,
+      65.5,
+      32.5
+    ]
+  },
+  "window_button": {
+    "source_rect": [
+      605,
+      129,
+      636,
+      155
+    ],
+    "size": [
+      31,
+      26
+    ],
+    "caps": [
+      6,
+      6,
+      6,
+      6
+    ],
+    "content_removed": false,
+    "alpha": "RGBA; continuous vector coverage; no threshold edge extraction",
+    "layers": [
+      "shadow",
+      "fill",
+      "border"
+    ],
+    "densities": [
+      1,
+      2,
+      3
+    ],
+    "contour_bounds": [
+      1.5,
+      1.5,
+      29.5,
+      23.5
+    ]
+  },
+  "notes": "V3: smooth SVG reconstruction; gradient colors sampled from reference, ornaments redrawn as Bezier paths. 1x/2x/3x PNGs. This is not a pixel-identical extraction of the original screenshot."
+}

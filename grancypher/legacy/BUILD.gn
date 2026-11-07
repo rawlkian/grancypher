@@ -1,0 +1,27 @@
+# Copyright 2026 Grancypher. All rights reserved.
+#
+# 放在 Chromium 源码树里：src/grancypher/BUILD.gn
+# 然后被 //chrome/browser/ui:ui 依赖，或直接链进 chrome。
+
+import("//build/config/features.gni")
+
+source_set("grancypher_shell") {
+  sources = [
+    "views/grancypher_shell_view.cc",
+    "views/grancypher_shell_view.h",
+    "views/grancypher_window.cc",
+    "views/grancypher_window.h",
+  ]
+
+  deps = [
+    "//base",
+    "//build:build_config",
+    "//content/public/browser",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+    "//ui/views/controls/webview",
+    "//ui/views/win",   # 仅 Windows 用；非 Windows 平台由 GN 自动裁剪
+    "//url",
+  ]
+}

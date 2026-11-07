@@ -1,11 +1,14 @@
 # Clean runtime-only portable distribution. No profiles, logs or test fixtures.
 [CmdletBinding()]
-param([string]$BinaryName = 'grancypher_qt_portable.exe', [switch]$StageOnly)
+param([string]$BinaryName = 'grancypher_qt.exe', [switch]$StageOnly)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot)
 $source = Join-Path $repo 'harness/out'
 $stamp = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyyMMdd-HHmmss')
-$name = "Grancypher-Portable-win-x64-$stamp"
+$versionHeader = Get-Content -LiteralPath (Join-Path $repo 'grancypher/core/update_check.h') -Raw
+if ($versionHeader -notmatch 'kAppVersion\[\]\s*=\s*"([0-9.]+)"') { throw 'App version missing.' }
+$version = $Matches[1]
+$name = "Grancypher-v$version-Portable-win-x64-$stamp"
 $destination = Join-Path $repo "dist/$name"
 New-Item -ItemType Directory -Path $destination | Out-Null
 Copy-Item -LiteralPath (Join-Path $source $BinaryName) -Destination (Join-Path $destination 'Grancypher.exe')

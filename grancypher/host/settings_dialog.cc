@@ -28,6 +28,8 @@
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QFont>
 #include <QtGui/QScreen>
 #include <QtGui/QShowEvent>
@@ -62,7 +64,7 @@
 // 变成宏。这里只用 SetWindowPos 切 z-order。
 #include <windows.h>
 
-#include <ElaComboBox.h>
+#include "grancypher/host/popup_combo_box.h"
 #include <ElaCheckBox.h>
 #include <ElaFluentIcon.h>
 #include <ElaLineEdit.h>
@@ -90,6 +92,7 @@
 #include "grancypher/host/nav_rail.h"
 #include "grancypher/host/shell_dialog.h"
 #include "grancypher/host/accent_color_dialog.h"
+#include "grancypher/host/accent_swatch.h"
 #include "grancypher/host/ui_surface.h"
 #include "grancypher/host/window_opacity.h"
 #include "grancypher/host/ui_localization.h"
@@ -110,6 +113,109 @@ constexpr int kDialogMinWidth = 640;
 constexpr int kDialogMinHeight = 420;
 constexpr int kLabelPixelSize = 14;
 constexpr int kHintPixelSize = 12;
+
+// The visual order runs from bottom (left) to top (right).
+// Keep three permanent slots: dragging only rotates their contents. Native list
+// drag-and-drop can hide/remove source rows, which is inappropriate for these
+// three fixed sections.
+class SidebarOrderList : public QListWidget {
+ public:
+  explicit SidebarOrderList(QWidget* parent) : QListWidget(parent) {
+    setObjectName(QStringLiteral("sidebarSectionOrder"));
+    setLayoutDirection(Qt::LeftToRight);
+    setFlow(QListView::LeftToRight);
+    setWrapping(false);
+    setDragDropMode(QAbstractItemView::NoDragDrop);
+    setSelectionMode(QAbstractItemView::SingleSelection);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setFrameShape(QFrame::NoFrame);
+    setFixedHeight(62);
+    setCursor(Qt::OpenHandCursor);
+    setStyleSheet(QStringLiteral(
+        "QListWidget { background: transparent; outline: none; }"
+        "QListWidget::item { margin: 3px; border: 1px solid palette(mid);"
+        " border-radius: 8px; background: palette(base); }"
+        "QListWidget::item:hover { background: palette(alternate-base); }"
+        "QListWidget::item:selected { border: 2px solid palette(highlight);"
+        " color: palette(text); }"));
+  }
+
+  std::function<void()> order_changed;
+
+ protected:
+  void mousePressEvent(QMouseEvent* event) override {
+    QListWidget::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton) {
+      pressed_ = itemAt(event->position().toPoint()) != nullptr;
+      press_position_ = event->position().toPoint();
+    }
+  }
+
+  void mouseMoveEvent(QMouseEvent* event) override {
+    if (!pressed_ || !(event->buttons() & Qt::LeftButton)) {
+      QListWidget::mouseMoveEvent(event);
+      return;
+    }
+    if (!dragging_ && (event->position().toPoint() - press_position_).manhattanLength()
+                         < QApplication::startDragDistance()) return;
+    dragging_ = true;
+    setCursor(Qt::ClosedHandCursor);
+    if (viewport()->rect().contains(event->position().toPoint())) {
+      MoveCurrent(std::clamp(static_cast<int>(event->position().x()) /
+          std::max(1, gridSize().width()), 0, count() - 1));
+    }
+    event->accept();
+  }
+
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton) {
+      pressed_ = false;
+      dragging_ = false;
+      setCursor(Qt::OpenHandCursor);
+    }
+    QListWidget::mouseReleaseEvent(event);
+  }
+
+  void resizeEvent(QResizeEvent* event) override {
+    QListWidget::resizeEvent(event);
+    setGridSize(QSize(std::max(1, viewport()->width() / 3), 60));
+    for (int i = 0; i < count(); ++i)
+      item(i)->setSizeHint(gridSize());
+  }
+
+  void keyPressEvent(QKeyEvent* event) override {
+    if (event->modifiers() == Qt::AltModifier &&
+        (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)) {
+      MoveCurrent(std::clamp(currentRow() +
+          (event->key() == Qt::Key_Left ? -1 : 1), 0, count() - 1));
+      event->accept();
+      return;
+    }
+    QListWidget::keyPressEvent(event);
+  }
+
+ private:
+  void MoveCurrent(int destination) {
+    if (currentRow() < 0 || currentRow() == destination) return;
+    const int source = currentRow();
+    const QString text = item(source)->text();
+    const QVariant section = item(source)->data(Qt::UserRole);
+    const int step = destination > source ? 1 : -1;
+    for (int i = source; i != destination; i += step) {
+      item(i)->setText(item(i + step)->text());
+      item(i)->setData(Qt::UserRole, item(i + step)->data(Qt::UserRole));
+    }
+    item(destination)->setText(text);
+    item(destination)->setData(Qt::UserRole, section);
+    setCurrentRow(destination);
+    if (order_changed) order_changed();
+  }
+
+  QPoint press_position_;
+  bool pressed_ = false;
+  bool dragging_ = false;
+};
 
 // 缓存容量按 1024 进位显示，和资源管理器一致。
 QString FormatByteSize(std::uint64_t bytes) {
@@ -347,55 +453,6 @@ class SettingsHairLine : public QWidget {
 
 // 强调色色板。ElaPushButton 的 Skybound 绘制会盖掉样式表里的 background，
 // 直接给按钮设 background 只能得到一个白圆——所以这种小色块自己画。
-class AccentSwatch : public QAbstractButton {
- public:
-  AccentSwatch(const QColor& color, QWidget* parent, bool rainbow = false)
-      : QAbstractButton(parent), color_(color), rainbow_(rainbow) {
-    setFixedSize(26, 26);
-    setCursor(Qt::PointingHandCursor);
-    setAttribute(Qt::WA_Hover, true);
-  }
-
-  void setSelected(bool selected) {
-    if (selected_ == selected) {
-      return;
-    }
-    selected_ = selected;
-    update();
-  }
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QRectF circle = QRectF(rect()).adjusted(5, 5, -5, -5);
-    painter.setPen(Qt::NoPen);
-    if (rainbow_) {
-      QConicalGradient rainbow(circle.center(), 0);
-      for (int i = 0; i <= 12; ++i)
-        rainbow.setColorAt(i / 12.0, QColor::fromHsv((i * 30) % 360, 205, 235));
-      painter.setBrush(rainbow);
-    } else {
-      painter.setBrush(color_);
-    }
-    painter.drawEllipse(circle);
-    painter.setPen(QPen(QColor(0, 0, 0, ui::Dark() ? 80 : 40), 1));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawEllipse(circle.adjusted(0.5, 0.5, -0.5, -0.5));
-    if (selected_ || underMouse()) {
-      QColor ring = ui::Role(ElaThemeType::PrimaryNormal);
-      ring.setAlpha(selected_ ? 230 : 120);
-      painter.setPen(QPen(ring, 2));
-      painter.drawEllipse(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
-    }
-  }
-
- private:
-  QColor color_;
-  bool rainbow_ = false;
-  bool selected_ = false;
-};
-
 // 一页 = 一个可滚动容器。所有设置行按顺序塞进它的 QVBoxLayout。
 struct PageParts {
   QWidget* page = nullptr;
@@ -872,11 +929,11 @@ void SettingsDialog::RestoreOriginalState() {
   bookmarks_changed_ = false;
   restart_required_ = false;
 
-  // 当场生效的项要退回去。外观（明暗、强调色、透明度、材质）和侧栏 /
-  // 快捷键 / 书签栏一样只在「应用」之后才动，未应用时本来就没生效。
+  // 取消时恢复即时预览的强调色及其他当场生效的设置。
   if (!settings_changed) {
     return;
   }
+  ui::ApplyAccentColor(QString::fromStdString(settings_->accent_color));
   grancypher::SetUiLanguage(settings_->language);
   grancypher::SetGameAudioMuted(settings_->mute_game_windows);
   grancypher::SetScrollbarsHidden(settings_->hide_page_scrollbars);
@@ -1109,7 +1166,7 @@ ElaComboBox* SettingsDialog::AddCombo(QVBoxLayout* column,
   // 必须一开始就挂到对话框上。ElaComboBox 内部会造一个 Qt::Popup
   // 容器，无父构造时它是**顶层窗口**——对话框还没 exec() 就会先闪出
   // 几个小弹窗。给父控件之后容器从属在对话框下，不再独立出现。
-  auto* combo = new ElaComboBox(this);
+  auto* combo = new PopupComboBox(this);
   // 读屏软件要能说出这个控件是哪一项；和 AddToggle 一样用本地化后的标题。
   combo->setAccessibleName(grancypher::Tr(title.toUtf8().constData()));
   combo->addItems(names);
@@ -1367,7 +1424,7 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("禁用元素拖动"), QString(),
             &settings_->element_dragging_enabled, /*restart=*/false, {},
             /*inverted=*/true);
-  AddToggle(column, QString::fromUtf8("禁用右键菜单"), QString(),
+  AddToggle(column, QString::fromUtf8("禁用网页右键菜单"), QString(),
             &settings_->context_menus_disabled);
 
   AddSection(column, QString::fromUtf8("音频"));
@@ -1436,15 +1493,20 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
       QObject::connect(swatch, &QAbstractButton::clicked, this,
                        [this, value, select_color] {
                          settings_->accent_color = value;
+                         ui::ApplyAccentColor(QString::fromStdString(value));
                          changed_ = true;
                          select_color(QColor(QString::fromStdString(value)));
                        });
     }
     QObject::connect(custom, &QAbstractButton::clicked, this, [this, select_color] {
       const QColor color = ShowAccentColorDialog(
-          QColor(QString::fromStdString(settings_->accent_color)), this);
+          QColor(QString::fromStdString(settings_->accent_color)), this,
+          [](const QColor& preview) {
+            ui::ApplyAccentColor(preview.name(QColor::HexRgb));
+          });
       if (!color.isValid()) return;
       settings_->accent_color = color.name(QColor::HexRgb).toStdString();
+      ui::ApplyAccentColor(color.name(QColor::HexRgb));
       changed_ = true;
       select_color(color);
     });
@@ -1476,31 +1538,61 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
   AddSpin(column, QString::fromUtf8("宽度"),
           QString::fromUtf8("28–100 像素。"),
           28, 100, 2, &settings_->sidebar_width);
-  // 旧版是反过来推的（从 SidebarSectionOrder 推出 BookmarksAboveTools），
-  // 这里两边都写：顺序决定实际渲染，布尔值留给旧版读。
-  AddToggle(column, QString::fromUtf8("书签在工具之上"), QString(),
-            &settings_->bookmarks_above_tools, /*restart=*/false,
-            [this] { ApplySidebarOrderFromToggle(); });
+  auto* order_box = new QWidget();
+  auto* order_column = new QVBoxLayout(order_box);
+  order_column->setContentsMargins(0, 0, 0, 0);
+  order_column->setSpacing(6);
+  auto* direction = new QHBoxLayout();
+  direction->addWidget(new ElaText(QString::fromUtf8("底部"), kHintPixelSize));
+  direction->addStretch();
+  direction->addWidget(new ElaText(QString::fromUtf8("顶部"), kHintPixelSize));
+  order_column->addLayout(direction);
+  auto* order_list = new SidebarOrderList(order_box);
+  order_list->setAccessibleName(Tr("侧栏布局"));
+  order_list->setToolTip(Tr("拖动区块调整顺序：左侧为底部，右侧为顶部。也可按 Alt + 左右方向键移动。"));
+  // Preserve valid stored entries and append missing sections, as the rail does.
+  std::vector<SidebarSection> order;
+  const auto append = [&order](SidebarSection section) {
+    if (section != SidebarSection::kBookmarks && section != SidebarSection::kTools &&
+        section != SidebarSection::kNavigation) return;
+    if (std::find(order.begin(), order.end(), section) == order.end())
+      order.push_back(section);
+  };
+  for (auto section : settings_->sidebar_section_order) append(section);
+  if (settings_->bookmarks_above_tools) append(SidebarSection::kBookmarks);
+  append(SidebarSection::kTools);
+  append(SidebarSection::kBookmarks);
+  append(SidebarSection::kNavigation);
+  for (auto it = order.rbegin(); it != order.rend(); ++it) {
+    const char* label = *it == SidebarSection::kBookmarks ? "书签区" :
+                        *it == SidebarSection::kTools ? "工具区" : "导航区";
+    auto* item = new QListWidgetItem(QString::fromUtf8("⠿  ") + Tr(label), order_list);
+    item->setTextAlignment(Qt::AlignCenter);
+    item->setData(Qt::UserRole, static_cast<int>(*it));
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+  }
+  order_list->order_changed = [this, order_list] {
+    settings_->sidebar_section_order.clear();
+    for (int i = order_list->count() - 1; i >= 0; --i)
+      settings_->sidebar_section_order.push_back(static_cast<SidebarSection>(
+          order_list->item(i)->data(Qt::UserRole).toInt()));
+    const auto& sections = settings_->sidebar_section_order;
+    settings_->bookmarks_above_tools =
+        std::find(sections.begin(), sections.end(), SidebarSection::kBookmarks) <
+        std::find(sections.begin(), sections.end(), SidebarSection::kTools);
+    changed_ = true;
+  };
+  order_column->addWidget(order_list);
+  auto* hint = new ElaText(QString::fromUtf8("拖动区块调整顺序：左侧为底部，右侧为顶部。也可按 Alt + 左右方向键移动。"), kHintPixelSize);
+  hint->setTextStyle(ElaTextType::Caption);
+  hint->setWordWrap(true);
+  order_column->addWidget(hint);
+  AddRow(column, QString::fromUtf8("侧栏布局"), QString(), order_box);
   AddToggle(column, QString::fromUtf8("锁定布局"), QString(),
             &settings_->sidebar_layout_locked);
 
   // 这一页可能比性能页后建（按需构建），低占用模式的置灰要在这里补一次。
   SyncLowUsageControls();
-}
-
-// 「书签在工具之上」只是 UI 上的一个开关，真正决定渲染顺序的是
-// SidebarSectionOrder。旧版 SettingsWindow 是从顺序反推布尔值，这里把
-// 顺序直接重写——两处同时更新，读旧版/新版的都不会错。
-void SettingsDialog::ApplySidebarOrderFromToggle() {
-  if (settings_->bookmarks_above_tools) {
-    settings_->sidebar_section_order = {SidebarSection::kBookmarks,
-                                        SidebarSection::kTools,
-                                        SidebarSection::kNavigation};
-  } else {
-    settings_->sidebar_section_order = {SidebarSection::kTools,
-                                        SidebarSection::kBookmarks,
-                                        SidebarSection::kNavigation};
-  }
 }
 
 // ===========================================================================
@@ -1569,7 +1661,7 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
   graphics_backend->setEnabled(settings_->hardware_acceleration_enabled);
   QObject::connect(acceleration, &ElaToggleSwitch::toggled,
                    graphics_backend, &QWidget::setEnabled);
-  auto* preferred_gpu = new ElaComboBox(this);
+  auto* preferred_gpu = new PopupComboBox(this);
   preferred_gpu->setObjectName(QStringLiteral("graphicsAdapterCombo"));
   preferred_gpu->setAccessibleName(Tr("渲染显卡"));
   preferred_gpu->addItem(Tr("自动选择"), QString());
@@ -1621,7 +1713,7 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
             &settings_->memory_cache_enabled);
   {
     // AddCombo 只会把下标直接写进 int，而这里要写 32/64/128，所以自己接线。
-    auto* limit_combo = new ElaComboBox(this);
+    auto* limit_combo = new PopupComboBox(this);
     limit_combo->addItems({QString::fromUtf8("32 MiB"),
                            QString::fromUtf8("64 MiB"),
                            QString::fromUtf8("128 MiB")});
@@ -1741,7 +1833,7 @@ void SettingsDialog::ReloadShortcutRows() {
     });
 
     // 动作下拉。选项顺序与 shortcut_actions 的名称表一致，靠下标对应。
-    auto* action_combo = new ElaComboBox(row);
+    auto* action_combo = new PopupComboBox(row);
     for (const ShortcutActionOption& option : ShortcutActionOptions()) {
       action_combo->addItem(QString::fromUtf8(option.label));
     }
@@ -1761,7 +1853,7 @@ void SettingsDialog::ReloadShortcutRows() {
     layout->addWidget(binder);
 
     // 书签下拉。只在动作为 Bookmark 时显示；第 0 项是占位。
-    auto* bookmark_combo = new ElaComboBox(row);
+    auto* bookmark_combo = new PopupComboBox(row);
     bookmark_combo->addItem(QString::fromUtf8("选择书签"), QString());
     int bookmark_index = 0;
     if (store_ != nullptr) {

@@ -275,6 +275,7 @@ class NavRail::Section : public QWidget {
     column_ = new QVBoxLayout(this);
     column_->setContentsMargins(0, 0, 0, 0);
     column_->setSpacing(0);
+    column_->setAlignment(Qt::AlignTop);
     column_->addStretch(1);
   }
 
@@ -296,6 +297,7 @@ class NavRail::Section : public QWidget {
       content_ = nullptr;
     }
     if (widget == nullptr) {
+      column_->setAlignment(Qt::AlignTop);
       column_->addStretch(1);
       return;
     }
@@ -307,6 +309,7 @@ class NavRail::Section : public QWidget {
       }
     }
     content_ = widget;
+    column_->setAlignment(Qt::Alignment());
     widget->setParent(this);
     column_->insertWidget(0, widget, 1);
   }
@@ -381,7 +384,11 @@ class NavRail::Section : public QWidget {
       if (count > 0) {
         total += column_->spacing();
       }
-      total += widget->sizeHint().height();
+      // Icon buttons have a fixed scaled size; their style's sizeHint can be
+      // smaller. Underestimating this minimum makes Qt squeeze the gaps while
+      // a divider is dragged near the section's lower limit.
+      total += widget->sizeHint().expandedTo(widget->minimumSize())
+                   .boundedTo(widget->maximumSize()).height();
       ++count;
     }
     return total;

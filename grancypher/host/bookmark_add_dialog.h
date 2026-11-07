@@ -23,11 +23,18 @@ class BookmarkStore;
 // 返回 true 表示用户点了「收藏」，并且已经通过 store->Add 写入 |store|。
 // 新书签不写图标底色，留空表示跟随当前强调色（见 bookmark_visuals.h）。
 // |created_id| 可选，返回新书签的 id。
+struct BookmarkCreationOptions {
+  bool folder = false;
+  bool manager = false;
+  std::string parent_id;
+};
+
 bool ShowAddBookmarkDialog(QWidget* parent,
                            BookmarkStore* store,
                            const std::string& title,
                            const std::string& url,
-                           std::string* created_id = nullptr);
+                           std::string* created_id = nullptr,
+                           const BookmarkCreationOptions& options = {});
 
 }  // namespace grancypher
 

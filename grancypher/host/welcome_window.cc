@@ -4,7 +4,7 @@
 #include "grancypher/host/host_log.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
-#include <ElaComboBox.h>
+#include "grancypher/host/popup_combo_box.h"
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaToggleSwitch.h>
@@ -139,7 +139,7 @@ class WelcomeWindow : public ShellDialog {
     art_=new VoyageArt(this);body->addWidget(art_);
     auto* right=new QWidget(this);auto* column=new QVBoxLayout(right);column->setContentsMargins(30,22,30,22);column->setSpacing(10);body->addWidget(right,1);
     auto* top=new QHBoxLayout;step_label_=new QLabel(right);step_label_->setObjectName("welcomeStep");top->addWidget(step_label_);top->addStretch();
-    language_=new ElaComboBox(right);language_->setObjectName("welcomeLanguage");language_->setAccessibleName(Tr("界面语言"));language_->addItems({"简体中文","繁體中文","English","日本語"});language_->setCurrentIndex(static_cast<int>(settings.language));top->addWidget(language_);column->addLayout(top);
+    language_=new PopupComboBox(right);language_->setObjectName("welcomeLanguage");language_->setAccessibleName(Tr("界面语言"));language_->addItems({"简体中文","繁體中文","English","日本語"});language_->setCurrentIndex(static_cast<int>(settings.language));top->addWidget(language_);column->addLayout(top);
     language_->setFont(body_font);language_->setFixedHeight(32);language_->setFixedWidth(124);
     step_label_->setStyleSheet(QString("color:%1;").arg(ui::Role(ElaThemeType::BasicTextNoFocus).name()));
     title_=new QLabel(right);QFont heading=body_font;heading.setPixelSize(22);heading.setWeight(QFont::DemiBold);title_->setFont(heading);title_->setWordWrap(true);column->addWidget(title_);
@@ -213,12 +213,12 @@ class WelcomeWindow : public ShellDialog {
     auto* layout=new QVBoxLayout(card);layout->setContentsMargins(18,16,18,16);layout->setSpacing(10);page->addWidget(card);return layout;
   }
   void BuildIntro() {
-    auto* page=Page();auto* intro=Card(page);Label(intro,"欢迎登上格兰塞法",true);
-    Label(intro,"先为资料选一个安心的位置，再按你的习惯准备好浏览器。所有选项以后都能修改。");
-    Label(intro,"资料各自独立，资源可以共享",true);
-    Label(intro,"每个账号保留自己的设置与登录资料。多个账号可以共用游戏静态资源缓存，减少重复下载。");
-    auto* choices=Card(page);Label(choices,"从你的服务器出发",true);
-    server_=new ElaComboBox(this);server_->setObjectName("welcomeServer");server_->addItems({Tr("官服"),Tr("Steam服"),Tr("保留当前主页")});
+    auto* page=Page();auto* intro=Card(page);Label(intro,"初始设置说明",true);
+    Label(intro,"本向导将协助您设置数据存储位置和常用功能。完成后，您仍可在设置中修改这些选项。");
+    Label(intro,"独立配置与共享缓存",true);
+    Label(intro,"各账户的设置和登录数据独立保存。多个账户可共用游戏静态资源缓存，减少重复下载。");
+    auto* choices=Card(page);Label(choices,"选择游戏服务器",true);
+    server_=new PopupComboBox(this);server_->setObjectName("welcomeServer");server_->addItems({Tr("官服"),Tr("Steam服"),Tr("保留当前主页")});
     server_->setProperty("_grancypher_i18n_items",QStringList{QString::fromUtf8("官服"),QString::fromUtf8("Steam服"),QString::fromUtf8("保留当前主页")});
     server_->setCurrentIndex(settings_.home_url=="https://steam.granbluefantasy.com/#mypage"?1:settings_.home_url==kDefaultHomeUrl?0:2);choices->addWidget(server_);
     server_->setFont(font());server_->setFixedHeight(36);
@@ -233,33 +233,33 @@ class WelcomeWindow : public ShellDialog {
     default_cache_=PathText(profiles_.data_directory().AppendASCII("Cache"));
     auto* profile_card=Card(page);
     profile_=Directory(profile_card,"用户配置目录","welcomeProfileDirectory",current_profile_);
-    profile_hint_=Label(profile_card,"设置与登录资料放在这里；接管已有配置时，会保留其中的内容。");
+    profile_hint_=Label(profile_card,"用于保存设置和登录数据。选择已有配置目录时，将保留原有数据。");
     auto* actions=new QHBoxLayout;profile_card->addLayout(actions);
     Button(actions,"选择位置…","welcomeChooseProfile",[this]{ChooseProfile();});
     Button(actions,"默认位置","welcomeDefaultProfile",[this]{profile_->setText(current_profile_);mode_=ProfileRelocationMode::kMove;PreviewExisting(std::nullopt);});actions->addStretch();
     auto* cache_card=Card(page);
     cache_=Directory(cache_card,"缓存目录","welcomeCacheDirectory",PathText(profiles_.CacheDirectory(identity_)));
-    Label(cache_card,"与配置目录分开存放；多个账号可以共用同一个缓存目录。");
+    Label(cache_card,"缓存与用户配置分开存储。多个账户可共用同一缓存目录。");
     auto* cache_actions=new QHBoxLayout;cache_card->addLayout(cache_actions);
     cache_choose_=Button(cache_actions,"选择位置…","welcomeChooseCache",[this]{const auto path=QFileDialog::getExistingDirectory(this,Tr("选择缓存目录"),cache_->text());if(!path.isEmpty())cache_->setText(path);});
     cache_default_=Button(cache_actions,"默认位置","welcomeDefaultCache",[this]{cache_->setText(default_cache_);});cache_actions->addStretch();page->addStretch();
   }
   void BuildOptions() {
     auto* page=Page();auto* resources=Card(page);auto* cache_row=new QHBoxLayout;
-    auto* cache_text=new QVBoxLayout;Label(cache_text,"把常用资源留在本地",true);Label(cache_text,"启用 GBF 静态资源缓存");cache_row->addLayout(cache_text,1);
+    auto* cache_text=new QVBoxLayout;Label(cache_text,"本地资源缓存",true);Label(cache_text,"启用 GBF 静态资源缓存");cache_row->addLayout(cache_text,1);
     cache_switch_=new ElaToggleSwitch(this);cache_switch_->setObjectName("welcomeCacheEnabled");cache_switch_->setIsToggled(settings_.local_cache_enabled);cache_row->addWidget(cache_switch_);resources->addLayout(cache_row);
-    Label(resources,"保存经过白名单确认的版本化游戏资源。需要时仍可在设置中刷新或清理。");
+    Label(resources,"将游戏静态资源缓存到本地，减少重复下载。可在设置中更新或清理缓存。");
     auto* display=Card(page);auto* dpi_row=new QHBoxLayout;
-    auto* dpi_text=new QVBoxLayout;Label(dpi_text,"适合当前屏幕的窗口尺寸",true);Label(dpi_text,"高分辨率优化");dpi_row->addLayout(dpi_text,1);
+    auto* dpi_text=new QVBoxLayout;Label(dpi_text,"窗口显示设置",true);Label(dpi_text,"高分辨率优化");dpi_row->addLayout(dpi_text,1);
     dpi_switch_=new ElaToggleSwitch(this);dpi_switch_->setObjectName("welcomeHighDpiEnabled");dpi_switch_->setIsToggled(settings_.high_dpi_optimization_enabled);dpi_row->addWidget(dpi_switch_);display->addLayout(dpi_row);
-    Label(display,"按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。");
+    Label(display,"根据屏幕缩放比例调整弹窗的初始大小。关闭后使用较紧凑的布局。");
     page->addStretch();
   }
   void BuildReview() {auto* page=Page();auto* card=Card(page);review_=new QLabel(this);review_->setObjectName("welcomeReview");review_->setWordWrap(true);review_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);review_->setTextInteractionFlags(Qt::TextSelectableByMouse);card->addWidget(review_);page->addStretch();}
   void SetStep(int step,bool animate=true) {
     step_=std::clamp(step,0,3);pages_->setCurrentIndex(step_);art_->SetStep(step_);
-    const char* titles[]={"让旅程，从容启航","安放你的旅程资料","准备好日常体验","一切就绪，准备出发"};
-    const char* subtitles[]={"四个简单步骤，建立你的专属空间。","设置、登录资料与缓存，都由你掌握。","保留实用的默认选项，也可以按需调整。","检查后保存；以后可以从设置重新打开引导。"};
+    const char* titles[]={"欢迎使用 Grancypher","设置存储位置","设置常用功能","确认设置"};
+    const char* subtitles[]={"请按照以下步骤完成初始设置。","指定用户配置和缓存的保存位置。","根据需要启用或关闭以下功能。","请确认以下设置。完成后，可在设置中重新打开本向导。"};
     title_->setProperty("_grancypher_i18n_text",QString::fromUtf8(titles[step_]));subtitle_->setProperty("_grancypher_i18n_text",QString::fromUtf8(subtitles[step_]));title_->setText(Tr(titles[step_]));subtitle_->setText(Tr(subtitles[step_]));
     step_label_->setText(QStringLiteral("%1 / 04").arg(step_+1,2,10,QChar('0')));
     back_->setVisible(step_>0);const char* next_text=step_==3?(first_?"开始使用":"保存并重新启动"):"下一步";next_->setProperty("_grancypher_i18n_text",QString::fromUtf8(next_text));next_->setText(Tr(next_text));
@@ -285,8 +285,8 @@ class WelcomeWindow : public ShellDialog {
     cache_->setText(value.cache_directory.empty()?default_cache_:QString::fromStdString(value.cache_directory));
     cache_switch_->setIsToggled(value.local_cache_enabled);dpi_switch_->setIsToggled(value.high_dpi_optimization_enabled);language_->setCurrentIndex(static_cast<int>(value.language));
     const bool editable=!existing_;language_->setEnabled(editable);cache_choose_->setEnabled(editable);cache_default_->setEnabled(editable);cache_switch_->setEnabled(editable);dpi_switch_->setEnabled(editable);server_->setEnabled(editable);
-    profile_hint_->setProperty("_grancypher_i18n_text",QString::fromUtf8(existing_?"所选目录已有有效用户配置，将加载其中的设置和登录资料，不覆盖已有配置。":"设置与登录资料放在这里；接管已有配置时，会保留其中的内容。"));
-    profile_hint_->setText(Tr(existing_?"所选目录已有有效用户配置，将加载其中的设置和登录资料，不覆盖已有配置。":"设置与登录资料放在这里；接管已有配置时，会保留其中的内容。"));
+    profile_hint_->setProperty("_grancypher_i18n_text",QString::fromUtf8(existing_?"所选目录已有有效用户配置，将加载其中的设置和登录资料，不覆盖已有配置。":"用于保存设置和登录数据。选择已有配置目录时，将保留原有数据。"));
+    profile_hint_->setText(Tr(existing_?"所选目录已有有效用户配置，将加载其中的设置和登录资料，不覆盖已有配置。":"用于保存设置和登录数据。选择已有配置目录时，将保留原有数据。"));
     SetStatus({});
   }
   void ChooseProfile() {

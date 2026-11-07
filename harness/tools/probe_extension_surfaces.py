@@ -37,7 +37,11 @@ def find_panel(pid, title):
         user32.GetClassNameW(hwnd, text, 256)
         if user32.IsWindowVisible(hwnd) and text.value.startswith("Qt"):
             x, y, width, height = window_rect(hwnd)
-            if abs(width - expected_width) <= 2 and height > rh / 2 and abs(x + width - rx - rw) <= 2:
+            # A right-hand rail occupies the outer edge; the panel is inset
+            # by the default rail width. With a left-hand rail it reaches right.
+            right_inset = rx + rw - x - width
+            if (abs(width - expected_width) <= 2 and height > rh / 2
+                    and min(abs(right_inset), abs(right_inset - 34 * window_scale(root))) <= 2):
                 found.append(hwnd)
         return True
     user32.EnumChildWindows.argtypes = [wintypes.HWND, callback_type, wintypes.LPARAM]
@@ -85,6 +89,10 @@ def main():
                     root = find_window(process.pid,"Grancypher")
                     assert root
                     rect = window_rect(hwnd)
+                    rx, _, rw, _ = window_rect(root)
+                    expected_inset = 0 if args.left_rail else 34 * window_scale(root)
+                    assert abs(rx + rw - rect[0] - rect[2] - expected_inset) <= 2, (
+                        "Rail must remain outside the panel", rect, window_rect(root))
                     print("Panel and owner:",rect,window_rect(root),flush=True)
                     capture_composed(root).save(work / "side-panel.png")
                     assert abs(rect[2] / window_scale(hwnd) - 320) <= 2, rect

@@ -83,10 +83,10 @@ class BookmarkManagerWindow : public ElaDialog {
   // 选中某条书签（「编辑书签」右键进来的路径）。
   void SelectBookmark(const std::string& id);
 
-  // 新建书签 / 文件夹（草稿态）。
+  // 独立对话框新建书签 / 文件夹，确认后写入数据。
   void BeginNew(bool folder);
 
-  // 「收藏当前页」：带着标题和地址开一个新书签草稿。
+  // 带标题和地址打开独立的新建对话框。
   void BeginNewBookmark(const std::string& title, const std::string& url);
 
   // 自检：无鼠标环境下逐条走一遍选中 / 草稿 / 预览 / 拖动排序，结果写日志。
@@ -101,6 +101,10 @@ class BookmarkManagerWindow : public ElaDialog {
   void paintEvent(QPaintEvent* event) override;
 
  private:
+  void CreateBookmark(bool folder, const std::string& title, const std::string& url);
+  // 仅供旧草稿回归自检使用，不连接界面新建入口。
+  void BeginDraft(bool folder);
+  void BeginDraftBookmark(const std::string& title, const std::string& url);
   void BuildUi();
   void RebuildFolderCombo();
   void RefreshRowIcons();

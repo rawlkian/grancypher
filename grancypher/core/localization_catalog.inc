@@ -442,7 +442,7 @@
 {"保存并关闭", "儲存並關閉", "Save and close", "保存して閉じる"},
 {"设置已应用。", "設定已套用。", "Settings applied.", "設定を適用しました。"},
 {"设置已应用；部分更改将在重启程序后生效。", "設定已套用；部分變更將在重新啟動程式後生效。", "Settings applied; some changes take effect after restarting the app.", "設定を適用しました。一部の変更はアプリの再起動後に反映されます。"},
-{"欢迎登上格兰塞法", "歡迎登上格蘭塞法", "Welcome aboard the Grancypher", "グランサイファーへようこそ"},
+{"初始设置说明", "初始設定說明", "About initial setup", "初期設定について"},
 {"先安放你的旅程资料，之后就可以直接启航。", "先安放旅程資料，然後就能啟航。", "Set up your data before setting sail.", "旅のデータを準備して出航しましょう。"},
 {"开始之前", "開始之前", "Before you begin", "はじめる前に"},
 {"准备好你的专属空间", "準備你的專屬空間", "Prepare your space", "専用スペースを準備"},

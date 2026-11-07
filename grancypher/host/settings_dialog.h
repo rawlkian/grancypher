@@ -195,8 +195,6 @@ class SettingsDialog : public ElaDialog {
   void ReloadShortcutRows();
   // 强调色 / 明暗变化后重算列表的悬停与选中底色（QSS 是缓存值）。
   void ApplyListStyles();
-  // 「书签在工具之上」开关 → 重写 sidebar_section_order。
-  void ApplySidebarOrderFromToggle();
   // 低占用模式接管的外观项（材质 / 材质强度 / 窗口不透明度）置灰。
   // 外观页和性能页都是按需构建的，任何一边建完、以及开关被点动之后，都要
   // 重新走一遍这里；它只读 settings_ 里的当前值，对空指针安全。

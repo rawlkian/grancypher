@@ -27,14 +27,12 @@
 #include <QtGui/QPixmap>
 #include <QtGui/QScreen>
 #include <QtWidgets/QAbstractButton>
-#include <QtWidgets/QColorDialog>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QFormLayout>
 #include <QtWidgets/QFrame>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMenu>
-#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSplitter>
 #include <QtWidgets/QTreeWidget>
@@ -42,7 +40,7 @@
 #include <QtWidgets/QVBoxLayout>
 
 #include <ElaCheckBox.h>
-#include <ElaComboBox.h>
+#include "grancypher/host/popup_combo_box.h"
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaScrollArea.h>
@@ -51,6 +49,9 @@
 
 #include "grancypher/core/bookmark_store.h"
 #include "grancypher/host/bookmark_visuals.h"
+#include "grancypher/host/bookmark_add_dialog.h"
+#include "grancypher/host/accent_swatch.h"
+#include "grancypher/host/accent_color_dialog.h"
 #include "grancypher/host/bookmark_actions.h"
 #include "grancypher/host/host_log.h"
 #include "grancypher/host/native_backdrop_probe.h"
@@ -565,7 +566,7 @@ void BookmarkManagerWindow::BuildUi() {
   auto* folder_layout = new QHBoxLayout(folder_row);
   folder_layout->setContentsMargins(0, 0, 0, 0);
   folder_layout->setSpacing(10);
-  folder_combo_ = new ElaComboBox(folder_row);
+  folder_combo_ = new PopupComboBox(folder_row);
   sidebar_check_ = new ElaCheckBox(QString::fromUtf8("显示在侧边栏"), folder_row);
   folder_layout->addWidget(folder_combo_, 1);
   form->addRow(label("文件夹"), folder_row);
@@ -911,6 +912,30 @@ void BookmarkManagerWindow::UpdatePreview() {
 }
 
 void BookmarkManagerWindow::BeginNew(bool folder) {
+  CreateBookmark(folder, folder ? "新文件夹" : "新书签", "");
+}
+
+void BookmarkManagerWindow::BeginNewBookmark(const std::string& title,
+                                             const std::string& url) {
+  CreateBookmark(false, title, url);
+}
+
+void BookmarkManagerWindow::CreateBookmark(bool folder, const std::string& title,
+                                            const std::string& url) {
+  BookmarkCreationOptions options;
+  options.folder = folder;
+  options.manager = true;
+  if (const Bookmark* current = Current()) {
+    options.parent_id = current->is_folder ? current->id : current->parent_id.value_or("");
+  }
+  std::string created;
+  if (!ShowAddBookmarkDialog(this, store_, title, url, &created, options)) return;
+  Reload();
+  SelectBookmark(created);
+  if (on_changed_) on_changed_();
+}
+
+void BookmarkManagerWindow::BeginDraft(bool folder) {
   if (store_ == nullptr) {
     return;
   }
@@ -933,7 +958,7 @@ void BookmarkManagerWindow::BeginNew(bool folder) {
   }
 }
 
-void BookmarkManagerWindow::BeginNewBookmark(const std::string& title,
+void BookmarkManagerWindow::BeginDraftBookmark(const std::string& title,
                                              const std::string& url) {
   if (store_ == nullptr) {
     return;
@@ -1051,18 +1076,31 @@ void BookmarkManagerWindow::Delete() {
                 .arg(title)
           : QString::fromUtf8("确定删除「%1」？").arg(title);
 
-  QMessageBox box(this);
-  box.setWindowTitle(QString::fromUtf8("删除书签"));
-  box.setText(question);
-  QPushButton* remove_button =
-      box.addButton(QString::fromUtf8("删除"), QMessageBox::DestructiveRole);
-  QPushButton* cancel_button =
-      box.addButton(QString::fromUtf8("取消"), QMessageBox::RejectRole);
-  box.setDefaultButton(cancel_button);
-  box.exec();
-  if (box.clickedButton() != remove_button) {
-    return;
-  }
+  ShellDialog box(this);
+  box.setIsStayTop(false);
+  box.setWindowTitle(QString::fromUtf8(current->is_folder ? "删除文件夹" : "删除书签"));
+  box.setIsFixedSize(true);
+  box.resize(340, current->is_folder ? 190 : 150);
+  auto* layout = new QVBoxLayout(&box);
+  layout->setContentsMargins(18, 12, 18, 14);
+  auto* message = new ElaText(question, kLabelPixelSize, &box);
+  message->setWordWrap(true);
+  layout->addWidget(message);
+  layout->addStretch();
+  auto* actions = new QHBoxLayout;
+  auto* remove = new ElaPushButton(QString::fromUtf8("删除"), &box);
+  auto* cancel = new ElaPushButton(QString::fromUtf8("取消"), &box);
+  for (auto* button : {remove, cancel}) button->setFixedSize(88, 30);
+  cancel->setDefault(true);
+  actions->addStretch();
+  actions->addWidget(remove);
+  actions->addWidget(cancel);
+  layout->addLayout(actions);
+  QObject::connect(remove, &QAbstractButton::clicked, &box, &QDialog::accept);
+  QObject::connect(cancel, &QAbstractButton::clicked, &box, &QDialog::reject);
+  cancel->setFocus();
+  box.move(frameGeometry().center() - QPoint(box.width()/2, box.height()/2));
+  if (box.exec() != QDialog::Accepted) return;
 
   if (is_draft) {
     drafts_.erase(std::remove_if(drafts_.begin(), drafts_.end(),
@@ -1277,14 +1315,11 @@ void BookmarkManagerWindow::EditTextIcon() {
   dialog.setWindowTitle(QString::fromUtf8("自定义文字图标"));
   dialog.setIsFixedSize(true);
   dialog.setAppBarHeight(30);
-  // 字号收紧后内容约 360 高，加上 30 高的 AppBar 与上下边距，460 刚好。
-  // 宽度 480：色板加了「跟随强调色」一格变成 8 块（8*30+7*8=296），加上
-  // 「自选颜色…」的 100 和间距 8，440 只剩零点余量，会被裁掉最后一块。
-  dialog.resize(480, 460);
+  dialog.resize(400, 310);
 
   auto* root = new QVBoxLayout(&dialog);
-  root->setContentsMargins(18, 12, 18, 14);
-  root->setSpacing(10);
+  root->setContentsMargins(16, 10, 16, 12);
+  root->setSpacing(8);
 
   root->addWidget(
       new ElaText(QString::fromUtf8("显示文字（最多 4 个字）"), kLabelPixelSize, &dialog));
@@ -1317,8 +1352,7 @@ void BookmarkManagerWindow::EditTextIcon() {
   preview_row->addWidget(small);
   preview_row->addStretch(1);
   root->addWidget(previews);
-  // 多余的竖向空间收在预览和色板之间，别让 QVBoxLayout 把每个标签都拉高。
-  root->addStretch(1);
+  previews->setFixedHeight(84);
 
   auto* error = new ElaText(QString(), kHintPixelSize, &dialog);
   error->setWordWrap(true);
@@ -1338,10 +1372,9 @@ void BookmarkManagerWindow::EditTextIcon() {
   // 会拿当前强调色当起点，等于每编辑一次就多烤一份颜色快照。
   QString color = icon_color_;
 
-  std::vector<QPushButton*> swatches;
+  std::vector<AccentSwatch*> swatches;
   const auto append_swatch = [&](const char* name, const QString& hex) {
-    auto* swatch = new QPushButton(swatch_row);
-    swatch->setFixedSize(30, 30);
+    auto* swatch = new AccentSwatch(hex.isEmpty() ? ui::Role(ElaThemeType::PrimaryNormal) : QColor(hex), swatch_row);
     swatch->setToolTip(QString::fromUtf8(name));
     swatch->setProperty("hex", hex);
     swatch_layout->addWidget(swatch);
@@ -1351,8 +1384,9 @@ void BookmarkManagerWindow::EditTextIcon() {
   for (const AccentPreset& preset : kAccentPresets) {
     append_swatch(preset.name, QString::fromLatin1(preset.hex));
   }
-  auto* custom_color = new ElaPushButton(QString::fromUtf8("自选颜色…"), swatch_row);
-  custom_color->setMinimumWidth(100);
+  auto* custom_color = new AccentSwatch(QColor(), swatch_row, true);
+  custom_color->setToolTip(QString::fromUtf8("自选颜色…"));
+  custom_color->setAccessibleName(QString::fromUtf8("自选颜色"));
   swatch_layout->addWidget(custom_color);
   swatch_layout->addStretch(1);
 
@@ -1382,24 +1416,16 @@ void BookmarkManagerWindow::EditTextIcon() {
     large->setPixmap(RenderIcon(icons_, draft, 84, IsDark(), devicePixelRatioF()));
     medium->setPixmap(RenderIcon(icons_, draft, 24, IsDark(), devicePixelRatioF()));
     small->setPixmap(RenderIcon(icons_, draft, 16, IsDark(), devicePixelRatioF()));
-    for (QPushButton* swatch : swatches) {
-      const QString hex = swatch->property("hex").toString();
-      const bool active = hex.compare(color, Qt::CaseInsensitive) == 0;
-      const QString ring =
-          ui::Role(ElaThemeType::BasicText).name(QColor::HexRgb);
-      // 「跟随强调色」那一格存的是空值，色块用当前强调色画，不然它是块空白。
-      const QString paint =
-          hex.isEmpty()
-              ? ui::Role(ElaThemeType::PrimaryNormal).name(QColor::HexRgb)
-              : hex;
-      swatch->setStyleSheet(
-          QString::fromUtf8("QPushButton{background:%1;border:2px solid %2;"
-                            "border-radius:15px;}")
-              .arg(paint, active ? ring : QStringLiteral("transparent")));
+    bool preset_selected = false;
+    for (AccentSwatch* swatch : swatches) {
+      const bool active = swatch->property("hex").toString().compare(color, Qt::CaseInsensitive) == 0;
+      swatch->setSelected(active);
+      preset_selected = preset_selected || active;
     }
+    custom_color->setSelected(!preset_selected);
   };
 
-  for (QPushButton* swatch : swatches) {
+  for (AccentSwatch* swatch : swatches) {
     QObject::connect(swatch, &QAbstractButton::clicked, &dialog, [&, swatch] {
       color = swatch->property("hex").toString();
       refresh();
@@ -1410,8 +1436,7 @@ void BookmarkManagerWindow::EditTextIcon() {
     // 强调色当起点。
     const QColor seed =
         color.isEmpty() ? ui::Role(ElaThemeType::PrimaryNormal) : QColor(color);
-    const QColor picked = QColorDialog::getColor(seed, &dialog,
-                                                 QString::fromUtf8("图标颜色"));
+    const QColor picked = ShowAccentColorDialog(seed, &dialog);
     if (picked.isValid()) {
       color = picked.name(QColor::HexRgb);
       refresh();
@@ -1504,9 +1529,9 @@ void BookmarkManagerWindow::RunSelfTest() {
   }
 
   // 3) 新建书签 / 新建文件夹 → 草稿，不落数据。
-  BeginNew(false);
+  BeginDraft(false);
   describe("新建书签草稿");
-  BeginNew(true);
+  BeginDraft(true);
   describe("新建文件夹草稿");
 
   // 4) 回到首条，草稿内容应被 CaptureDraft 保存下来。
@@ -1555,7 +1580,7 @@ void BookmarkManagerWindow::RunSelfTest() {
   //    Delete() 里有模态确认框，自检里会卡住，所以删除只验证 store 层。
   if (store_ != nullptr) {
     const size_t before = store_->bookmarks().size();
-    BeginNewBookmark("自检临时", "https://example.com/selftest");
+    BeginDraftBookmark("自检临时", "https://example.com/selftest");
     Save();
     const std::string created_id = selected_id_;
     const Bookmark* created = store_->Find(created_id);
@@ -1585,7 +1610,7 @@ void BookmarkManagerWindow::RunSelfTest() {
     probe.url = "https://example.com/draft-folder-probe";
     std::string error;
     const auto probe_id = store_->Add(probe, &error);
-    BeginNew(true);
+    BeginDraft(true);
     const auto folder_draft = selected_id_;
     title_edit_->setText(QString::fromUtf8("未保存的目标文件夹"));
     HandleDrop(probe_id, folder_draft, 2);

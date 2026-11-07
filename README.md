@@ -2,8 +2,11 @@
 
 当前主分支为 **C++20 + Qt 6 + CEF 的重写版**。旧版 WinUI 3 + .NET 源码及其提交历史保存在 [`prototype`](https://github.com/rawlkian/grancypher/tree/prototype) 分支。
 
-打包便携版：`./harness/tools/package_portable.ps1 -BinaryName grancypher_regression_fix.exe`。
+先运行 `bash grancypher/host/build_qt.sh` 构建最新源码，再打包便携版：`./harness/tools/package_portable.ps1 -BinaryName grancypher_qt.exe`。
 安装版复用同一份运行文件：`./harness/tools/package_installer.ps1 -RuntimeDirectory <便携版目录>`，需要 Inno Setup 6。
+
+安装向导沿用首次启动界面的蓝天飞艇插画、品牌图标与蓝色标题，提供中英文文案。
+版本号统一读取 `grancypher/core/update_check.h`，两种发行包均附带 SHA-256 校验文件。
 
 Grancypher 的重写工程：以**预编译 CEF / Chromium** 为内核，重做一个面向《碧蓝幻想》的 Windows 桌面游戏浏览器。
 

@@ -74,7 +74,14 @@ if($Mode -eq 'list') {''')
         choose('#de4a81', False)
         ui('invoke', '应用')
         assert saved() == '#88aee0'
+        settings_hwnd = next(w['hwnd'] for w in top_level_windows(process.pid) if w['title'] == '设置')
+        before_preview = capture_composed(settings_hwnd).convert('RGB')
         choose('#18c7b2')
+        preview_image = capture_composed(settings_hwnd).convert('RGB')
+        preview_image.save(run / 'before-apply-preview.png')
+        from PIL import ImageChops
+        footer = (0, max(0, preview_image.height - 90), preview_image.width, preview_image.height)
+        assert ImageChops.difference(before_preview.crop(footer), preview_image.crop(footer)).getbbox(), 'Accent preview did not update the settings footer before Apply'
         assert saved() == '#88aee0', 'Color selection must wait for Apply'
         ui('invoke', '应用')
         wait_for(lambda: saved() == '#18c7b2')

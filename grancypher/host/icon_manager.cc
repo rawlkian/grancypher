@@ -94,7 +94,9 @@ void ClearLayout(QVBoxLayout* layout) {
 IconManagerWindow::IconManagerWindow(AppSettings* settings,
                                      IconManagerCallbacks callbacks,
                                      QWidget* parent)
-    : ElaDialog(parent), settings_(settings), callbacks_(std::move(callbacks)) {
+    : ElaDialog(parent), live_settings_(settings), callbacks_(std::move(callbacks)) {
+  if (settings) draft_ = *settings;
+  settings_ = &draft_;
   setWindowTitle(QString::fromUtf8("Grancypher · 图标管理"));
   setAppBarHeight(30);
   // Separate scrollable columns keep every row usable at small window sizes.
@@ -196,18 +198,28 @@ void IconManagerWindow::BuildUi() {
   navigation_rows_ = add_group(QString::fromUtf8("导航区"), static_cast<int>(KnownIds(SidebarSection::kNavigation).size()));
   tool_rows_ = add_group(QString::fromUtf8("工具区"), static_cast<int>(KnownIds(SidebarSection::kTools).size()));
   auto* footer = new QHBoxLayout;
-  auto* status = new ElaText(QString::fromUtf8("修改即时保存，也可以直接拖动侧栏图标排序。"), 11, this);
+  auto* status = new ElaText(QString::fromUtf8("点击保存后生效；取消或关闭将放弃本次修改。"), 11, this);
   status->setTextStyle(ElaTextType::Caption);
   status->setIsWrapAnywhere(true);
   footer->addWidget(status, 1);
-  auto* close = new ElaPushButton(QString::fromUtf8("关闭"), this);
-  close->setMinimumWidth(84);
-  footer->addWidget(close);
+  auto* cancel = new ElaPushButton(QString::fromUtf8("取消"), this);
+  auto* save = new ElaPushButton(QString::fromUtf8("保存"), this);
+  for (auto* button : {cancel, save}) {
+    button->setMinimumWidth(84);
+    footer->addWidget(button);
+  }
+  save->setProperty("skyboundPrimary", true);
+  save->setDefault(true);
   root->addLayout(footer);
-  QObject::connect(close, &QAbstractButton::clicked, this, &QDialog::accept);
+  QObject::connect(cancel, &QAbstractButton::clicked, this, &QDialog::reject);
+  QObject::connect(save, &QAbstractButton::clicked, this, [this] { Save(); });
 }
 
-void IconManagerWindow::Reload() { RebuildRows(); }
+void IconManagerWindow::Reload() {
+  if (isVisible()) return;
+  if (live_settings_) draft_ = *live_settings_;
+  RebuildRows();
+}
 
 void IconManagerWindow::RebuildRows() {
   if (navigation_rows_ == nullptr || tool_rows_ == nullptr) {
@@ -324,7 +336,7 @@ void IconManagerWindow::ToggleHidden(const std::string& id, bool hidden) {
   } else {
     return;
   }
-  PersistAndApply();
+  RebuildRows();
 }
 
 void IconManagerWindow::Move(const std::string& id, int delta) {
@@ -358,22 +370,33 @@ void IconManagerWindow::Move(const std::string& id, int delta) {
     }
   }
   stored = std::move(merged);
-  PersistAndApply();
+  RebuildRows();
 }
 
-void IconManagerWindow::PersistAndApply() {
-  RebuildRows();
+void IconManagerWindow::Save() {
+  if (!live_settings_) return;
+  const auto old_tools = live_settings_->tool_order;
+  const auto old_navigation = live_settings_->navigation_order;
+  const auto old_hidden = live_settings_->hidden_tools;
+  live_settings_->tool_order = draft_.tool_order;
+  live_settings_->navigation_order = draft_.navigation_order;
+  live_settings_->hidden_tools = draft_.hidden_tools;
   if (callbacks_.save_settings) {
     QString error;
     if (!callbacks_.save_settings(&error)) {
+      live_settings_->tool_order = old_tools;
+      live_settings_->navigation_order = old_navigation;
+      live_settings_->hidden_tools = old_hidden;
       ElaMessageBar::warning(ElaMessageBarType::TopRight,
                              QString::fromUtf8("图标管理"),
                              QString::fromUtf8("保存失败：") + error, 5000, this);
+      return;
     }
   }
   if (callbacks_.apply) {
     callbacks_.apply();
   }
+  accept();
 }
 
 std::vector<std::string> IconManagerWindow::NormalizedOrder(

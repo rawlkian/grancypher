@@ -152,7 +152,9 @@ class AccentColorPreview : public QWidget {
   QColor original_, current_;
 };
 
-inline QColor ShowAccentColorDialog(const QColor& initial, QWidget* parent) {
+inline QColor ShowAccentColorDialog(
+    const QColor& initial, QWidget* parent,
+    std::function<void(const QColor&)> live_preview = {}) {
   ShellDialog dialog(parent);
   dialog.setWindowTitle(QString::fromUtf8("自定义强调色"));
   dialog.setIsFixedSize(true);
@@ -217,6 +219,7 @@ inline QColor ShowAccentColorDialog(const QColor& initial, QWidget* parent) {
       hex->setText(color.name());
     }
     accept->setEnabled(hex->hasAcceptableInput());
+    if (live_preview) live_preview(color);
   };
   sync(selected, true);
   plane->changed = [&](const QColor& color) { sync(color, true); };
@@ -235,7 +238,9 @@ inline QColor ShowAccentColorDialog(const QColor& initial, QWidget* parent) {
   });
   QObject::connect(cancel, &QAbstractButton::clicked, &dialog, &QDialog::reject);
   QObject::connect(accept, &QAbstractButton::clicked, &dialog, &QDialog::accept);
-  return dialog.exec() == QDialog::Accepted ? selected : QColor();
+  if (dialog.exec() == QDialog::Accepted) return selected;
+  if (live_preview) live_preview(initial);
+  return QColor();
 }
 
 }  // namespace grancypher

@@ -7,7 +7,7 @@ Starts the Qt host against a local fixture and checks:
   * clicking '+' opens the add-bookmark dialog;
   * dragging a bookmark below the next one persists the new order;
   * the tools menu's icon manager opens as its own window, and toggling a
-    checkbox / pressing the down arrow writes HiddenTools / order to
+    checkbox / pressing the down arrow stages HiddenTools / order, then Save writes
     settings.json.
 
 Screenshots of the main window and the icon manager are written to
@@ -279,34 +279,27 @@ def main():
             manager_image.save(out / "verify_icons_manager.png")
             print("icon manager screenshot:", out / "verify_icons_manager.png")
 
-            # Toggle the first navigation checkbox: scan down the navigation
-            # card until HiddenTools changes. Coordinates are DIP.
+            # Edits stay in a draft until Save is clicked.
             saved = profile / "settings.json"
-            hidden_before = (read_json(saved) or {}).get("HiddenTools", [])
-            assert hidden_before == [], hidden_before
-            hit = None
-            for y in range(118, 260, 4):
-                post_click(manager, round(90 * scale), round(y * scale))
-                time.sleep(0.25)
-                hidden = (read_json(saved) or {}).get("HiddenTools") or []
-                if hidden:
-                    hit = (y, hidden)
-                    break
-            assert hit, "checkbox click did not write HiddenTools"
-            print("checkbox toggled:", hit)
-
-            # Down arrow on the first row: back swaps with forward, and the
-            # unknown boss-key from the config is kept at the tail.
-            post_click(manager, round(408 * scale), round(hit[0] * scale))
-            time.sleep(0.5)
-            order = (read_json(saved) or {}).get("NavigationOrder") or []
-            print("navigation order after down:", order)
+            before = read_json(saved)
+            assert (before or {}).get("HiddenTools", []) == []
+            post_click(manager, round(43 * scale), round(168 * scale))
+            time.sleep(0.4)
+            post_click(manager, round(353 * scale), round(168 * scale))
+            time.sleep(0.4)
+            assert read_json(saved) == before, "draft changed settings on disk"
+            rect = wintypes.RECT()
+            ctypes.windll.user32.GetClientRect(wintypes.HWND(manager), ctypes.byref(rect))
+            post_click(manager, rect.right - round(62 * scale),
+                       rect.bottom - round(32 * scale))
+            wait_for(lambda: find_window(process.pid, "图标管理") is None, timeout=10)
+            actual = read_json(saved)
+            assert actual.get("HiddenTools") == ["navigation:back"], actual
+            order = actual.get("NavigationOrder", [])
             assert order[:2] == ["navigation:forward", "navigation:back"], order
             assert order[-1] == "navigation:boss-key", order
-            print("down arrow reorder saved OK")
+            print("checkbox and arrow edits saved only on Save: PASS")
 
-            post_mouse(manager, WM_CLOSE, 0, 0, 0)
-            time.sleep(0.4)
             close_window(process.pid)
             assert process.wait(timeout=20) == 0
             print("PASS")

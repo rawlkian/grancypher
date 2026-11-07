@@ -2195,7 +2195,7 @@ void ShellWindow::Build() {
   // `chrome.action.openPopup()` 返回成功但只多出一个空白窗口，
   // `chrome.sidePanel.open()` 什么都不建。
   //
-  // Action popups float; the shared side panel occupies the main layout's right edge.
+  // Action popups float; the shared side panel sits to the right of the game panes.
   ext_popup = new grancypher::ExtensionView(
       page, grancypher::ExtensionView::Kind::kPopup);
   ext_side = new grancypher::ExtensionView(
@@ -2542,7 +2542,7 @@ void ShellWindow::Build() {
   // 靠左还是靠右，全部由 settings 决定，实现在 host/nav_rail.cc。
   // 这里只负责往段里塞按钮，以及把「拖动分隔条」的结果写回 settings.json。
   rail = new grancypher::NavRail(center);
-  body->insertWidget(body->indexOf(ext_side), rail);
+  body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
 
   // Closing extension content hides the embedded panel and restores game space.
   ext_side->SetClosedHandler([] {
@@ -3453,10 +3453,10 @@ void ShellWindow::Build() {
     split->SetSidebarOnLeft(settings.sidebar_on_left);
     // 左右切换：QBoxLayout 里换一下插入位置就行，不用重建控件。
     //
-    // The extension panel always remains last; the rail can sit on either
-    // side of the game panes without moving the extension panel outside.
+    // Keep the rail at the outer edge, including when both it and the
+    // extension panel are on the right: game panes, extension panel, rail.
     body->removeWidget(rail);
-    body->insertWidget(settings.sidebar_on_left ? 0 : body->indexOf(ext_side), rail);
+    body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
     window.setMinimumWidth(settings.sidebar_width + kMinGameWidth + 2);
   };
 
@@ -3508,8 +3508,7 @@ void ShellWindow::Build() {
 
   apply_sidebar();
 
-  // 图标管理（B6）：从工具区菜单打开的独立窗口。改完立刻写盘并重排竖栏，
-  // 不走设置页的「应用 / 确定」路径——它不是一个设置页。
+  // 图标管理独立维护草稿，点击保存后写盘并重排竖栏。
   open_icon_manager = [&] {
     if (icon_manager == nullptr) {
       grancypher::IconManagerCallbacks callbacks;

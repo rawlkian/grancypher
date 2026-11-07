@@ -11,8 +11,7 @@
 // 窗口，这里照做——菜单 →「图标管理…」。
 //
 // 数据仍然只有一份：`ToolOrder` / `NavigationOrder` / `HiddenTools`。
-// 竖栏上直接拖动图标、这里的上下箭头，改的都是同一组列表；改完立刻写盘
-// 并重排竖栏，不需要重启，也不需要点「应用」。
+// 窗口中的修改暂存在草稿，保存成功后重排竖栏；取消或关闭会丢弃草稿。
 
 #ifndef GRANCYPHER_HOST_ICON_MANAGER_H_
 #define GRANCYPHER_HOST_ICON_MANAGER_H_
@@ -66,7 +65,7 @@ class IconManagerWindow : public ElaDialog {
   void ToggleHidden(const std::string& id, bool hidden);
   // |delta| 为 -1 上移、+1 下移；只在本段内交换。
   void Move(const std::string& id, int delta);
-  void PersistAndApply();
+  void Save();
   std::vector<std::string> NormalizedOrder(SidebarSection section) const;
   std::vector<std::string> KnownIds(SidebarSection section) const;
   bool IsHidden(const std::string& id) const;
@@ -74,6 +73,8 @@ class IconManagerWindow : public ElaDialog {
   void UpdateRowState();
 
   AppSettings* settings_ = nullptr;
+  AppSettings* live_settings_ = nullptr;
+  AppSettings draft_;
   IconManagerCallbacks callbacks_;
   QVBoxLayout* navigation_rows_ = nullptr;
   QVBoxLayout* tool_rows_ = nullptr;

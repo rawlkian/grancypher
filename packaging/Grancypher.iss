@@ -42,14 +42,14 @@ CreateUninstallRegKey=not IsSmokeTest
 Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
-chinesesimp.WelcomeLabel1=欢迎登舰，启航天际
-chinesesimp.WelcomeLabel2=欢迎使用 Grancypher。%n%n安装向导将为您准备专属的《碧蓝幻想》桌面浏览器。%n%n点击“下一步”，选择安装位置并准备启航。
-chinesesimp.FinishedHeadingLabel=Grancypher 已准备就绪
-chinesesimp.FinishedLabel=安装完成。愿每一次启航，都通往新的天空。%n%n点击“完成”退出安装向导。
-english.WelcomeLabel1=Welcome aboard Grancypher
-english.WelcomeLabel2=Your journey through the skies begins here.%n%nSetup will install Grancypher, your desktop browser for Granblue Fantasy.%n%nClick Next to choose where your voyage begins.
-english.FinishedHeadingLabel=Ready to set sail
-english.FinishedLabel=Grancypher is ready. A new sky awaits.%n%nClick Finish to close Setup.
+chinesesimp.WelcomeLabel1=欢迎使用 Grancypher 安装向导
+chinesesimp.WelcomeLabel2=此向导将引导您在计算机上安装 Grancypher。%n%n建议在继续安装前关闭正在运行的 Grancypher。
+chinesesimp.FinishedHeadingLabel=Grancypher 安装完成
+chinesesimp.FinishedLabel=Grancypher 已成功安装到您的计算机。%n%n点击“完成”退出安装向导。
+english.WelcomeLabel1=Welcome to the Grancypher Setup Wizard
+english.WelcomeLabel2=This wizard will guide you through the installation of Grancypher on your computer.%n%nPlease close any running instances of Grancypher before continuing.
+english.FinishedHeadingLabel=Grancypher installation complete
+english.FinishedLabel=Grancypher has been successfully installed on your computer.%n%nClick Finish to exit Setup.
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 [Files]

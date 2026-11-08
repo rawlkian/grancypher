@@ -143,10 +143,18 @@ class WelcomeWindow : public ShellDialog {
     language_->setFont(body_font);language_->setFixedHeight(32);language_->setFixedWidth(124);
     step_label_->setStyleSheet(QString("color:%1;").arg(ui::Role(ElaThemeType::BasicTextNoFocus).name()));
     title_=new QLabel(right);QFont heading=body_font;heading.setPixelSize(22);heading.setWeight(QFont::DemiBold);title_->setFont(heading);title_->setWordWrap(true);column->addWidget(title_);
-    subtitle_=new QLabel(right);subtitle_->setWordWrap(true);subtitle_->setStyleSheet("color:#81949f;");column->addWidget(subtitle_);
+    subtitle_=new QLabel(right);subtitle_->setWordWrap(true);column->addWidget(subtitle_);
     pages_=new QStackedWidget(right);pages_->setStyleSheet("QStackedWidget{background:transparent;}");column->addWidget(pages_,1);
     BuildIntro();BuildStorage();BuildOptions();BuildReview();
-    status_=new QLabel(right);status_->setObjectName("welcomeStatus");status_->setWordWrap(true);status_->setStyleSheet("color:#cd6574;");column->addWidget(status_);
+    status_=new QLabel(right);status_->setObjectName("welcomeStatus");status_->setWordWrap(true);column->addWidget(status_);
+    const auto refresh_text = [this] {
+      for (auto* label : {step_label_, subtitle_})
+        label->setStyleSheet(QString("color:%1;background:transparent;").arg(ui::Role(ElaThemeType::BasicTextNoFocus).name()));
+      status_->setStyleSheet(QString("color:%1;background:transparent;").arg(ui::Role(ElaThemeType::StatusDanger).name()));
+    };
+    refresh_text();
+    ui::AttachAccentChangedHook(this, refresh_text);
+    connect(eTheme, &ElaTheme::themeModeChanged, this, refresh_text);
     auto* footer=new QHBoxLayout;
     back_=new ElaPushButton(Tr("上一步"),right);back_->setObjectName("welcomeBack");back_->setProperty("_grancypher_i18n_text",QString::fromUtf8("上一步"));footer->addWidget(back_);
     footer->addStretch();next_=new ElaPushButton(right);next_->setObjectName("welcomeNext");next_->setProperty("skyboundPrimary",true);next_->setDefault(true);next_->setMinimumWidth(132);footer->addWidget(next_);column->addLayout(footer);
@@ -193,7 +201,12 @@ class WelcomeWindow : public ShellDialog {
   }
   QLabel* Label(QVBoxLayout* layout,const char* source,bool heading=false) {
     auto* label=new QLabel(Tr(source),this);label->setProperty("_grancypher_i18n_text",QString::fromUtf8(source));label->setWordWrap(true);
-    label->setStyleSheet(QString("QLabel{color:%1;background:transparent;}").arg(ui::Role(heading?ElaThemeType::BasicText:ElaThemeType::BasicTextNoFocus).name()));
+    const auto refresh = [label, heading] {
+      label->setStyleSheet(QString("QLabel{color:%1;background:transparent;}").arg(ui::Role(heading?ElaThemeType::BasicText:ElaThemeType::BasicTextNoFocus).name()));
+    };
+    refresh();
+    ui::AttachAccentChangedHook(label, refresh);
+    connect(eTheme, &ElaTheme::themeModeChanged, label, refresh);
     QFont f=font();f.setPixelSize(heading?14:13);f.setWeight(heading?QFont::DemiBold:QFont::Normal);label->setFont(f);
     layout->addWidget(label);return label;
   }
@@ -206,10 +219,15 @@ class WelcomeWindow : public ShellDialog {
   }
   QVBoxLayout* Card(QVBoxLayout* page) {
     auto* card=new QWidget(this);card->setObjectName("welcomeCard");
-    QColor fill=ui::Role(ElaThemeType::BasicBase);fill.setAlpha(ui::Dark()?115:150);
-    QColor line=ui::Role(ElaThemeType::BasicBorder);line.setAlpha(55);
-    card->setStyleSheet(QString("QWidget#welcomeCard{background:%1;border:1px solid %2;border-radius:14px;}")
-      .arg(fill.name(QColor::HexArgb),line.name(QColor::HexArgb)));
+    const auto refresh = [card] {
+      QColor fill=ui::Role(ElaThemeType::BasicBase);fill.setAlpha(ui::Dark()?115:150);
+      QColor line=ui::Role(ElaThemeType::BasicBorder);line.setAlpha(55);
+      card->setStyleSheet(QString("QWidget#welcomeCard{background:%1;border:1px solid %2;border-radius:14px;}")
+        .arg(fill.name(QColor::HexArgb),line.name(QColor::HexArgb)));
+    };
+    refresh();
+    ui::AttachAccentChangedHook(card, refresh);
+    connect(eTheme, &ElaTheme::themeModeChanged, card, refresh);
     auto* layout=new QVBoxLayout(card);layout->setContentsMargins(18,16,18,16);layout->setSpacing(10);page->addWidget(card);return layout;
   }
   void BuildIntro() {

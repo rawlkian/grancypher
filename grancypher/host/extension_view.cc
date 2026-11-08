@@ -1,7 +1,6 @@
 // Copyright 2026 Grancypher. All rights reserved.
 
 #include "grancypher/host/extension_view.h"
-#include "grancypher/host/bookmark_dock_span.h"
 
 #include <algorithm>
 
@@ -100,7 +99,6 @@ ExtensionView::ExtensionView(QWidget* parent, Kind kind)
     installEventFilter(this);
   }
   BuildUi();
-  if (kind_ == Kind::kPopup && parent) new BookmarkDockAvoider(this, parent->window());
 }
 
 ExtensionView::~ExtensionView() {
@@ -203,6 +201,13 @@ void ExtensionView::BuildUi() {
                    ElaThemeColor(ElaTheme::getInstance()->getThemeMode(),
                                  PopupBase));
   content_->setPalette(palette);
+  const auto refresh_content = [this] {
+    QPalette colors = content_->palette();
+    colors.setColor(QPalette::Window, ui::Role(ElaThemeType::PopupBase));
+    content_->setPalette(colors);
+  };
+  QObject::connect(eTheme, &ElaTheme::themeModeChanged, content_, refresh_content);
+  ui::AttachAccentChangedHook(content_, refresh_content);
   content_->installEventFilter(this);
   column->addWidget(content_, 1);
 

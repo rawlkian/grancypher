@@ -44,6 +44,7 @@ ExtensionManagerWindow::ExtensionManagerWindow(
   viewport_->installEventFilter(this);
   layout->addWidget(viewport_);
   connect(eTheme, &ElaTheme::themeModeChanged, this, [this] { ApplyTheme(); });
+  ui::AttachAccentChangedHook(this, [this] { ApplyTheme(); });
   auto* pin_timer = new QTimer(this);
   connect(pin_timer, &QTimer::timeout, this, [this] {
     if (browser_ && PinnedState() != pinned_state_) ApplyTheme();

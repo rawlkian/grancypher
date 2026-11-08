@@ -20,6 +20,7 @@ ElaLineEdit::ElaLineEdit(QWidget* parent)
 {
     Q_D(ElaLineEdit);
     d->q_ptr = this;
+    d->setParent(this);
     setObjectName("ElaLineEdit");
     setFixedHeight(35);
     d->_themeMode = eTheme->getThemeMode();
@@ -72,14 +73,16 @@ void ElaLineEdit::focusInEvent(QFocusEvent* event)
         {
             setClearButtonEnabled(true);
         }
-        QPropertyAnimation* markAnimation = new QPropertyAnimation(d, "pExpandMarkWidth");
+        for (auto* active : d->findChildren<QPropertyAnimation*>()) active->stop();
+        QPropertyAnimation* markAnimation = new QPropertyAnimation(d, "pExpandMarkWidth", d);
         connect(markAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
             update();
         });
         markAnimation->setDuration(300);
         markAnimation->setEasingCurve(QEasingCurve::InOutSine);
         markAnimation->setStartValue(d->_pExpandMarkWidth);
-        markAnimation->setEndValue(width() / 2 - d->_pBorderRadius / 2);
+        // Store focus progress, not the width before the dialog layout settles.
+        markAnimation->setEndValue(1.0);
         markAnimation->start(QAbstractAnimation::DeleteWhenStopped);
     }
     QLineEdit::focusInEvent(event);
@@ -95,7 +98,8 @@ void ElaLineEdit::focusOutEvent(QFocusEvent* event)
         {
             setClearButtonEnabled(false);
         }
-        QPropertyAnimation* markAnimation = new QPropertyAnimation(d, "pExpandMarkWidth");
+        for (auto* active : d->findChildren<QPropertyAnimation*>()) active->stop();
+        QPropertyAnimation* markAnimation = new QPropertyAnimation(d, "pExpandMarkWidth", d);
         connect(markAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
             update();
         });
@@ -122,7 +126,8 @@ void ElaLineEdit::paintEvent(QPaintEvent* event)
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(ElaThemeColor(d->_themeMode, PrimaryNormal));
-    painter.drawRoundedRect(QRectF(width() / 2 - d->_pExpandMarkWidth, height() - 2.5, d->_pExpandMarkWidth * 2, 2.5), 2, 2);
+    const qreal markWidth = d->_pExpandMarkWidth * (width() / 2.0 - d->_pBorderRadius / 2.0);
+    painter.drawRoundedRect(QRectF(width() / 2.0 - markWidth, height() - 2.5, markWidth * 2, 2.5), 2, 2);
     painter.restore();
 }
 

@@ -28,7 +28,7 @@ constexpr const char* kBookmarkBarModeNames[] = {"Integrated", "Floating",
                                                  "Top", "Bottom"};
 constexpr const char* kBookmarkFloatSideNames[] = {"Opposite", "Left",
                                                    "Right"};
-constexpr const char* kBookmarkFloatDisplayNames[] = {"Icons", "Full"};
+constexpr const char* kBookmarkFloatDisplayNames[] = {"Icons", "Full", "IconsOnly"};
 constexpr const char* kColorModeNames[] = {"Light", "Dark", "System"};
 constexpr const char* kAppLanguageNames[] = {"SimplifiedChinese",
                                              "TraditionalChinese", "English",

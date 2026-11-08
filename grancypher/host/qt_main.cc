@@ -164,6 +164,7 @@
 #include "grancypher/host/extension_panel.h"
 #include "grancypher/host/extension_view.h"
 #include "grancypher/host/floating_bookmarks.h"
+#include <QtCore/QAbstractNativeEventFilter>
 #include "grancypher/host/game_fit_math.h"
 #include "grancypher/host/global_hotkey.h"
 #include "grancypher/host/host_log.h"
@@ -647,21 +648,39 @@ class PopupDismissWatcher : public QObject {
 //
 // 不用 Q_OBJECT：只需要重写 eventFilter，不需要信号槽，加了反而要往
 // build_qt.sh 的 HOST_MOC_HEADERS 里多登记一行。
-class WindowFollower : public QObject {
+class WindowFollower : public QObject, public QAbstractNativeEventFilter {
  public:
-  WindowFollower(QWidget* target, std::function<void()> callback)
-      : QObject(target), target_(target), callback_(std::move(callback)) {
+  WindowFollower(QWidget* target, std::function<void()> callback, std::function<void()> follow_native)
+      : QObject(target), target_(target), callback_(std::move(callback)), follow_native_(std::move(follow_native)) {
     if (target_ != nullptr) {
       target_->installEventFilter(this);
     }
+    qApp->installNativeEventFilter(this);
+  }
+  ~WindowFollower() override { qApp->removeNativeEventFilter(this); }
+  bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override {
+    auto* msg = static_cast<MSG*>(message);
+    if (!following_ && target_ && msg->hwnd == reinterpret_cast<HWND>(target_->internalWinId()) &&
+        msg->message == WM_WINDOWPOSCHANGED && follow_native_) {
+      following_ = true;
+      follow_native_();
+      following_ = false;
+    }
+    return false;
   }
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override {
     if (watched == target_ && callback_ != nullptr &&
-        (event->type() == QEvent::Move || event->type() == QEvent::Resize ||
+        (event->type() == QEvent::Resize ||
          event->type() == QEvent::Show)) {
-      callback_();
+      if (!pending_) {
+        pending_ = true;
+        QTimer::singleShot(0, this, [this] {
+          pending_ = false;
+          callback_();
+        });
+      }
     }
     return QObject::eventFilter(watched, event);
   }
@@ -669,6 +688,9 @@ class WindowFollower : public QObject {
  private:
   QWidget* target_ = nullptr;
   std::function<void()> callback_;
+  std::function<void()> follow_native_;
+  bool pending_ = false;
+  bool following_ = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -1526,6 +1548,20 @@ QString QuickAccessTip(const grancypher::AppSettings& settings) {
 // 一份，通过构造函数传引用进来。
 //
 // 成员名刻意和原来的局部变量保持一致，构建代码因此可以原样搬进来。
+// Main and auxiliary windows must use the same theme tint and material strength.
+// ElaWindow's default material path clears to transparent without applying either.
+class MainSurfaceWindow : public ElaWindow {
+ protected:
+  void paintEvent(QPaintEvent* event) override {
+    if (grancypher::ui::MaterialActive(this)) {
+      QPainter painter(this);
+      grancypher::ui::PaintWindowBackdrop(painter, rect());
+      return;
+    }
+    ElaWindow::paintEvent(event);
+  }
+};
+
 struct ShellWindow {
   struct ShellUiState {
     bool address_bar_visible = true;
@@ -1738,7 +1774,7 @@ struct ShellWindow {
   grancypher::ShellWindowCallbacks callbacks;
 
   grancypher::WindowGeometry geometry;
-  ElaWindow window;
+  MainSurfaceWindow window;
   QWidget* page = nullptr;
   QVBoxLayout* outer = nullptr;
   QWidget* center = nullptr;
@@ -1832,7 +1868,7 @@ struct ShellWindow {
   std::function<void()> reset_update_entry;
   std::function<void()> show_pending_entry;
   std::function<void()> begin_update_download;
-  std::function<void()> run_update_check;
+  std::function<void(bool)> run_update_check;
   std::function<void(bool)> persist_split_flag;
   std::function<bool()> open_secondary_pane;
   std::function<void()> close_secondary_pane;
@@ -3010,10 +3046,11 @@ void ShellWindow::Build() {
                (settings.window_always_on_top ? "开" : "关"));
       });
   apply_always_on_top = [&] {
-    ::SetWindowPos(reinterpret_cast<HWND>(window.winId()),
-                   settings.window_always_on_top ? HWND_TOPMOST
-                                                 : HWND_NOTOPMOST,
-                   0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+    const bool topmost = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    if (topmost != settings.window_always_on_top)
+      ::SetWindowPos(hwnd, settings.window_always_on_top ? HWND_TOPMOST : HWND_NOTOPMOST,
+                     0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     update_pin_state();
     // 设置窗口开着时也一起跟着切（非模态，两个窗口可以同时操作）。
     if (settings_dialog != nullptr) {
@@ -3335,6 +3372,7 @@ void ShellWindow::Build() {
     };
     QObject::connect(menu, &QMenu::aboutToShow, menu, compact_style);
     QObject::connect(eTheme, &ElaTheme::themeModeChanged, menu, compact_style);
+    grancypher::ui::AttachAccentChangedHook(menu, compact_style);
     QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
     auto* header = new QWidget(menu);
     auto* heading = new QHBoxLayout(header);
@@ -3765,6 +3803,7 @@ void ShellWindow::Build() {
     const bool integrated =
         mode == grancypher::BookmarkBarMode::kIntegrated;
     rail_bookmarks->SetShowItems(integrated);
+    rail_bookmarks->SetDragReorderEnabled(settings.bookmark_drag_reorder_enabled);
     rail_bookmarks->Reload();
     // 非聚合模式整段消失：书签栏 / 悬浮栏已经显示同一批书签，侧栏再留
     // 一颗星标（或一条空段）只会让人以为布局错了。
@@ -3795,14 +3834,14 @@ void ShellWindow::Build() {
               if (floating != nullptr && floating->isVisible()) {
                 floating->Reposition();
               }
-            });
+            }, [&] { if (floating) floating->FollowOwnerNative(); });
         // A5：悬浮书签栏也跟着主窗口透明度（旧版同样刷这扇窗）。
         grancypher::TrackWindowOpacity(floating);
         grancypher::ApplyWindowOpacity(floating, settings.window_opacity);
       }
       floating->Reload();
-      floating->show();
-      floating->raise();
+      if (!floating->isVisible()) floating->show();
+      floating->SetAlwaysOnTop(settings.window_always_on_top);
     } else if (floating != nullptr) {
       floating->hide();
       window.setProperty("GrancypherBookmarkDockSpan", QRect());
@@ -3860,16 +3899,14 @@ void ShellWindow::Build() {
   grancypher::ui::PolishPopupMenu(&menu);
 
   icons_action = menu.addAction(QString::fromUtf8("图标管理…"));
-  menu.addSeparator();
-  // K1：检查更新。语义与设置页那行提示一致——「有新版本时在菜单里提示，
-  // 不自动下载」。旧版是启动弹 ContentDialog；外壳把完整入口放在「关于」
-  // 窗口（K4），菜单这里保留快捷入口，不打断游戏。
-  update_action = menu.addAction(QString::fromUtf8("检查更新"));
+  // Update commands remain available to startup checks and the About window,
+  // without adding a second update entry to the More menu.
+  update_action = new QAction(QString::fromUtf8("检查更新"), &window);
   skip_update_action =
-      menu.addAction(QString::fromUtf8("跳过此版本"));
+      new QAction(QString::fromUtf8("跳过此版本"), &window);
   skip_update_action->setVisible(false);
   release_page_action =
-      menu.addAction(QString::fromUtf8("查看发布说明"));
+      new QAction(QString::fromUtf8("查看发布说明"), &window);
   release_page_action->setVisible(false);
   menu.addSeparator();
   theme_action = menu.addAction(QString::fromUtf8("切换明暗主题"));
@@ -3918,6 +3955,10 @@ void ShellWindow::Build() {
                              ? ElaSkybound::Mode::Dusk
                              : ElaSkybound::Mode::Dawn);
   });
+  // Isolated UI probes can exercise the same menu action without global input.
+  if (qEnvironmentVariableIsSet("GRANCYPHER_THEME_TOGGLE_TEST")) {
+    QTimer::singleShot(6000, &window, [this] { theme_action->trigger(); });
+  }
   // 菜单弹出时刷新 Debug 项：标记文件可能被手动删除，或另一个实例刚改过。
   QObject::connect(&menu, &QMenu::aboutToShow, &window, [this] {
     debug_action->setText(QString::fromUtf8(
@@ -4177,27 +4218,31 @@ void ShellWindow::Build() {
         });
   };
 
-  run_update_check = [&] {
+  run_update_check = [&](bool manual) {
     if (update_service->busy()) {
       return;
     }
     update_action->setEnabled(false);
     update_action->setText(QString::fromUtf8("正在检查更新…"));
-    update_service->CheckAsync([&](grancypher::UpdateCheckResult result) {
+    update_service->CheckAsync([&, manual](grancypher::UpdateCheckResult result) {
       update_action->setEnabled(true);
       if (result.status == grancypher::UpdateCheckResult::Status::kFailed) {
-        // 失败原因已由 UpdateService 记进日志，这里只恢复菜单项。
+        // 启动检查保持安静，手动检查必须反馈失败原因。
+        if (manual) QMessageBox::warning(&window, grancypher::Tr("检查更新"),
+            grancypher::Tr("检查更新失败：") + QString::fromStdString(result.error));
         update_action->setText(QString::fromUtf8("检查更新"));
         return;
       }
       if (result.status ==
           grancypher::UpdateCheckResult::Status::kNoUpdate) {
         reset_update_entry();
+        if (manual) QMessageBox::information(&window, grancypher::Tr("检查更新"),
+            grancypher::Tr("当前已是最新版本。"));
         return;
       }
       const std::string version =
           grancypher::FormatAppVersion(result.release.version);
-      if (grancypher::IsSkippedUpdate(
+      if (!manual && grancypher::IsSkippedUpdate(
               settings.skipped_startup_update_version, result.release.version)) {
         LogApp("检查更新：新版本 " + version + " 已被用户跳过");
         reset_update_entry();
@@ -4208,6 +4253,18 @@ void ShellWindow::Build() {
       show_pending_entry();
       LogApp("检查更新：提示新版本 " + version +
              (pending_release.has_asset ? "（可下载）" : "（无匹配资产）"));
+      if (manual) {
+        QMessageBox prompt(&window);
+        prompt.setWindowTitle(grancypher::Tr("检查更新"));
+        prompt.setText(update_action->text());
+        auto* proceed = prompt.addButton(update_action->text(), QMessageBox::AcceptRole);
+        prompt.addButton(grancypher::Tr("稍后"), QMessageBox::RejectRole);
+        prompt.exec();
+        if (prompt.clickedButton() == proceed) {
+          if (pending_release.has_asset) begin_update_download();
+          else navigate(pending_release.page_url);
+        }
+      }
       if ((update_test_mode == "download" || update_test_mode == "apply") &&
           !debug_auto_triggered) {
         debug_auto_triggered = true;
@@ -4227,7 +4284,7 @@ void ShellWindow::Build() {
       return;
     }
     LogApp("菜单：检查更新");
-    run_update_check();
+    run_update_check(true);
   });
 
   // K4：「关于 Grancypher」窗口。和旧版一样单实例：已开着就置顶激活，
@@ -4307,10 +4364,10 @@ void ShellWindow::Build() {
 
   // 启动检查（设置项默认开）。推迟一点，先让首屏和小图标出来。
   if (settings.check_for_updates_on_startup || update_test_mode == "download" ||
-      update_test_mode == "apply") {
+      update_test_mode == "apply" || update_test_mode == "manual") {
     QTimer::singleShot(3000, &window, [&] {
       LogApp("启动检查更新");
-      run_update_check();
+      run_update_check(update_test_mode == "manual");
     });
   }
   // 无鼠标环境下验证「跳过此版本」落盘。
@@ -4355,6 +4412,10 @@ void ShellWindow::Build() {
   window.show();
   // Restore z-order after Qt has completed its native show operation.
   if (apply_always_on_top) apply_always_on_top();
+  // Native frame setup and topmost flags can recreate the owner's HWND and
+  // hide owned tool windows. Build the floating layout against the final frame.
+  if (settings.bookmark_bar_mode == grancypher::BookmarkBarMode::kFloating)
+    apply_bookmark_bar();
   // 先让 Qt 跑完首次布局，viewport 才有真实尺寸——内核窗口的初始 bounds
   // 就从这里来，早一步拿到的是 0x0。
   QCoreApplication::processEvents();

@@ -6,6 +6,10 @@
 #include "grancypher/host/bookmark_bar.h"
 #include <QtCore/QMimeData>
 #include <QtGui/QDrag>
+#include <QtGui/QDragEnterEvent>
+#include <QtGui/QDragMoveEvent>
+#include <QtGui/QDragLeaveEvent>
+#include <QtGui/QDropEvent>
 
 #include <windows.h>
 
@@ -85,6 +89,7 @@ QString CompactTitle(const QString& title, const QFont& font, double max_width) 
 }  // namespace
 
 BookmarkBar::BookmarkBar(QWidget* parent) : QWidget(parent) {
+  setAcceptDrops(true);
   // 不能设 WA_OpaquePaintEvent：paintEvent 故意不铺底色（要和标题栏、竖栏
   // 共用同一块窗口表面），再声明「每个像素我自己画」就等于谁都不画——
   // 纯色模式下 backing store 里这块从没被写过，量出来是 (0,0,0) 一条黑带，
@@ -371,7 +376,7 @@ void BookmarkBar::paintEvent(QPaintEvent* event) {
       } else {
         painter.setBrush(ElaThemeColor(eTheme->getThemeMode(), BasicHover));
       }
-      ElaPaintSoftHighlight(painter, button, painter.brush().color());
+      painter.drawRoundedRect(button, Scaled(kCorner), Scaled(kCorner));
     }
 
     if (item.tool != 0) {
@@ -495,10 +500,8 @@ void BookmarkBar::mouseMoveEvent(QMouseEvent* event) {
   const QPointF point = ClampToBar(event->position());
   const int index = HitTest(point);
   if (index != hover_) {
-    const int previous = hover_;
     hover_ = index;
-    if (previous >= 0) update(VisibleItemRect(previous).adjusted(-3, -3, 3, 3).toAlignedRect());
-    if (hover_ >= 0) update(VisibleItemRect(hover_).adjusted(-3, -3, 3, 3).toAlignedRect());
+    update();
   }
   if (drag_source_ < 0 || !drag_reorder_enabled_) {
     return;
@@ -598,6 +601,48 @@ void BookmarkBar::CommitDrag(int source_index, int target_index,
   } else if (!error.empty()) {
     LogApp("书签重排失败: " + error);
   }
+}
+
+void BookmarkBar::dragEnterEvent(QDragEnterEvent* event) {
+  if (!store_ || !drag_reorder_enabled_ ||
+      !store_->Find(event->mimeData()->text().toStdString())) { event->ignore(); return; }
+  event->setDropAction(Qt::MoveAction); event->accept();
+}
+
+void BookmarkBar::dragMoveEvent(QDragMoveEvent* event) {
+  if (!store_ || !drag_reorder_enabled_ ||
+      !store_->Find(event->mimeData()->text().toStdString())) { event->ignore(); return; }
+  drag_target_ = HitTest(event->position());
+  drag_after_ = drag_target_ >= 0 && event->position().x() > VisibleItemRect(drag_target_).center().x();
+  dragging_ = true;
+  event->setDropAction(Qt::MoveAction); event->accept(); update();
+}
+
+void BookmarkBar::dragLeaveEvent(QDragLeaveEvent* event) {
+  dragging_ = false; drag_target_ = -1; update(); event->accept();
+}
+
+void BookmarkBar::dropEvent(QDropEvent* event) {
+  if (!store_ || !drag_reorder_enabled_) { event->ignore(); return; }
+  const std::string source = event->mimeData()->text().toStdString();
+  const int index = HitTest(event->position());
+  std::string target;
+  bool after = false;
+  if (index >= 0 && items_[index].bookmark) {
+    target = items_[index].bookmark->id;
+    after = event->position().x() > VisibleItemRect(index).center().x();
+  } else if (index < 0) {
+    for (auto it = items_.rbegin(); it != items_.rend(); ++it)
+      if (it->bookmark && it->bookmark->id != source) { target = it->bookmark->id; after = true; break; }
+  }
+  std::string error;
+  const bool changed = store_->MovePinned(source, target, after, &error);
+  dragging_ = false; drag_target_ = -1;
+  if (changed) { Reload(); if (on_changed_) on_changed_(); }
+  if (!error.empty()) LogApp("书签栏拖放失败: " + error);
+  if (changed) { event->setDropAction(Qt::MoveAction); event->accept(); }
+  else event->ignore();
+  update();
 }
 
 void BookmarkBar::ShowFolderMenu(int index) {

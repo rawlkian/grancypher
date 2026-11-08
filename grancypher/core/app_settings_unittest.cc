@@ -61,6 +61,17 @@ class AppSettingsTest : public testing::Test {
   base::ScopedTempDir temp_dir_;
 };
 
+TEST_F(AppSettingsTest, IconsOnlyFloatingDisplaySurvivesSaveAndLoad) {
+  AppSettings settings;
+  settings.bookmark_float_display = BookmarkFloatDisplay::kIconsOnly;
+  const auto path = Path("icons-only.json");
+  std::string error;
+  ASSERT_TRUE(SaveSettings(path, settings, &error)) << error;
+  const auto loaded = LoadSettings(path, &error);
+  ASSERT_TRUE(loaded.has_value()) << error;
+  EXPECT_EQ(BookmarkFloatDisplay::kIconsOnly, loaded->bookmark_float_display);
+}
+
 TEST_F(AppSettingsTest, LoadsLegacySettingsFile) {
   const base::FilePath path = Path("settings.json");
   ASSERT_TRUE(base::WriteFile(path, kLegacySettings));

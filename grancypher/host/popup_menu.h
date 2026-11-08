@@ -48,6 +48,7 @@ inline void PolishPopupMenu(QMenu* popup) {
                  Role(ElaThemeType::BasicTextDisable).name()));
   };
   colors();
+  AttachAccentChangedHook(popup, colors);
   QObject::connect(popup, &QMenu::aboutToShow, popup, colors);
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, popup,
                    [colors] { colors(); });

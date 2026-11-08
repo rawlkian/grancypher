@@ -5,6 +5,10 @@
 #include "grancypher/host/sidebar_bookmarks.h"
 #include <QtCore/QMimeData>
 #include <QtGui/QDrag>
+#include <QtGui/QDragEnterEvent>
+#include <QtGui/QDragMoveEvent>
+#include <QtGui/QDragLeaveEvent>
+#include <QtGui/QDropEvent>
 
 #include <windows.h>
 
@@ -81,6 +85,7 @@ QString LabelOf(const Bookmark& bookmark) {
 }  // namespace
 
 SidebarBookmarks::SidebarBookmarks(QWidget* parent) : QWidget(parent) {
+  setAcceptDrops(true);
   // 悬浮底色和工具提示都靠 mouseMoveEvent 里的 hover_ 决定。只设 WA_Hover
   // 只会收到 HoverEnter/HoverMove/HoverLeave，不会被当成鼠标移动事件，
   // 悬停时 hover_ 一直是 -1，整段书签看起来「没有反馈」。
@@ -370,7 +375,7 @@ void SidebarBookmarks::mouseMoveEvent(QMouseEvent* event) {
     update();
   }
   // 按住书签条目并拖过阈值 → 进入排序拖动。固定两行不参与。
-  if (!dragging_ && (event->buttons() & Qt::LeftButton) &&
+  if (drag_reorder_enabled_ && !dragging_ && (event->buttons() & Qt::LeftButton) &&
       pressed_ >= kFixedRows && drag_row_ >= 0 &&
       (point - drag_start_).manhattanLength() >=
           QApplication::startDragDistance()) {
@@ -456,6 +461,38 @@ void SidebarBookmarks::mouseReleaseEvent(QMouseEvent* event) {
   pressed_ = -1;
   update();
   event->accept();
+}
+
+void SidebarBookmarks::dragEnterEvent(QDragEnterEvent* event) {
+  if (!store_ || !drag_reorder_enabled_ || !store_->Find(event->mimeData()->text().toStdString())) {
+    event->ignore(); return;
+  }
+  event->setDropAction(Qt::MoveAction); event->accept();
+}
+void SidebarBookmarks::dragMoveEvent(QDragMoveEvent* event) {
+  if (!store_ || !drag_reorder_enabled_ || !store_->Find(event->mimeData()->text().toStdString())) {
+    event->ignore(); return;
+  }
+  drag_gap_ = DragGapAt(qRound(event->position().y()));
+  event->setDropAction(Qt::MoveAction); event->accept(); update();
+}
+void SidebarBookmarks::dragLeaveEvent(QDragLeaveEvent* event) {
+  drag_gap_ = -1; update(); event->accept();
+}
+void SidebarBookmarks::dropEvent(QDropEvent* event) {
+  if (!store_ || !drag_reorder_enabled_) { event->ignore(); return; }
+  const std::string source = event->mimeData()->text().toStdString();
+  const int gap = DragGapAt(qRound(event->position().y()));
+  std::string target;
+  bool after = false;
+  if (gap >= 0 && gap < visible_) target = items_[gap].bookmark.id;
+  else if (visible_ > 0) { target = items_[visible_ - 1].bookmark.id; after = true; }
+  std::string error;
+  const bool changed = store_->MovePinned(source, target, after, &error);
+  drag_gap_ = -1;
+  if (changed) { Reload(); if (changed_) changed_(); event->setDropAction(Qt::MoveAction); event->accept(); }
+  else event->ignore();
+  update();
 }
 
 void SidebarBookmarks::leaveEvent(QEvent* event) {

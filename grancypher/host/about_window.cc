@@ -442,6 +442,12 @@ void AboutWindow::BuildUi() {
                    [this] { CancelDownload(); });
 
   // Ela 控件自己跟随明暗切换，样式表里的字色要在这里重刷。
+  ui::AttachAccentChangedHook(this, [this] {
+    if (release_link_ != nullptr)
+      release_link_->setStyleSheet(
+          QStringLiteral("background:transparent;color:%1;")
+              .arg(ui::Role(ElaThemeType::PrimaryNormal).name()));
+  });
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, this,
                    [this](ElaThemeType::ThemeMode) {
                      for (QLabel* label : findChildren<QLabel*>()) {

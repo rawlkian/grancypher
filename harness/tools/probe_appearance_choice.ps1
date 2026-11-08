@@ -48,11 +48,16 @@ for ($try = 0; $try -lt 6 -and -not $selected; $try++) {
         foreach ($item in $top.FindAll($scope, $nameCondition)) {
             if ($item.Current.IsOffscreen) { continue }
             $pattern = $null
-            if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+            if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) -or
+                $item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
                 $bounds = $item.Current.BoundingRectangle
                 $popupHwnd = $top.Current.NativeWindowHandle
                 if ($popupHwnd -eq 0 -or $top.Current.ProcessId -ne $AppPid) { throw 'Invalid test popup' }
-                [OneChoiceProbe]::Click($popupHwnd, [int]($bounds.X+$bounds.Width/2), [int]($bounds.Y+$bounds.Height/2))
+                if ($pattern -is [System.Windows.Automation.InvokePattern]) {
+                    $pattern.Invoke()
+                } else {
+                    [OneChoiceProbe]::Click($popupHwnd, [int]($bounds.X+$bounds.Width/2), [int]($bounds.Y+$bounds.Height/2))
+                }
                 $selected = $true
                 break
             }

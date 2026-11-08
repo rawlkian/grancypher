@@ -7,6 +7,9 @@
 #include <dwmapi.h>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <vector>
+#include <QtCore/QPointer>
 #include <QtCore/QByteArray>
 #include <QtCore/QAbstractNativeEventFilter>
 #include <QtCore/QTimer>
@@ -20,6 +23,28 @@
 #include "grancypher/host/shell_frame.h"
 
 namespace grancypher {
+
+struct ShellSurfaceChangedHook {
+  QPointer<QObject> owner;
+  std::function<void()> apply;
+};
+inline std::vector<ShellSurfaceChangedHook>& ShellSurfaceChangedHooks() {
+  static std::vector<ShellSurfaceChangedHook> hooks;
+  return hooks;
+}
+inline void AttachShellSurfaceChangedHook(QObject* owner, std::function<void()> apply) {
+  if (owner && apply) ShellSurfaceChangedHooks().push_back({owner, std::move(apply)});
+}
+inline void NotifyShellSurfaceChanged() {
+  auto& hooks = ShellSurfaceChangedHooks();
+  for (size_t i = 0; i < hooks.size();) {
+    if (hooks[i].owner.isNull()) {
+      hooks.erase(hooks.begin() + i);
+      continue;
+    }
+    hooks[i++].apply();
+  }
+}
 
 // Keep the native frame for DWM's antialiased outline, corners and shadow.
 // ElaAppBar owns the client layout and hit testing, but does not paint a second
@@ -198,8 +223,10 @@ class NativeBackdropProbe : public QObject, public QAbstractNativeEventFilter {
   void SetTestMessages(bool enabled) { test_messages_ = enabled; }
   void Apply() {
     const bool dark = eTheme->getThemeMode() == ElaThemeType::Dark;
-    ApplyWindowChrome(window_);
     const HWND hwnd = reinterpret_cast<HWND>(window_->winId());
+    const bool theme_changed = has_applied_ &&
+        (applied_key_ % 2) != (dark ? 1 : 0);
+    ApplyWindowChrome(window_);
     const bool layered = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
     const bool framed = !window_->windowFlags().testFlag(Qt::FramelessWindowHint);
     HRESULT result = E_NOTIMPL;
@@ -228,6 +255,21 @@ class NativeBackdropProbe : public QObject, public QAbstractNativeEventFilter {
     if (has_applied_ && key != applied_key_ && (active || had_material)) {
       RebuildDwmBackdrop(hwnd);
       rebuilt = true;
+    }
+    if (theme_changed) {
+      // Complete the theme signal and DWM material rebuild first. Cycling the
+      // immersive flag inside that callback leaves acrylic's old tint cached.
+      QTimer::singleShot(50, this, [this] {
+        const HWND target = reinterpret_cast<HWND>(window_->winId());
+        const BOOL opposite = eTheme->getThemeMode() != ElaThemeType::Dark;
+        DwmSetWindowAttribute(target, static_cast<DWMWINDOWATTRIBUTE>(20),
+                              &opposite, sizeof(opposite));
+        ApplyWindowChrome(window_);
+        SetWindowPos(target, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                         SWP_FRAMECHANGED);
+        window_->update();
+      });
     }
     applied_key_ = key;
     has_applied_ = true;
@@ -344,6 +386,7 @@ inline void RefreshShellBackdrops() {
       probe->SetMode(ShellSurfaceMode());
     }
   }
+  NotifyShellSurfaceChanged();
 }
 
 inline void ApplyShellSurface(int dwm_mode, double strength) {
@@ -380,6 +423,7 @@ inline void ApplyShellSurface(int dwm_mode, double strength) {
       }
     }
   }
+  if (changed) NotifyShellSurfaceChanged();
 }
 }  // namespace grancypher
 #endif

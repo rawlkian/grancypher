@@ -5,8 +5,8 @@ in an independent BrowserPopupWindow, so the rewrite must not fold it into the
 game pane. This probe opens a popup from a data: home page and checks that:
 
   * OnBeforePopup runs in window mode and hands the popup to the host window;
-  * a second top-level Qt window appears (a child of the main window, but not
-    clipped inside the game viewport);
+  * a second independent top-level Qt window appears with no native owner;
+  * minimizing/restoring it preserves its normal bounds;
   * closing that window closes the CEF popup first and then destroys the host;
   * the app still exits cleanly with no leftover browsers.
 
@@ -42,6 +42,16 @@ user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetWindowLongW.restype = ctypes.c_long
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+user32.ChildWindowFromPointEx.argtypes = [wintypes.HWND, wintypes.POINT, wintypes.UINT]
+user32.ChildWindowFromPointEx.restype = wintypes.HWND
+user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.SendMessageW.restype = ctypes.c_ssize_t
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetWindow.restype = wintypes.HWND
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.IsWindow.argtypes = [wintypes.HWND]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
                                 wintypes.LPARAM]
@@ -155,7 +165,7 @@ def main():
             body = text()
             assert "mode=0" in body, "popup did not run in window mode"
             assert "弹窗已交给宿主窗口 520x420" in body, "popup features not forwarded"
-            # Current shell uses a 30 DIP title bar plus two border pixels.
+            # Same thin 1 DIP content inset as the main shell, with a 30 DIP title bar.
             assert "网页弹窗：窗口已创建 522x452" in body, "unexpected host window size"
 
             def popup_target():
@@ -184,7 +194,64 @@ def main():
 
             popup = wait_for(popup_window, what="popup host window title")
             assert popup["rect"][2] > 400 and popup["rect"][3] > 300, popup
+            with CDP(home_target) as channel:
+                channel.send('Runtime.evaluate', {
+                    'expression': "window.open('about:blank','popup-pin-peer','width=360,height=320')", 'userGesture': True})
+            def peer_target():
+                return next((page for page in _http_get('/json/list', port)
+                             if page['type'] == 'page' and page['webSocketDebuggerUrl'] not in
+                             (home_target, target['webSocketDebuggerUrl'])), None)
+            peer_page = wait_for(peer_target, what='second popup browser')
+            with CDP(peer_page['webSocketDebuggerUrl']) as channel:
+                channel.send('Runtime.evaluate', {'expression': "document.title='popup-pin-peer'"})
+            peer = wait_for(lambda: next((item for item in top_level_windows(process.pid)
+                                          if item['title'] == 'popup-pin-peer'), None), what='second popup window')
+            main_band = user32.GetWindowLongW(main_hwnd, -20) & 8
+            peer_band = user32.GetWindowLongW(peer['hwnd'], -20) & 8
+            for pinned in (True, False):
+                subprocess.run(['pwsh', '-NoProfile', '-File', str(ROOT / 'harness/tools/probe_popup_pin.ps1'),
+                                '-PopupHwnd', str(popup['hwnd']), '-AppPid', str(process.pid)], check=True, capture_output=True)
+                wait_for(lambda: bool(user32.GetWindowLongW(popup['hwnd'], -20) & 8) == pinned,
+                         what='independent popup pin state')
+                assert user32.GetWindowLongW(main_hwnd, -20) & 8 == main_band
+                assert user32.GetWindowLongW(peer['hwnd'], -20) & 8 == peer_band
+                assert popup_window()['hwnd'] == popup['hwnd'], 'pin recreated the browser host'
+            post_close(peer['hwnd'])
+            wait_for(lambda: not user32.IsWindow(peer['hwnd']), what='peer closed')
+            print('PASS: title-bar pin affects only its own popup and preserves its HWND')
 
+            assert not user32.GetWindow(popup["hwnd"], 4), "popup has a native owner"
+            assert not (user32.GetWindowLongW(popup["hwnd"], -20) & 0x80), "tool window excluded from taskbar"
+            original_rect = popup["rect"]
+            x, y, width, height = original_rect
+            for px, py, expected in [(x + width - 4, y + height // 2, 11),
+                                     (x + width - 4, y + height - 4, 17),
+                                     (x + 3, y + height // 2, 10),
+                                     (x + width // 2, y + height - 4, 15)]:
+                # Verify no native child covers this grip, independently of
+                # unrelated applications above the test window on the desktop.
+                point = wintypes.POINT(px, py)
+                user32.ScreenToClient(popup["hwnd"], ctypes.byref(point))
+                hit_window = user32.ChildWindowFromPointEx(popup["hwnd"], point, 0x7)
+                hit_class = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(hit_window, hit_class, 256)
+                if hit_window != popup['hwnd']:
+                    child_hit = user32.SendMessageW(hit_window, 0x84, 0,
+                                                   (px & 0xffff) | ((py & 0xffff) << 16))
+                    assert child_hit == -1, ('child does not forward thin-frame resize hit', child_hit, hit_class.value)
+                hit = user32.SendMessageW(popup['hwnd'], 0x84, 0,
+                                         (px & 0xffff) | ((py & 0xffff) << 16))
+                assert hit == expected, ("incorrect resize hit test", hit, expected)
+
+            user32.ShowWindow(popup["hwnd"], 6)  # SW_MINIMIZE
+            wait_for(lambda: user32.IsIconic(popup["hwnd"]), what="popup minimized")
+            time.sleep(0.5)  # allow queued minimum-size recovery to run
+            minimized_rect = wintypes.RECT()
+            user32.GetWindowRect(popup["hwnd"], ctypes.byref(minimized_rect))
+            assert minimized_rect.left < -10000, "minimized remnant remains on desktop"
+            user32.ShowWindow(popup["hwnd"], 9)  # SW_RESTORE
+            wait_for(lambda: not user32.IsIconic(popup["hwnd"]), what="popup restored")
+            wait_for(lambda: popup_window()["rect"] == original_rect, what="restored popup bounds")
             post_close(popup["hwnd"])
             wait_for(lambda: "网页弹窗：用户请求关闭" in text(),
                      what="host-close request")

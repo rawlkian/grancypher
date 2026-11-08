@@ -1730,6 +1730,10 @@ class HostClient : public CefClient,
     if (frame != nullptr && frame->IsMain()) {
       WindowScope scope(window_);
       EndStartupBackground();
+      // A replacement renderer starts with the browser's original extra_info.
+      // Refresh both its cached flags and the current document after navigation.
+      SetElementDraggingEnabled(g_element_dragging);
+      SetContextMenusDisabled(g_context_menus_disabled);
       LogLine(std::string(secondary_ ? "副窗格" : "主窗格") +
               "主框架加载完成 status=" + std::to_string(http_status_code));
       if (secondary_) {

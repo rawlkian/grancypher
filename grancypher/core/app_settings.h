@@ -30,7 +30,7 @@ enum class BookmarkBarMode { kIntegrated, kFloating, kTop, kBottom };
 enum class BrowserGraphicsBackend { kDefault, kDirect3D11, kOpenGL };
 enum class SidebarSection { kBookmarks, kTools, kNavigation };
 enum class BookmarkFloatSide { kOpposite, kLeft, kRight };
-enum class BookmarkFloatDisplay { kIcons, kFull };
+enum class BookmarkFloatDisplay { kIcons, kFull, kIconsOnly };
 enum class ColorMode { kLight, kDark, kSystem };
 enum class AppLanguage {
   kSimplifiedChinese,

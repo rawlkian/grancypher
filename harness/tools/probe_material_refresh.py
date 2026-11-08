@@ -24,6 +24,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -127,8 +128,10 @@ def bands(image, fixture=(40, 83, 107)):
     top = page_top(image, fixture)
     x0, x1 = image.width // 3, image.width * 2 // 3
     out["标题栏"] = row_colour(image, 24, x0, x1)[0]
-    out["竖栏"] = row_colour(image, 300, image.width - 34,
-                            image.width - 14)[0]
+    # Sample the rail margin, avoiding the accent-coloured buttons at y=300.
+    rail = Counter(image.getpixel((image.width - 5, y))
+                   for y in range(80, max(81, image.height - 80)))
+    out["竖栏"] = rail.most_common(1)[0][0]
     if top is None:
         out["视口顶"] = None
         out["书签栏"] = None
@@ -188,7 +191,7 @@ def shoot(hwnd, tag):
 def apply_choice(pid, settings, main, choice, combo):
     script = str(ROOT / "harness/tools/probe_appearance_choice.ps1")
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        [shutil.which("pwsh") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
          "-File", script, "-SettingsHwnd", str(settings),
          "-MainHwnd", str(main), "-AppPid", str(pid), "-Choice", choice,
          "-ComboIndex", str(combo)],

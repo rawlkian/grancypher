@@ -62,6 +62,7 @@ class SidebarBookmarks : public QWidget {
   // Integrated 模式显示条目；其它模式只保留星标菜单，避免和顶部 / 底部 /
   // 悬浮书签栏重复占位。
   void SetShowItems(bool show);
+  void SetDragReorderEnabled(bool enabled) { drag_reorder_enabled_ = enabled; }
 
   // 重新读 BookmarkStore。书签被改动后由 qt_main 调。
   void Reload();
@@ -76,6 +77,10 @@ class SidebarBookmarks : public QWidget {
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
   void leaveEvent(QEvent* event) override;
+  void dragEnterEvent(QDragEnterEvent* event) override;
+  void dragMoveEvent(QDragMoveEvent* event) override;
+  void dragLeaveEvent(QDragLeaveEvent* event) override;
+  void dropEvent(QDropEvent* event) override;
 
  private:
   struct Item {
@@ -117,6 +122,7 @@ class SidebarBookmarks : public QWidget {
   int visible_ = 0;
   int logged_visible_ = -1;
   bool show_items_ = true;
+  bool drag_reorder_enabled_ = true;
   int hover_ = -1;
   std::map<int,qreal> hover_opacities_;
   QPointer<QVariantAnimation> hover_animation_;

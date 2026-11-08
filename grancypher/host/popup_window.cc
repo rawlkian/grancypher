@@ -1,7 +1,6 @@
 // Copyright 2026 Grancypher. All rights reserved.
 
 #include "grancypher/host/popup_window.h"
-#include "grancypher/host/bookmark_dock_span.h"
 
 #include <algorithm>
 #include <cctype>
@@ -14,6 +13,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QString>
 #include <QtCore/QTimer>
+#include <QtCore/QSignalBlocker>
 #include <QtGui/QCloseEvent>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QMoveEvent>
@@ -23,24 +23,59 @@
 #include <QtGui/QResizeEvent>
 #include <QtGui/QScreen>
 #include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QAbstractButton>
+#include <commctrl.h>
 
 #include <ElaAppBar.h>
+#include <ElaIconButton.h>
+#include <ElaFluentIcon.h>
 #include <ElaTheme.h>
 
 #include "grancypher/host/host_log.h"
 #include "grancypher/host/native_backdrop_probe.h"
 #include "grancypher/host/ui_surface.h"
 #include "grancypher/host/window_opacity.h"
+#include "grancypher/host/ui_localization.h"
 
 namespace grancypher {
 namespace {
 
 constexpr int kTitleBarHeight = 30;
+// Match the main shell's thin content inset. The resize hit target stays wider.
+constexpr int kResizeGripWidth = 1;
 constexpr int kMinWindowWidth = 320;
 constexpr int kMinWindowHeight = 300;
 // 用户停手多久之后才把几何写盘：拖动过程中每一帧都存 settings.json 会把
 // 磁盘刷爆，松手后写一次就够。
 constexpr int kGeometrySaveDelayMs = 600;
+
+constexpr UINT_PTR kPopupEdgeSubclass = 0x47435045;
+LRESULT CALLBACK PopupEdgeHitTest(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                 UINT_PTR id, DWORD_PTR root_data);
+BOOL CALLBACK InstallPopupEdgeHitTest(HWND child, LPARAM root) {
+  SetWindowSubclass(child, PopupEdgeHitTest, kPopupEdgeSubclass, static_cast<DWORD_PTR>(root));
+  return TRUE;
+}
+LRESULT CALLBACK PopupEdgeHitTest(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                 UINT_PTR id, DWORD_PTR root_data) {
+  const HWND root = reinterpret_cast<HWND>(root_data);
+  if (message == WM_NCHITTEST && IsWindow(root) && !IsZoomed(root)) {
+    RECT bounds{};
+    GetWindowRect(root, &bounds);
+    const int px = static_cast<short>(LOWORD(lp));
+    const int py = static_cast<short>(HIWORD(lp));
+    const int margin = std::max(1, MulDiv(8, GetDpiForWindow(root), 96));
+    if (px >= bounds.left && px < bounds.right && py >= bounds.top && py < bounds.bottom &&
+        (px < bounds.left + margin || px >= bounds.right - margin || py >= bounds.bottom - margin))
+      return HTTRANSPARENT;
+  }
+  if (message == WM_PARENTNOTIFY && LOWORD(wp) == WM_CREATE) {
+    InstallPopupEdgeHitTest(reinterpret_cast<HWND>(lp), reinterpret_cast<LPARAM>(root));
+    EnumChildWindows(reinterpret_cast<HWND>(lp), InstallPopupEdgeHitTest, reinterpret_cast<LPARAM>(root));
+  }
+  if (message == WM_NCDESTROY) RemoveWindowSubclass(window, PopupEdgeHitTest, id);
+  return DefSubclassProc(window, message, wp, lp);
+}
 
 // 弹窗身份：「扩展 id + 页面路径 + 面板名」，用来查上次的大小和位置。
 //
@@ -196,6 +231,7 @@ class PopupWindow : public QWidget {
   void SaveGeometryNow();
 
   ElaAppBar* app_bar_ = nullptr;
+  ElaIconButton* pin_button_ = nullptr;
   PopupBrowserView* content_ = nullptr;
   HWND host_handle_ = nullptr;
   // 顶层 HWND 在建窗口时缓存下来，消息回调里只用这个值。
@@ -216,6 +252,7 @@ class PopupWindow : public QWidget {
   // 构造函数里那几次 resize/move 不算「用户摆的」，建完才允许回写。
   bool geometry_memory_ready_ = false;
   QTimer* geometry_save_timer_ = nullptr;
+  bool pinned_ = false;
 };
 
 std::map<HWND, QPointer<PopupWindow>>& PopupWindows() {
@@ -234,10 +271,10 @@ PopupWindow* FindPopupWindow(HWND host_window) {
 PopupWindow::PopupWindow(QWidget* owner,
                          const PopupWindowRequest& request,
                          bool always_on_top)
-    : QWidget(owner) {
-  // 和关于窗口同样的窗口标志：保留系统边框（材质探测要用非分层窗口），
-  // 标题栏交给 ElaAppBar 自绘。
-  setWindowFlags(Qt::Dialog);
+    : QWidget(nullptr), pinned_(always_on_top) {
+  // 独立顶层窗口：不设置 native owner，让 Windows 提供任务栏预览和最小化。
+  // owner 只用于继承图标、位置和外观，生命周期仍由 CEF 管理。
+  setWindowFlags(Qt::Window);
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(QStringLiteral("Grancypher"));
   setProperty("GrancypherCustomFrame", true);
@@ -256,12 +293,34 @@ PopupWindow::PopupWindow(QWidget* owner,
   app_bar_->setWindowButtonFlags(ElaAppBarType::MinimizeButtonHint |
                                  ElaAppBarType::MaximizeButtonHint |
                                  ElaAppBarType::CloseButtonHint);
+  pin_button_ = new ElaIconButton(ElaIconType::Thumbtack, 14, 32, 28, app_bar_);
+  pin_button_->setObjectName(QStringLiteral("popupPinButton"));
+  pin_button_->setAccessibleName(Tr("置顶此窗口"));
+  pin_button_->setFocusPolicy(Qt::NoFocus);
+  pin_button_->setBorderRadius(4);
+  pin_button_->setCheckable(true);
+  const auto refresh_pin = [this] {
+    const QSignalBlocker blocker(pin_button_);
+    pin_button_->setChecked(pinned_);
+    pin_button_->setIsSelected(pinned_);
+    pin_button_->setFluentGlyph(pinned_ ? ElaFluentIcon::Glyph::kPin : ElaFluentIcon::Glyph::kUnpin);
+    pin_button_->setToolTip(pinned_ ? Tr("取消此窗口置顶") : Tr("置顶此窗口"));
+  };
+  refresh_pin();
+  QObject::connect(pin_button_, &QAbstractButton::toggled, this, [this, refresh_pin](bool checked) {
+    if (!top_level_hwnd_) return;
+    if (SetWindowPos(top_level_hwnd_, checked ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) pinned_ = checked;
+    refresh_pin();
+  });
+  app_bar_->setCustomWidget(ElaAppBarType::RightArea, pin_button_);
   EnsureShellBackdrop(this);
   TrackWindowOpacity(this);
   ApplyWindowOpacity(this, LastWindowOpacity());
 
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(1, 1, 1, 1);
+  root->setContentsMargins(kResizeGripWidth, 1, kResizeGripWidth,
+                           kResizeGripWidth);
   root->setSpacing(0);
   content_ = new PopupBrowserView(this);
   root->addWidget(content_, 1);
@@ -276,8 +335,8 @@ PopupWindow::PopupWindow(QWidget* owner,
   PopupWindowGeometry requested;
   const QVariant high_dpi = qApp->property("GrancypherHighDpiOptimization");
   const qreal initial_scale = !high_dpi.isValid() || high_dpi.toBool() ? 1.0 : 1.0 / devicePixelRatioF();
-  requested.width = std::max(kMinWindowWidth, qRound(request.width * initial_scale) + 2);
-  requested.height = std::max(kMinWindowHeight, qRound(request.height * initial_scale) + kTitleBarHeight + 2);
+  requested.width = std::max(kMinWindowWidth, qRound(request.width * initial_scale) + 2 * kResizeGripWidth);
+  requested.height = std::max(kMinWindowHeight, qRound(request.height * initial_scale) + kTitleBarHeight + 1 + kResizeGripWidth);
   // 用户上次摆的尺寸优先于扩展每次都要的那个数（太郎窗口栏固定报 360x800）。
   const PopupWindowGeometry remembered =
       RestorePopupGeometry(geometry_key_, requested);
@@ -314,8 +373,6 @@ PopupWindow::PopupWindow(QWidget* owner,
     place.moveTo(target);
   }
   move(place.topLeft());
-  if (owner && request.url.rfind("chrome-extension://", 0) == 0)
-    new BookmarkDockAvoider(this, owner->window());
 
   LogApp("网页弹窗：窗口已创建 " + std::to_string(place.width()) + "x" +
          std::to_string(place.height()) + " @ " + std::to_string(place.x()) + "," +
@@ -344,6 +401,13 @@ void PopupWindow::ShowForBrowser() {
   raise();
   activateWindow();
   content_->SyncBrowserBounds();
+  const auto install_resize_hits = [this] {
+    if (!top_level_hwnd_ || !host_handle_) return;
+    InstallPopupEdgeHitTest(host_handle_, reinterpret_cast<LPARAM>(top_level_hwnd_));
+    EnumChildWindows(host_handle_, InstallPopupEdgeHitTest, reinterpret_cast<LPARAM>(top_level_hwnd_));
+  };
+  install_resize_hits();
+  QTimer::singleShot(100, this, install_resize_hits);
   LogApp("网页弹窗：已显示");
 }
 
@@ -377,6 +441,7 @@ void PopupWindow::paintEvent(QPaintEvent* event) {
 
 void PopupWindow::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
+  if (isMinimized() || (top_level_hwnd_ && ::IsIconic(top_level_hwnd_))) return;
   if (width() >= kMinWindowWidth && height() >= kMinWindowHeight) {
     if (!closing_requested_) {
       last_valid_size_ = size();
@@ -408,6 +473,8 @@ void PopupWindow::resizeEvent(QResizeEvent* event) {
       return;
     }
     self->size_restore_pending_ = false;
+    if (self->isMinimized() ||
+        (self->top_level_hwnd_ && ::IsIconic(self->top_level_hwnd_))) return;
     // Construction may already have assigned the requested/remembered size
     // since this recovery was queued. Do not overwrite it with an old minimum.
     if (self->width() >= kMinWindowWidth && self->height() >= kMinWindowHeight) return;
@@ -450,7 +517,8 @@ void PopupWindow::SaveGeometryNow() {
   }
   // 最大化时 pos()/size() 是铺满屏幕那一圈，记下来下次开就是一整屏。
   // normalGeometry() 是「还原态」，和主窗口存 rcNormalPosition 同一个道理。
-  const QRect rect = isMaximized() ? normalGeometry() : QRect(pos(), size());
+  const QRect rect = (isMaximized() || isMinimized())
+                         ? normalGeometry() : QRect(pos(), size());
   if (rect.width() < kMinWindowWidth || rect.height() < kMinWindowHeight) {
     return;  // 塌成一丁点的那一帧不记
   }
@@ -490,7 +558,11 @@ bool PopupWindow::nativeEvent(const QByteArray& eventType,
 }
 
 void PopupWindow::ClampResizeBelowMinimum(HWND window, WINDOWPOS* position) {
-  if (position == nullptr || (position->flags & SWP_NOSIZE) != 0) {
+  // Windows moves minimized windows to its iconic coordinates. Never clamp
+  // that transition, otherwise a small title-bar remnant can stay on desktop.
+  if (::IsIconic(window) || isMinimized() ||
+      (position != nullptr && position->x == -32000 && position->y == -32000) ||
+      position == nullptr || (position->flags & SWP_NOSIZE) != 0) {
     return;
   }
   // DPI 走 Win32：这里在消息回调里，不能碰 QWidget 的平台接口。

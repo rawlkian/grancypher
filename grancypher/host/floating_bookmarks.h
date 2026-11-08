@@ -19,14 +19,15 @@
 //   更多书签        溢出菜单
 //
 // ===========================================================================
-// 两个形态
+// 三种显示方式
 // ===========================================================================
 //
 //   * 图标形态：一条窄条，宽度 BookmarkFloatIconWidth（44~120 夹取）
 //   * 完整形态：图标 + 文字，宽度 BookmarkFloatFullWidth（76~360 夹取）
 //
-// 图标形态下**鼠标移上去会临时展开成完整宽度**，离开 150ms 后收回去——这是
-// 旧版的核心手感，不是可选装饰。鼠标在菜单打开期间、拖动/缩放期间不收起。
+// 紧凑模式悬停后以 200ms 缓动向外展开，离开 150ms 后收回；左侧固定右边缘，
+// 右侧固定左边缘。仅图标模式始终保持窄栏，不预留侧边缩放区域。
+// 鼠标在菜单打开期间、拖动/缩放期间不收起。
 //
 // ===========================================================================
 // 为什么这里可以用 WA_TranslucentBackground
@@ -50,6 +51,7 @@
 #include "grancypher/core/app_settings.h"
 
 class QTimer;
+class QVariantAnimation;
 
 namespace grancypher {
 
@@ -79,6 +81,7 @@ class FloatingBookmarks : public QWidget {
   void Reload();
   // 只重新定位（主窗口移动/改尺寸时调）。
   void Reposition();
+  void FollowOwnerNative();
   void SetAlwaysOnTop(bool enabled);
   // Occupied dock strip, for extension-popup placement (global logical units).
   QRect DockSpan() const;
@@ -112,10 +115,14 @@ class FloatingBookmarks : public QWidget {
   int RowHeight() const;
   int HandleHeight() const;
   int RestingWidth() const;
+  QRectF RowIconRect(const QRectF& row) const;
+  QRectF PanelRect() const;
+  void SetPanelWidth(int width);
   bool ExpandedNow() const;
   void BuildRows();
-  void ApplyGeometry();
-  void RepositionInternal(bool rebuild_rows);
+  void AlignNativeDockEdge();
+  void RepositionInternal(bool rebuild_rows, bool animate = false);
+  void SetExpanded(bool expanded);
   int HitTest(const QPointF& point) const;
   void ActivateRow(int index);
   void ShowRowContextMenu(int index, const QPoint& global);
@@ -148,6 +155,10 @@ class FloatingBookmarks : public QWidget {
   bool expanded_ = false;
   bool menu_open_ = false;
   QTimer* collapse_timer_ = nullptr;
+  QVariantAnimation* expansion_animation_ = nullptr;
+  QRect animation_target_;
+  int panel_width_ = 0;
+  QString applied_layout_;
 
   int hover_ = -1;
   int pressed_ = -1;
@@ -159,6 +170,7 @@ class FloatingBookmarks : public QWidget {
   bool resizing_ = false;
   QPoint resize_origin_;
   int resize_start_width_ = 0;
+  double resize_start_offset_x_ = 0;
   bool dock_left_ = true;
   bool resize_start_left_ = false;
   bool has_positioned_ = false;

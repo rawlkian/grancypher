@@ -9,6 +9,12 @@
 #include <cmath>
 
 #include <QtCore/QTimer>
+#include <QtCore/QVariantAnimation>
+#include <QtCore/QPropertyAnimation>
+#include <ElaLineEdit.h>
+#include "grancypher/host/bookmark_bar.h"
+#include "grancypher/host/sidebar_bookmarks.h"
+#include "grancypher/host/ui_surface.h"
 #include <QtCore/QMimeData>
 #include <QtGui/QDrag>
 #include <QtGui/QDragEnterEvent>
@@ -20,6 +26,7 @@
 #include <QtGui/QEnterEvent>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QCursor>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPaintEvent>
@@ -27,6 +34,8 @@
 #include <QtGui/QPen>
 #include <QtGui/QScreen>
 #include <QtGui/QWheelEvent>
+#include <QtGui/private/qhighdpiscaling_p.h>
+#include <windows.h>
 #include <QtWidgets/QApplication>
 
 #include <ElaFluentIcon.h>
@@ -70,6 +79,16 @@ QString ElideTitle(const QString& title, const QFont& font, double max_width) {
 
 bool DarkMode() { return eTheme->getThemeMode() == ElaThemeType::Dark; }
 
+QRect DockOwnerBounds(QWidget* owner) {
+  RECT bounds{};
+  // The custom native frame can disagree with Qt's cached frame margins.
+  if (GetWindowRect(reinterpret_cast<HWND>(owner->winId()), &bounds))
+    return QHighDpi::fromNativePixels(
+        QRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top),
+        owner->windowHandle());
+  return owner->frameGeometry();
+}
+
 }  // namespace
 
 FloatingBookmarks::FloatingBookmarks(QWidget* owner)
@@ -83,6 +102,19 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
   setMouseTracking(true);
   setAcceptDrops(true);
   setWindowTitle(QString::fromUtf8("Grancypher · 书签栏"));
+  expansion_animation_ = new QVariantAnimation(this);
+  expansion_animation_->setDuration(240);
+  expansion_animation_->setEasingCurve(QEasingCurve::OutCubic);
+  QObject::connect(expansion_animation_, &QVariantAnimation::finished, this,
+                   [this] { update(); });
+  QObject::connect(expansion_animation_, &QVariantAnimation::valueChanged, this,
+                   [this](const QVariant& value) {
+    if (expansion_animation_->state() != QAbstractAnimation::Running) return;
+    // The HWND and its bitmap stay stationary. Only reveal the outer portion.
+    SetPanelWidth(qRound(value.toDouble()));
+    if (owner_) owner_->setProperty("GrancypherBookmarkDockSpan", DockSpan());
+    update();
+  });
 
   // 调试开关：沙箱里无法移动真实光标，PostMessage 的 WM_MOUSEMOVE 也不会
   // 产生 Qt 的 enter 事件，所以用这个开关强制展开，专门用来核对展开态布局。
@@ -94,11 +126,14 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
   collapse_timer_->setSingleShot(true);
   collapse_timer_->setInterval(150);
   QObject::connect(collapse_timer_, &QTimer::timeout, this, [this] {
-    if (expanded_ && !underMouse() && !menu_open_ && !dragging_ && !resizing_ && !bookmark_dragging_) {
-      expanded_ = false;
-      Reload();
+    if (expanded_ && !PanelRect().contains(mapFromGlobal(QCursor::pos())) && !menu_open_ && !dragging_ && !resizing_ && !bookmark_dragging_) {
+      SetExpanded(false);
     }
   });
+  if (qEnvironmentVariableIsSet("GRANCYPHER_FLOAT_MOTION_PROBE")) {
+    for (int i = 0; i < 4; ++i)
+      QTimer::singleShot(1500 + i * 1000, this, [this, i] { SetExpanded(i % 2 == 0); });
+  }
 
   // Opt-in integration regression; runs only in an isolated probe profile.
   if (qEnvironmentVariableIsSet("GRANCYPHER_FLOAT_SELFTEST")) {
@@ -114,6 +149,14 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
       const auto check = [&](bool ok, const char* name) {
         ++checks; if (!ok) ++failures;
         LogApp(std::string("[float-test] ") + name + (ok ? " PASS" : " FAIL"));
+      };
+      const auto native_bounds = [](QWidget* widget) {
+        RECT r{}; GetWindowRect(reinterpret_cast<HWND>(widget->winId()), &r);
+        return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+      };
+      const auto native_icon_x = [&] {
+        return native_bounds(this).left() +
+            RowIconRect(QRectF(0, 0, width(), RowHeight())).center().x() * devicePixelRatioF();
       };
       settings_->bookmark_bar_scale = 1.5;
       settings_->bookmark_float_display = BookmarkFloatDisplay::kIcons;
@@ -131,18 +174,53 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
         many.push_back(b);
       }
       *store_ = BookmarkStore(many); expanded_ = false; Reload();
-      check(width() == Scaled(44), "compact-default-width");
-      const int collapsed_x = x();
+      check(panel_width_ == Scaled(44), "compact-default-width");
+      check(std::abs(native_bounds(this).right() + 1 - native_bounds(owner_).left()) <= 1,
+            "left-native-edges-touch-without-overlap");
+      const qreal icon_anchor = native_icon_x();
+      const QRect stationary_canvas = native_bounds(this);
+      const int collapsed_right = x() + width();
       QEnterEvent enter(QPointF(10, 10), QPointF(10, 10), QPointF(mapToGlobal(QPoint(10, 10))));
       enterEvent(&enter);
-      check(expanded_ && width() == Scaled(160) && x() == collapsed_x, "left-hover-expands-right");
+      bool icon_stable = true;
+      for (int t = 0; t <= 100; t += 10) {
+        expansion_animation_->setCurrentTime(t);
+        icon_stable = icon_stable && std::abs(native_icon_x() - icon_anchor) <= 0.51;
+        icon_stable = icon_stable && native_bounds(this) == stationary_canvas;
+      }
+      check(icon_stable, "native-window-and-icon-column-stay-fixed-during-expansion");
+      expansion_animation_->setCurrentTime(120);
+      check(panel_width_ > Scaled(44) && panel_width_ < Scaled(160) &&
+            x() + width() == collapsed_right, "left-animation-keeps-right-anchor");
+      const QRect halfway = geometry();
+      Reposition();
+      check(geometry() == halfway && expansion_animation_->state() == QAbstractAnimation::Running,
+            "reposition-does-not-interrupt-animation");
+      expansion_animation_->setCurrentTime(expansion_animation_->duration());
+      check(expanded_ && panel_width_ == Scaled(160) && x() + width() == collapsed_right, "left-hover-expands-left");
       setAttribute(Qt::WA_UnderMouse, false);
       menu_open_ = true;
       QMetaObject::invokeMethod(collapse_timer_, "timeout", Qt::DirectConnection);
       check(expanded_, "menu-holds-expanded");
       menu_open_ = false;
       QMetaObject::invokeMethod(collapse_timer_, "timeout", Qt::DirectConnection);
-      check(!expanded_ && width() == Scaled(44), "leave-collapses");
+      expansion_animation_->setCurrentTime(expansion_animation_->duration());
+      check(!expanded_ && panel_width_ == Scaled(44), "leave-collapses");
+      settings_->bookmark_float_display = BookmarkFloatDisplay::kIconsOnly;
+      Reload(); enterEvent(&enter);
+      check(!ExpandedNow() && width() == Scaled(44) - Scaled(10) &&
+            !OnResizeGrip(QPointF(0, 30)) && !OnResizeGrip(QPointF(width() - 1, 30)),
+            "icons-only-never-expands-or-resizes");
+      settings_->bookmark_float_display = BookmarkFloatDisplay::kIcons;
+      settings_->bookmark_float_side = BookmarkFloatSide::kRight;
+      Reload(); const int right_anchor = x();
+      check(std::abs(native_bounds(this).left() - native_bounds(owner_).right() - 1) <= 1,
+            "right-native-edges-touch-without-overlap");
+      enterEvent(&enter); expansion_animation_->setCurrentTime(expansion_animation_->duration());
+      check(ExpandedNow() && x() == right_anchor && !GripOnLeft(), "right-hover-expands-right");
+      expanded_ = false;
+      settings_->bookmark_float_side = BookmarkFloatSide::kLeft;
+      Reload();
       const int before = visible_count_;
       owner_->resize(owner_->width(), 300); Reposition();
       check(visible_count_ < before, "owner-shrink-rebuilds-capacity");
@@ -155,7 +233,7 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
       settings_->bookmark_float_docked = false;
       settings_->bookmark_float_display = BookmarkFloatDisplay::kFull;
       Reload();
-      BeginResize(QPoint(0, 0)); UpdateResize(QPoint(60, 0)); EndResize();
+      BeginResize(QPoint(0, 0)); UpdateResize(QPoint(-60, 0)); EndResize();
       const int resized = width();
       check(settings_->bookmark_float_full_width == 200 && resized == 300, "scale-normalized-resize");
       Reload(); check(width() == resized, "reload-keeps-resized-width");
@@ -195,9 +273,94 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
       settings_->bookmark_drag_reorder_enabled = false;
       QDropEvent disabled(point, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
       dropEvent(&disabled); check(!disabled.isAccepted(), "reorder-switch-respected");
-      SetAlwaysOnTop(true); check(windowFlags().testFlag(Qt::WindowStaysOnTopHint), "topmost-on");
-      SetAlwaysOnTop(false); check(!windowFlags().testFlag(Qt::WindowStaysOnTopHint), "topmost-off");
+      SetAlwaysOnTop(true);
+      const auto native_topmost = [](QWidget* widget) {
+        return (GetWindowLongPtrW(reinterpret_cast<HWND>(widget->winId()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+      };
+      check(native_topmost(this) == native_topmost(owner_), "floating-shares-owner-z-order-band");
+      SetAlwaysOnTop(false);
+      check(!windowFlags().testFlag(Qt::WindowStaysOnTopHint), "floating-has-no-independent-topmost-flag");
+      const bool original_owner_topmost = native_topmost(owner_);
+      SetWindowPos(reinterpret_cast<HWND>(owner_->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      SetAlwaysOnTop(true);
+      check(native_topmost(this) == native_topmost(owner_), "floating-inherits-owner-topmost-band");
+      SetWindowPos(reinterpret_cast<HWND>(owner_->winId()),
+                   original_owner_topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      SetAlwaysOnTop(original_owner_topmost);
+      {
+        QWidget dialog(owner_, Qt::Dialog);
+        dialog.resize(200, 100); dialog.move(mapToGlobal(PanelRect().topLeft().toPoint()));
+        dialog.show(); dialog.raise();
+        const auto rank = [](QWidget* widget) {
+          const HWND target = reinterpret_cast<HWND>(widget->winId());
+          int result = 0;
+          for (HWND item = GetTopWindow(nullptr); item && result < 10000; item = GetWindow(item, GW_HWNDNEXT), ++result)
+            if (item == target) return result;
+          return 10000;
+        };
+        const QRect original = native_bounds(&dialog);
+        const WId original_panel = winId();
+        Reload(); SetExpanded(true); expansion_animation_->setCurrentTime(expansion_animation_->duration());
+        check(winId() == original_panel && rank(&dialog) < rank(this) && native_bounds(&dialog) == original,
+              "settings-apply-and-expansion-leave-dialog-above-and-in-place");
+        SetExpanded(false); expansion_animation_->setCurrentTime(expansion_animation_->duration());
+        dialog.hide();
+      }
       check(!RowTitle(0).isEmpty(), "row-tooltips");
+      {
+        class BarProbe : public BookmarkBar {
+         public:
+          using BookmarkBar::dragEnterEvent;
+          using BookmarkBar::dropEvent;
+        } bar;
+        BookmarkStore fixture({folder, source, target});
+        bar.SetStore(&fixture); bar.resize(400, 30); bar.Reload();
+        QDragEnterEvent incoming(QPoint(390, 10), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        bar.dragEnterEvent(&incoming);
+        QDropEvent incoming_drop(QPointF(390, 10), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        bar.dropEvent(&incoming_drop);
+        const Bookmark* added = fixture.Find("source");
+        check(incoming.isAccepted() && incoming_drop.isAccepted() && added && added->show_in_sidebar &&
+              added->parent_id == std::optional<std::string>("folder"), "manager-drag-to-horizontal-bar-pins-without-reparenting");
+        bar.SetDragReorderEnabled(false);
+        QDragEnterEvent blocked(QPoint(390, 10), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        bar.dragEnterEvent(&blocked); check(!blocked.isAccepted(), "horizontal-bar-respects-drag-lock");
+      }
+      {
+        class RailProbe : public SidebarBookmarks {
+         public:
+          using SidebarBookmarks::dragEnterEvent;
+          using SidebarBookmarks::dropEvent;
+        } rail;
+        BookmarkStore fixture({folder, source, target});
+        rail.SetStore(&fixture); rail.resize(34, 220); rail.Reload();
+        QDragEnterEvent incoming(QPoint(17, 200), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        rail.dragEnterEvent(&incoming);
+        QDropEvent incoming_drop(QPointF(17, 200), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        rail.dropEvent(&incoming_drop);
+        check(incoming.isAccepted() && incoming_drop.isAccepted() && fixture.Find("source")->show_in_sidebar,
+              "manager-drag-to-integrated-rail-pins-bookmark");
+      }
+      {
+        class EditProbe : public ElaLineEdit { public: using ElaLineEdit::focusInEvent; } edit;
+        edit.resize(100, 35);
+        QFocusEvent focus(QEvent::FocusIn, Qt::OtherFocusReason); edit.focusInEvent(&focus);
+        edit.resize(400, 35);
+        for (auto* animation : edit.findChildren<QPropertyAnimation*>())
+          animation->setCurrentTime(animation->duration());
+        const QImage rendered = edit.grab().toImage();
+        const qreal ratio = edit.devicePixelRatioF();
+        const QColor expected = ui::Role(ElaThemeType::PrimaryNormal);
+        int colored = 0;
+        for (int px = qRound(10 * ratio); px < rendered.width() - qRound(10 * ratio); ++px) {
+          const QColor sample = rendered.pixelColor(px, qRound((edit.height() - 1.5) * ratio));
+          if (std::abs(sample.red() - expected.red()) < 8 && std::abs(sample.green() - expected.green()) < 8 &&
+              std::abs(sample.blue() - expected.blue()) < 8) ++colored;
+        }
+        check(colored > rendered.width() * .85, "focused-input-underline-covers-resized-field-on-first-focus");
+      }
       *settings_ = saved_settings; *store_ = BookmarkStore(saved_bookmarks);
       expanded_ = false; owner_->setGeometry(saved_owner);
       on_changed_ = changed; on_settings_changed_ = settings_changed;
@@ -238,35 +401,47 @@ void FloatingBookmarks::SetSettings(AppSettings* settings) {
 }
 
 void FloatingBookmarks::SetAlwaysOnTop(bool enabled) {
-  if (windowFlags().testFlag(Qt::WindowStaysOnTopHint) == enabled) return;
-  const bool visible = isVisible();
-  setWindowFlag(Qt::WindowStaysOnTopHint, enabled);
-  if (visible) show();
+  // The owner defines the z-order band. Never create an independent topmost tool.
+  if (!owner_ || !owner_->internalWinId() || !internalWinId() || !isVisible()) return;
+  const HWND owner = reinterpret_cast<HWND>(owner_->internalWinId());
+  const HWND panel = reinterpret_cast<HWND>(internalWinId());
+  const bool owner_topmost = (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+  const bool panel_topmost = (GetWindowLongPtrW(panel, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+  HWND previous = GetWindow(owner, GW_HWNDPREV);
+  if (previous == panel && owner_topmost == panel_topmost) return;
+  constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+  if (owner_topmost != panel_topmost)
+    SetWindowPos(panel, owner_topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+  if (previous == panel) return;
+  if (!previous || (!owner_topmost && (GetWindowLongPtrW(previous, GWL_EXSTYLE) & WS_EX_TOPMOST)))
+    previous = owner_topmost ? HWND_TOPMOST : HWND_TOP;
+  SetWindowPos(panel, previous, 0, 0, 0, 0, flags);
 }
 
 bool FloatingBookmarks::GripOnLeft() const {
-  return settings_ && settings_->bookmark_float_docked && dock_left_ &&
-      settings_->bookmark_float_display != BookmarkFloatDisplay::kIcons;
+  return settings_ && dock_left_;
 }
 
 bool FloatingBookmarks::OnResizeGrip(const QPointF& point) const {
+  if (!settings_ || settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly)
+    return false;
   const int row = HitTest(point);
   if (row >= 0 && rows_[row].kind == RowKind::kHandle) return false;
-  return GripOnLeft() ? point.x() < Scaled(kResizeGrip)
-                      : point.x() >= width() - Scaled(kResizeGrip);
+  if (!PanelRect().contains(point)) return false;
+  return GripOnLeft() ? point.x() < PanelRect().left() + Scaled(kResizeGrip)
+                      : point.x() >= PanelRect().right() - Scaled(kResizeGrip);
 }
 
 QRect FloatingBookmarks::DockSpan() const {
   if (!settings_ || !owner_) return {};
-  const QRect owner = owner_->frameGeometry();
-  const bool opens_right = settings_->bookmark_float_docked && dock_left_ &&
-      settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons;
-  const int occupied = opens_right ? Scaled(kMinIconWidth) : width();
+  const QRect owner = DockOwnerBounds(owner_);
+  const int occupied = panel_width_;
   const qreal dpi = owner_->devicePixelRatioF();
   const qreal tolerance = 8 / dpi;
-  if (!opens_right && std::abs(x() + width() - owner.left()) > tolerance &&
+  if (std::abs(x() + width() - owner.left()) > tolerance &&
       std::abs(x() - owner.right() - 1) > tolerance) return {};
-  return QRect(x(), owner.top(), std::max(0, occupied - std::max(1, qRound(2 / dpi))), owner.height());
+  return QRect(mapToGlobal(PanelRect().topLeft().toPoint()).x(), owner.top(),
+               std::max(0, occupied), owner.height());
 }
 
 void FloatingBookmarks::SetNavigateCallback(
@@ -309,6 +484,7 @@ bool FloatingBookmarks::ExpandedNow() const {
   if (settings_ == nullptr) {
     return false;
   }
+  if (settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly) return false;
   if (settings_->bookmark_float_display == BookmarkFloatDisplay::kFull) {
     return true;
   }
@@ -324,7 +500,8 @@ int FloatingBookmarks::RestingWidth() const {
   // BookmarkFloatIconWidth 在旧版里只写不读（拖动缩放会写，但宽度不读它），
   // 这里保持一致，避免「拖完图标宽度就停在新宽度」的行为差异。
   if (!full) {
-    return Scaled(kMinIconWidth);
+    return settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly
+        ? Scaled(kMinIconWidth) - Scaled(kResizeGrip) : Scaled(kMinIconWidth);
   }
   const int value = settings_->bookmark_float_full_width;
   const int low = Scaled(kMinFullWidth);
@@ -333,8 +510,20 @@ int FloatingBookmarks::RestingWidth() const {
 }
 
 void FloatingBookmarks::Reload() {
-  if (settings_) SetAlwaysOnTop(settings_->window_always_on_top);
+  QString layout;
+  if (settings_)
+    layout = QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8")
+        .arg(static_cast<int>(settings_->bookmark_float_display))
+        .arg(static_cast<int>(settings_->bookmark_float_side))
+        .arg(settings_->bookmark_float_docked).arg(settings_->sidebar_on_left)
+        .arg(settings_->bookmark_bar_scale).arg(settings_->bookmark_float_full_width)
+        .arg(settings_->bookmark_float_drag_handle_enabled).arg(settings_->bookmark_float_drag_handle_on_top);
+  const bool reshow = isVisible() && !applied_layout_.isEmpty() && layout != applied_layout_;
+  if (reshow) hide();
+  applied_layout_ = layout;
   RepositionInternal(true);
+  if (reshow) { show(); repaint(); }
+  if (settings_) SetAlwaysOnTop(settings_->window_always_on_top);
   update();
 }
 
@@ -417,12 +606,74 @@ void FloatingBookmarks::BuildRows() {
   }
 }
 
-void FloatingBookmarks::RepositionInternal(bool rebuild_rows) {
+void FloatingBookmarks::SetExpanded(bool expanded) {
+  expanded_ = expanded;
+  RepositionInternal(true, true);
+  update();
+}
+
+QRectF FloatingBookmarks::PanelRect() const {
+  qreal canvas_width = width();
+  RECT client{};
+  if (internalWinId() && GetClientRect(reinterpret_cast<HWND>(internalWinId()), &client))
+    canvas_width = client.right / devicePixelRatioF();
+  const qreal visible = panel_width_ > 0 ? std::min<qreal>(panel_width_, canvas_width) : canvas_width;
+  return QRectF(dock_left_ ? canvas_width - visible : 0, 0, visible, height());
+}
+
+void FloatingBookmarks::SetPanelWidth(int value) {
+  panel_width_ = value;
+  if (settings_ && settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons)
+    setMask(QRegion(PanelRect().toAlignedRect()));
+  else clearMask();
+  update();
+}
+
+void FloatingBookmarks::FollowOwnerNative() {
+  if (!settings_ || !settings_->bookmark_float_docked || !owner_ || !isVisible() || !owner_->internalWinId()) return;
+  RECT owner{}, panel{};
+  const HWND hwnd = reinterpret_cast<HWND>(winId());
+  if (!GetWindowRect(reinterpret_cast<HWND>(owner_->internalWinId()), &owner) || !GetWindowRect(hwnd, &panel)) return;
+  const int px = dock_left_ ? owner.left - (panel.right - panel.left) : owner.right;
+  const int py = std::clamp<int>(owner.top + qRound(settings_->bookmark_float_offset_y),
+                            static_cast<int>(owner.top), std::max<int>(owner.top, owner.bottom - (panel.bottom - panel.top)));
+  if (panel.left != px || panel.top != py)
+    SetWindowPos(hwnd, nullptr, px, py, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+QRectF FloatingBookmarks::RowIconRect(const QRectF& row) const {
+  const int side = Scaled(kIconSize);
+  // Use the same icon column throughout every display and animation state.
+  const qreal inset = (Scaled(kMinIconWidth) - Scaled(kResizeGrip)) / 2.0;
+  qreal client_width = width();
+  RECT client{};
+  if (dock_left_ && internalWinId() &&
+      GetClientRect(reinterpret_cast<HWND>(internalWinId()), &client))
+    client_width = client.right / devicePixelRatioF();
+  const qreal center = dock_left_ ? client_width - inset : inset;
+  return QRectF(center - side / 2.0, row.center().y() - side / 2.0, side, side);
+}
+
+void FloatingBookmarks::AlignNativeDockEdge() {
+  if (!owner_ || !settings_ || !settings_->bookmark_float_docked || !internalWinId()) return;
+  RECT owner{}, panel{};
+  const HWND hwnd = reinterpret_cast<HWND>(internalWinId());
+  if (!GetWindowRect(reinterpret_cast<HWND>(owner_->winId()), &owner) || !GetWindowRect(hwnd, &panel)) return;
+  const int edge_x = dock_left_ ? owner.left - (panel.right - panel.left) : owner.right;
+  // Keep the native pixel edge exact even with fractional display scaling.
+  if (panel.left != edge_x)
+    SetWindowPos(hwnd, nullptr, edge_x, panel.top, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+void FloatingBookmarks::RepositionInternal(bool rebuild_rows, bool animate) {
   if (rebuild_rows) BuildRows();
   if (!settings_) return;
   int height = 2;
   for (const Row& row : rows_) height += qRound(row.rect.height());
-  const QRect owner = owner_ ? owner_->frameGeometry() : QRect(0, 0, 800, 600);
+  const QRect owner = owner_ ? (settings_->bookmark_float_docked ? DockOwnerBounds(owner_) : owner_->frameGeometry())
+                             : QRect(0, 0, 800, 600);
   QScreen* screen = QGuiApplication::screenAt(owner.center());
   if (!screen) screen = QGuiApplication::primaryScreen();
   const QRect work = screen ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
@@ -433,22 +684,39 @@ void FloatingBookmarks::RepositionInternal(bool rebuild_rows) {
       (settings_->bookmark_float_side == BookmarkFloatSide::kOpposite && !settings_->sidebar_on_left);
   // Legacy offsets are physical pixels. Keep that representation on disk.
   if (!docked && last_docked_ && has_positioned_) {
-    settings_->bookmark_float_offset_x = (x() - owner.left()) * dpi;
+    settings_->bookmark_float_offset_x =
+        (x() - owner.left() + (compact && dock_left_ ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
     settings_->bookmark_float_offset_y = (y() - owner.top()) * dpi;
   } else if (!docked && !has_positioned_ && settings_->bookmark_float_offset_x == 0) {
     settings_->bookmark_float_offset_x =
         ((preferred ? owner.left() - RestingWidth() + 2 : owner.right() - 1) - owner.left()) * dpi;
   }
+  const int expanded_width = std::clamp(Scaled(settings_->bookmark_float_full_width), Scaled(kMinFullWidth), Scaled(kMaxFullWidth));
   const auto placement = PlaceFloatingBookmarks(owner.x(), owner.y(), owner.width(), owner.height(),
-      work.x(), work.y(), work.width(), work.height(), RestingWidth(), height,
-      Scaled(kMinIconWidth), std::clamp(Scaled(settings_->bookmark_float_full_width),
+      work.x(), work.y(), work.width(), work.height(), compact ? expanded_width : RestingWidth(), height,
+      settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly ? RestingWidth() : Scaled(kMinIconWidth),
+      settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly
+          ? RestingWidth() : std::clamp(Scaled(settings_->bookmark_float_full_width),
           Scaled(kMinFullWidth), Scaled(kMaxFullWidth)),
       qRound(settings_->bookmark_float_offset_x / dpi), qRound(settings_->bookmark_float_offset_y / dpi),
       compact, docked, settings_->auto_flip_docked_panels,
-      resizing_ ? resize_start_left_ : preferred, resizing_, std::max(1, qRound(2 / dpi)));
+      resizing_ ? resize_start_left_ : preferred, resizing_, 0);
   dock_left_ = placement.left;
   const QRect target(placement.x, placement.y, placement.width, height);
+  const int desired_width = std::min(RestingWidth(), placement.width);
+  if (!animate && expansion_animation_->state() == QAbstractAnimation::Running &&
+      animation_target_ == target) return;
+  expansion_animation_->stop();
   if (geometry() != target) setGeometry(target);
+  AlignNativeDockEdge();
+  if (animate && isVisible() && !LowUsageMode() && panel_width_ != desired_width) {
+    expansion_animation_->setStartValue(static_cast<double>(panel_width_));
+    expansion_animation_->setEndValue(static_cast<double>(desired_width));
+    animation_target_ = target;
+    expansion_animation_->start();
+  } else {
+    SetPanelWidth(desired_width);
+  }
   last_docked_ = docked;
   has_positioned_ = true;
   if (owner_) {
@@ -463,6 +731,7 @@ void FloatingBookmarks::RepositionInternal(bool rebuild_rows) {
 }
 
 int FloatingBookmarks::HitTest(const QPointF& point) const {
+  if (!PanelRect().contains(point)) return -1;
   for (size_t index = 0; index < rows_.size(); ++index) {
     const QRectF box(0, rows_[index].rect.top(), width(),
                      rows_[index].rect.height());
@@ -475,6 +744,9 @@ int FloatingBookmarks::HitTest(const QPointF& point) const {
 
 void FloatingBookmarks::paintEvent(QPaintEvent* event) {
   QPainter painter(this);
+  painter.setCompositionMode(QPainter::CompositionMode_Source);
+  painter.fillRect(rect(), Qt::transparent);
+  painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
   painter.setRenderHint(QPainter::Antialiasing, true);
 
   if (settings_ == nullptr) {
@@ -489,29 +761,29 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
   QColor border = ElaThemeColor(eTheme->getThemeMode(), BasicBorder);
   border.setAlphaF(alpha);
 
-  const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+  const QRectF panel = PanelRect();
+  painter.setClipRect(panel);
+  const QRectF frame = panel.adjusted(0.5, 0.5, -0.5, -0.5);
   painter.setBrush(surface);
   painter.setPen(QPen(border, 1));
   painter.drawRoundedRect(frame, kSurfaceRadius, kSurfaceRadius);
 
-  const int row_h = RowHeight();
   const int icon_side = Scaled(kIconSize);
-  const int corner = Scaled(kCorner);
   const int padding = Scaled(kRowPadding);
-  const int grip = Scaled(kResizeGrip);
-  const bool full = settings_->bookmark_float_display == BookmarkFloatDisplay::kFull ||
-                    expanded_;
-  const bool show_icons = settings_->bookmark_float_show_icons ||
-      settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons;
+  const int grip = settings_->bookmark_float_display == BookmarkFloatDisplay::kIconsOnly
+      ? 0 : Scaled(kResizeGrip);
+  const bool full = ExpandedNow() ||
+      (expansion_animation_->state() == QAbstractAnimation::Running);
+  const bool show_icons = true;
   const bool dark = DarkMode();
-  const int content_right = width() - grip;
-  const int content_left = GripOnLeft() ? grip : 0;
+  const qreal content_right = panel.right() - (GripOnLeft() ? 0 : grip);
+  const qreal content_left = panel.left() + (GripOnLeft() ? grip : 0);
 
   painter.setFont(UiFont(Scaled(kFontSize)));
 
   for (size_t index = 0; index < rows_.size(); ++index) {
     const Row& row = rows_[index];
-    const QRectF box(content_left, row.rect.top(), content_right, row.rect.height());
+    const QRectF box(content_left, row.rect.top(), content_right - content_left, row.rect.height());
     if (!event->region().intersects(box.adjusted(-3, -3, 3, 3).toAlignedRect())) continue;
 
     if (row.kind == RowKind::kHandle) {
@@ -526,7 +798,7 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
       // 贴顶的把手从 0 画到行底，贴底的画到窗口底边：色带和面板边沿重合，
       // 底角的圆角由上面的裁剪直接取自面板路径。
       const bool at_top = row.rect.top() <= 0.5;
-      painter.drawRect(QRectF(0, at_top ? 0 : row.rect.top(), width(),
+      painter.drawRect(QRectF(panel.left(), at_top ? 0 : row.rect.top(), panel.width(),
                               at_top ? row.rect.bottom() : height()));
 
       QColor dot_color = ElaThemeColor(eTheme->getThemeMode(), BasicText);
@@ -536,7 +808,7 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
           std::max(1.0, static_cast<double>(Scaled(1.5)));
       const double gap = std::max(3.0, static_cast<double>(Scaled(4.0)));
       const double total = dot_radius * 6 + gap * 2;
-      double dot_x = (width() - total) / 2 + dot_radius;
+      double dot_x = panel.center().x() - total / 2 + dot_radius;
       const double dot_y = row.rect.center().y();
       for (int dot = 0; dot < 3; ++dot) {
         painter.drawEllipse(QPointF(dot_x, dot_y), dot_radius, dot_radius);
@@ -561,12 +833,14 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
     }
 
     // 图标与文字。图标模式（未展开）只画图标并居中。
-    const QRectF icon_box(box.left() + padding,
-                          box.center().y() - icon_side / 2.0, icon_side,
-                          icon_side);
-    const double text_left = icon_box.right() + Scaled(6);
-    const QRectF text_box(text_left, box.top(),
-                          std::max(0.0, box.right() - padding - text_left),
+    const QRectF icon_box = RowIconRect(row.rect);
+    const qreal icon_padding = (Scaled(kMinIconWidth) - Scaled(kResizeGrip) - icon_side) / 2.0;
+    const int layout_width = expansion_animation_->state() == QAbstractAnimation::Running
+        ? std::max(width(), std::clamp(Scaled(settings_->bookmark_float_full_width), Scaled(kMinFullWidth), Scaled(kMaxFullWidth)))
+        : panel_width_;
+    const double text_width = std::max(0.0, layout_width - grip - icon_padding - padding - icon_side - Scaled(6));
+    const QRectF text_box(dock_left_ ? icon_box.left() - Scaled(6) - text_width : icon_box.right() + Scaled(6), box.top(),
+                          text_width,
                           box.height());
 
     QString title;
@@ -595,15 +869,9 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
         break;
     }
 
-    const bool centred = !full;
     if (row.kind == RowKind::kBookmark) {
       if (show_icons && icons_ != nullptr && row.bookmark != nullptr) {
-        const QRectF target =
-            centred ? QRectF(box.center().x() - icon_side / 2.0,
-                             box.center().y() - icon_side / 2.0, icon_side,
-                             icon_side)
-                    : icon_box;
-        icons_->Paint(&painter, target, *row.bookmark, dark);
+        icons_->Paint(&painter, icon_box, *row.bookmark, dark);
       }
       if (!full && !show_icons) {
         // 图标关掉、又是图标形态：只画标题首字，至少还认得出是哪条。
@@ -625,11 +893,7 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
       const QColor accent =
           ElaThemeColor(eTheme->getThemeMode(), PrimaryNormal);
       painter.setPen(is_tool ? accent : normal);
-      const QRectF target = centred
-                                ? QRectF(box.center().x() - icon_side / 2.0,
-                                         box.center().y() - icon_side / 2.0,
-                                         icon_side, icon_side)
-                                : icon_box;
+      const QRectF target = icon_box;
       const auto tool = row.kind == RowKind::kHeader ? ElaIconType::BookBookmark
           : row.kind == RowKind::kAdd ? ElaIconType::Star : ElaIconType::Ellipsis;
       if (!ElaFluentIcon::PaintLegacyTool(painter, tool, target, is_tool ? accent : normal))
@@ -638,25 +902,30 @@ void FloatingBookmarks::paintEvent(QPaintEvent* event) {
     }
 
     if (full && !title.isEmpty()) {
+      painter.save();
+      if (expansion_animation_->state() == QAbstractAnimation::Running)
+        painter.setOpacity(std::clamp((panel_width_ - static_cast<double>(Scaled(kMinIconWidth))) /
+            std::max(1, layout_width - Scaled(kMinIconWidth)), 0.0, 1.0));
       painter.setPen(ElaThemeColor(eTheme->getThemeMode(), BasicText));
-      painter.drawText(text_box, Qt::AlignLeft | Qt::AlignVCenter,
+      painter.drawText(text_box, (dock_left_ ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
                        ElideTitle(title, painter.font(), text_box.width()));
+      painter.restore();
     }
   }
 
   if (drop_row_ >= 0 && drop_row_ < static_cast<int>(rows_.size()) && rows_[drop_row_].bookmark) {
     painter.setPen(QPen(ElaThemeColor(eTheme->getThemeMode(), PrimaryNormal), 2));
     const qreal y = drop_after_ ? rows_[drop_row_].rect.bottom() : rows_[drop_row_].rect.top();
-    painter.drawLine(QPointF(content_left + padding, y), QPointF(content_left + content_right - padding, y));
+    painter.drawLine(QPointF(content_left + padding, y), QPointF(content_right - padding, y));
   }
   // Retain the existing grip style, using the outward edge when docked left.
-  if (underMouse() || resizing_) {
+  if (grip > 0) {
     QColor grip_color = ElaThemeColor(eTheme->getThemeMode(), BasicText);
     grip_color.setAlphaF(resizing_ ? 0.9 : 0.5);
     painter.setPen(Qt::NoPen);
     painter.setBrush(grip_color);
     const double bar_h = std::min<double>(height() * 0.4, Scaled(48));
-    const QRectF bar((GripOnLeft() ? grip / 2.0 : width() - grip / 2.0) - 1, height() / 2.0 - bar_h / 2.0, 2,
+    const QRectF bar((GripOnLeft() ? panel.left() + grip / 2.0 : panel.right() - grip / 2.0) - 1, height() / 2.0 - bar_h / 2.0, 2,
                      bar_h);
     painter.drawRoundedRect(bar, 1, 1);
   }
@@ -754,7 +1023,7 @@ void FloatingBookmarks::dragEnterEvent(QDragEnterEvent* event) {
       !store_->Find(event->mimeData()->text().toStdString())) { event->ignore(); return; }
   collapse_timer_->stop();
   if (settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons && !expanded_) {
-    expanded_ = true; Reload();
+    SetExpanded(true);
   }
   event->setDropAction(Qt::MoveAction); event->accept();
 }
@@ -814,6 +1083,8 @@ void FloatingBookmarks::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void FloatingBookmarks::ActivateRow(int index) {
+  if (expansion_animation_->state() == QAbstractAnimation::Running)
+    expansion_animation_->setCurrentTime(expansion_animation_->duration());
   if (index < 0 || index >= static_cast<int>(rows_.size())) {
     return;
   }
@@ -864,6 +1135,8 @@ void FloatingBookmarks::ActivateRow(int index) {
 }
 
 void FloatingBookmarks::ShowRowContextMenu(int index, const QPoint& global) {
+  if (expansion_animation_->state() == QAbstractAnimation::Running)
+    expansion_animation_->setCurrentTime(expansion_animation_->duration());
   if (index < 0 || index >= static_cast<int>(rows_.size())) {
     return;
   }
@@ -883,6 +1156,8 @@ void FloatingBookmarks::ShowRowContextMenu(int index, const QPoint& global) {
 }
 
 void FloatingBookmarks::BeginDrag(const QPoint& global) {
+  if (expansion_animation_->state() == QAbstractAnimation::Running)
+    expansion_animation_->setCurrentTime(expansion_animation_->duration());
   dragging_ = true;
   drag_origin_ = global;
   drag_window_origin_ = pos();
@@ -910,7 +1185,9 @@ void FloatingBookmarks::EndDrag() {
       owner_ != nullptr ? owner_->frameGeometry() : QRect(0, 0, 0, 0);
   const qreal dpi = owner_ ? owner_->devicePixelRatioF() : devicePixelRatioF();
   if (!settings_->bookmark_float_docked)
-    settings_->bookmark_float_offset_x = (pos().x() - owner_box.left()) * dpi;
+    settings_->bookmark_float_offset_x = (pos().x() - owner_box.left() +
+        (settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons && dock_left_
+             ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
   settings_->bookmark_float_offset_y = (pos().y() - owner_box.top()) * dpi;
   if (on_settings_changed_) {
     on_settings_changed_();
@@ -918,10 +1195,13 @@ void FloatingBookmarks::EndDrag() {
 }
 
 void FloatingBookmarks::BeginResize(const QPoint& global) {
+  if (expansion_animation_->state() == QAbstractAnimation::Running)
+    expansion_animation_->setCurrentTime(expansion_animation_->duration());
   resizing_ = true;
   resize_origin_ = global;
-  resize_start_width_ = width();
-  resize_start_left_ = settings_ && settings_->bookmark_float_docked ? dock_left_ : false;
+  resize_start_width_ = panel_width_;
+  resize_start_left_ = dock_left_;
+  resize_start_offset_x_ = settings_ ? settings_->bookmark_float_offset_x : 0;
 }
 
 void FloatingBookmarks::UpdateResize(const QPoint& global) {
@@ -935,6 +1215,11 @@ void FloatingBookmarks::UpdateResize(const QPoint& global) {
   const int low = Scaled(full ? kMinFullWidth : kMinIconWidth);
   const int high = Scaled(full ? kMaxFullWidth : kMaxIconWidth);
   width = std::clamp(width, low, high);
+  if (!settings_->bookmark_float_docked && resize_start_left_ &&
+      settings_->bookmark_float_display == BookmarkFloatDisplay::kFull) {
+    const qreal dpi = owner_ ? owner_->devicePixelRatioF() : devicePixelRatioF();
+    settings_->bookmark_float_offset_x = resize_start_offset_x_ + (resize_start_width_ - width) * dpi;
+  }
   if (full) {
     settings_->bookmark_float_full_width = qRound(width / settings_->bookmark_bar_scale);
   } else {
@@ -955,9 +1240,16 @@ void FloatingBookmarks::EndResize() {
 void FloatingBookmarks::showEvent(QShowEvent* event) {
   QWidget::showEvent(event);
   Reposition();
+  QTimer::singleShot(0, this, [this] {
+    if (isVisible()) { Reposition(); SetAlwaysOnTop(false); repaint(); }
+  });
 }
 
 void FloatingBookmarks::hideEvent(QHideEvent* event) {
+  expansion_animation_->stop();
+  collapse_timer_->stop();
+  expanded_ = false;
+  hover_ = pressed_ = -1;
   QWidget::hideEvent(event);
   if (owner_) owner_->setProperty("GrancypherBookmarkDockSpan", QRect());
 }
@@ -974,8 +1266,7 @@ void FloatingBookmarks::enterEvent(QEnterEvent* event) {
   if (settings_ != nullptr &&
       settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons &&
       !expanded_) {
-    expanded_ = true;
-    Reload();
+    SetExpanded(true);
   }
   update();
 }

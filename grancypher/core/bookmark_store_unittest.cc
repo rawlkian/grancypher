@@ -435,32 +435,49 @@ TEST(FloatingBookmarkTest, BackgroundDropPinsBeforeFirstVisible) {
   EXPECT_FALSE(store.MovePinned("b", "missing", true, &error));
 }
 
-TEST(FloatingBookmarkTest, CompactLeftExpandsRightWithoutChangingSideOrAnchor) {
-  auto collapsed = PlaceFloatingBookmarks(60, 100, 400, 600, 0, 0, 1000, 800,
+TEST(FloatingBookmarkTest, CompactLeftExpandsLeftKeepingRightAnchor) {
+  auto collapsed = PlaceFloatingBookmarks(300, 100, 400, 600, 0, 0, 1000, 800,
       44, 200, 44, 240, 0, 0, true, true, true, true);
-  auto expanded = PlaceFloatingBookmarks(60, 100, 400, 600, 0, 0, 1000, 800,
+  auto expanded = PlaceFloatingBookmarks(300, 100, 400, 600, 0, 0, 1000, 800,
       240, 200, 44, 240, 0, 0, true, true, true, true);
   EXPECT_TRUE(collapsed.left); EXPECT_TRUE(expanded.left);
-  EXPECT_EQ(collapsed.x, expanded.x); EXPECT_EQ(18, expanded.x);
+  EXPECT_EQ(collapsed.x + collapsed.width, expanded.x + expanded.width);
+  EXPECT_EQ(60, expanded.x);
   EXPECT_EQ(240, expanded.width);
 }
 
 TEST(FloatingBookmarkTest, AutoFlipUsesExpandedWidthEvenWhileCollapsed) {
   auto p = PlaceFloatingBookmarks(850, 100, 100, 500, 0, 0, 1000, 800,
       44, 200, 44, 240, 0, 0, true, true, true, false);
-  EXPECT_TRUE(p.left); EXPECT_EQ(808, p.x);
+  EXPECT_TRUE(p.left); EXPECT_EQ(806, p.x);
+}
+
+TEST(FloatingBookmarkTest, FreeCompactLeftKeepsRightAnchorWhenExpanding) {
+  auto collapsed = PlaceFloatingBookmarks(300, 100, 400, 600, 0, 0, 1000, 800,
+      44, 200, 44, 240, -100, 0, true, false, false, true);
+  auto expanded = PlaceFloatingBookmarks(300, 100, 400, 600, 0, 0, 1000, 800,
+      240, 200, 44, 240, -100, 0, true, false, false, true);
+  EXPECT_EQ(collapsed.x + collapsed.width, expanded.x + expanded.width);
 }
 
 TEST(FloatingBookmarkTest, NeitherSideFitsChoosesMoreSpaceAndLimitsWidth) {
   auto p = PlaceFloatingBookmarks(400, 100, 350, 500, 0, 0, 800, 800,
       500, 200, 44, 500, 0, 0, false, true, true, false);
-  EXPECT_TRUE(p.left); EXPECT_EQ(402, p.width); EXPECT_EQ(0, p.x);
+  EXPECT_TRUE(p.left); EXPECT_EQ(400, p.width); EXPECT_EQ(0, p.x);
 }
 
 TEST(FloatingBookmarkTest, LockedSideCanExtendOffscreenButYRemainsReachable) {
   auto p = PlaceFloatingBookmarks(20, 100, 600, 500, 0, 0, 800, 800,
       240, 200, 44, 240, 0, 9999, false, true, false, true);
-  EXPECT_TRUE(p.left); EXPECT_EQ(-218, p.x); EXPECT_EQ(400, p.y);
+  EXPECT_TRUE(p.left); EXPECT_EQ(-220, p.x); EXPECT_EQ(400, p.y);
+}
+
+TEST(FloatingBookmarkTest, DockingNeverClampsAcrossOwnerWhenScreenHasNoRoom) {
+  for (bool preferred_left : {false, true}) {
+    auto p = PlaceFloatingBookmarks(10, 100, 780, 500, 0, 0, 800, 800,
+        44, 200, 44, 240, 0, 0, true, true, true, preferred_left);
+    EXPECT_TRUE(p.left ? p.x + p.width <= 10 : p.x >= 790);
+  }
 }
 
 TEST(FloatingBookmarkTest, FreePositionStaysInWorkAreaIncludingNegativeMonitorOrigin) {

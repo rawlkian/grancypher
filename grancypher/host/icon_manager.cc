@@ -136,6 +136,10 @@ IconManagerWindow::IconManagerWindow(AppSettings* settings,
   };
   ui::AttachAccentChangedHook(this, restyle);
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, this, restyle);
+  AttachShellSurfaceChangedHook(this, [this] {
+    for (auto* card : findChildren<QFrame*>(QStringLiteral("IconGroupCard")))
+      card->setStyleSheet(GroupCardStyle(this));
+  });
 }
 
 void IconManagerWindow::paintEvent(QPaintEvent* event) {

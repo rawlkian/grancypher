@@ -132,13 +132,27 @@ class SidebarOrderList : public QListWidget {
     setFrameShape(QFrame::NoFrame);
     setFixedHeight(62);
     setCursor(Qt::OpenHandCursor);
+    ApplyTheme();
+    QObject::connect(eTheme, &ElaTheme::themeModeChanged, this,
+                     [this] { ApplyTheme(); });
+    ui::AttachAccentChangedHook(this, [this] { ApplyTheme(); });
+  }
+
+  void ApplyTheme() {
+    // The application palette can retain the previous mode. Resolve every
+    // item state from Ela, including inactive selection while using a combo.
     setStyleSheet(QStringLiteral(
-        "QListWidget { background: transparent; outline: none; }"
-        "QListWidget::item { margin: 3px; border: 1px solid palette(mid);"
-        " border-radius: 8px; background: palette(base); }"
-        "QListWidget::item:hover { background: palette(alternate-base); }"
-        "QListWidget::item:selected { border: 2px solid palette(highlight);"
-        " color: palette(text); }"));
+        "QListWidget { background: transparent; outline: none; color: %1; }"
+        "QListWidget::item { margin: 3px; border: 1px solid %2;"
+        " border-radius: 8px; background: %3; color: %1; }"
+        "QListWidget::item:hover { background: %4; }"
+        "QListWidget::item:selected { border: 2px solid %5; color: %1; }")
+        .arg(ui::Role(ElaThemeType::BasicText).name(),
+             ui::Role(ElaThemeType::BasicBaseLine).name(),
+             ui::Role(ElaThemeType::BasicBase).name(),
+             ui::Role(ElaThemeType::BasicHover).name(),
+             ui::Role(ElaThemeType::PrimaryNormal).name()));
+    viewport()->update();
   }
 
   std::function<void()> order_changed;
@@ -243,98 +257,6 @@ QString WrapFriendlyPath(const QString& path) {
   out.replace(QLatin1Char('/'), QStringLiteral("/\u200B"));
   return out;
 }
-
-// 版本清理对话框。返回 true 表示用户确认删除，|versions| 收下勾选的版本号。
-// 预览里的每条 entry 都要原样带回 DeleteManagedCacheVersions 做二次校验，
-// 所以真正的删除动作由调用方拿 preview 去跑。
-bool ShowManagedVersionDialog(QWidget* parent,
-                              const ManagedCacheCleanupPreview& preview,
-                              std::vector<std::string>* versions) {
-  versions->clear();
-  ShellDialog dialog(parent);
-  dialog.setWindowTitle(QString::fromUtf8("缓存版本管理"));
-  dialog.setIsFixedSize(true);
-  dialog.setAppBarHeight(30);
-  dialog.resize(580, 460);
-
-  auto* root = new QVBoxLayout(&dialog);
-  root->setContentsMargins(18, 12, 18, 14);
-  root->setSpacing(8);
-
-  auto* hint = new ElaText(
-      QString::fromUtf8("勾选要删除的旧版本。最近 7 天用过的版本和最新版本默认"
-                        "保留；删除前会逐个复核，期间重新写入的条目会跳过。"),
-      kHintPixelSize, &dialog);
-  hint->setIsWrapAnywhere(true);
-  root->addWidget(hint);
-
-  auto* list = new QListWidget(&dialog);
-  for (const ManagedCacheVersionInfo& version : preview.versions) {
-    QString label =
-        version.version.empty() ? QString::fromUtf8("未标注版本")
-                                : QString::fromStdString(version.version);
-    label += QString::fromUtf8(" — %1 个文件，%2，最近使用 %3")
-                 .arg(version.file_count)
-                 .arg(FormatByteSize(static_cast<std::uint64_t>(
-                     version.bytes < 0 ? 0 : version.bytes)))
-                 .arg(version.last_access_ms > 0
-                          ? QDateTime::fromMSecsSinceEpoch(version.last_access_ms)
-                                .toString(QStringLiteral("yyyy-MM-dd HH:mm"))
-                          : QString::fromUtf8("未知"));
-    if (version.recommend_keep) {
-      label += QString::fromUtf8("（建议保留）");
-    }
-    auto* item = new QListWidgetItem(label, list);
-    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-    item->setCheckState(Qt::Unchecked);
-    // 建议保留的版本直接禁用勾选，避免手滑删掉当前正在用的资源。
-    if (version.recommend_keep) {
-      item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
-    } else {
-      item->setData(Qt::UserRole,
-                    QString::fromStdString(version.version));
-    }
-  }
-  root->addWidget(list, 1);
-
-  auto* buttons = new QWidget(&dialog);
-  auto* row = new QHBoxLayout(buttons);
-  row->setContentsMargins(0, 0, 0, 0);
-  row->setSpacing(8);
-  auto* cancel = new ElaPushButton(QString::fromUtf8("取消"), buttons);
-  auto* remove = new ElaPushButton(QString::fromUtf8("删除选中"), buttons);
-  cancel->setMinimumWidth(110);
-  remove->setMinimumWidth(110);
-  row->addStretch(1);
-  row->addWidget(cancel);
-  row->addWidget(remove);
-  root->addWidget(buttons);
-
-  QObject::connect(cancel, &QAbstractButton::clicked, &dialog,
-                   &QDialog::reject);
-  QObject::connect(remove, &QAbstractButton::clicked, &dialog, [&] {
-    for (int index = 0; index < list->count(); ++index) {
-      QListWidgetItem* item = list->item(index);
-      if (item == nullptr || item->checkState() != Qt::Checked) {
-        continue;
-      }
-      const QString value = item->data(Qt::UserRole).toString();
-      if (!value.isNull()) {
-        versions->push_back(value.toStdString());
-      }
-    }
-    if (versions->empty()) {
-      QMessageBox::information(&dialog, QString::fromUtf8("缓存版本管理"),
-                               QString::fromUtf8("还没有勾选任何版本。"));
-      versions->clear();
-      return;
-    }
-    dialog.accept();
-  });
-
-  return dialog.exec() == QDialog::Accepted && !versions->empty();
-}
-
 
 // 设置项卡片。比 ElaScrollPageArea 薄——那个固定 75 高，一行一个卡片，
 // 十来个设置就像铺了一地扑克牌。这里一张卡片装一节，行间只画发丝线。
@@ -487,18 +409,6 @@ QString Tint(const QColor& color, int alpha) {
   return mixed.name(QColor::HexArgb);
 }
 
-QString ListStyle() {
-  const QColor accent = ui::Role(ElaThemeType::PrimaryNormal);
-  return QString(
-             "QListWidget{background:transparent;border:none;padding:2px;}"
-             "QListWidget::item{height:34px;padding-left:10px;"
-             "border-radius:6px;}"
-             "QListWidget::item:hover{background:%1;}"
-             "QListWidget::item:selected{background:%2;}")
-      .arg(Tint(accent, ui::Dark() ? 34 : 24),
-           Tint(accent, ui::Dark() ? 78 : 58));
-}
-
 // Profiles keep row focus separate from the explicit batch-delete checkboxes.
 class ProfileRowDelegate : public QStyledItemDelegate {
  public:
@@ -631,6 +541,14 @@ SettingsDialog::SettingsDialog(AppSettings* settings,
   grancypher::ApplyWindowOpacity(this, settings_->window_opacity);
   // 强调色换了以后列表的 QSS 缓存要重算。
   ui::AttachAccentChangedHook(this, [this] { ApplyListStyles(); });
+  AttachShellSurfaceChangedHook(this, [this] {
+    if (auto* card = findChild<QFrame*>(QStringLiteral("ProfileListCard"))) {
+      QColor fill = ui::Role(ElaThemeType::BasicBase);
+      if (ui::MaterialActive(this)) fill.setAlpha(ui::LayerAlpha(ui::SurfaceLayer::kCard));
+      card->setStyleSheet(QStringLiteral("QFrame#ProfileListCard{background:%1;border:1px solid %2;border-radius:10px;}")
+          .arg(fill.name(QColor::HexArgb), Tint(ui::Role(ElaThemeType::BasicBorder), 130)));
+    }
+  });
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, this, [this] { ApplyListStyles(); });
 
   // ElaDialog 已经按 AppBar 高度给窗口让出了顶部空间（setContentsMargins
@@ -946,7 +864,8 @@ void SettingsDialog::reject() {
 }
 
 void SettingsDialog::SetAlwaysOnTop(bool enabled) {
-  if (isVisible()) {
+  if (isVisible() &&
+      ((::GetWindowLongPtrW(reinterpret_cast<HWND>(winId()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) != enabled) {
     ::SetWindowPos(reinterpret_cast<HWND>(winId()),
                    enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -2467,8 +2386,8 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
   AddSection(column, QString::fromUtf8("悬浮窗"));
 
   AddCombo(column, QString::fromUtf8("显示方式"),
-           QString::fromUtf8("紧凑模式默认仅显示图标，鼠标移入后横向展开；菜单打开时保持展开。"),
-           {QString::fromUtf8("紧凑（悬停展开）"), QString::fromUtf8("完整（图标 + 标题）")},
+           Tr("紧凑模式悬停时向外展开；仅图标模式始终保持窄栏。"),
+           {QString::fromUtf8("紧凑（悬停展开）"), QString::fromUtf8("完整（图标 + 标题）"), Tr("仅图标")},
            reinterpret_cast<int*>(&settings_->bookmark_float_display));
 
   AddCombo(column, QString::fromUtf8("贴在主窗口哪一侧"),
@@ -2482,9 +2401,6 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
 
   AddToggle(column, QString::fromUtf8("那一侧放不下时自动换边"), QString(),
             &settings_->auto_flip_docked_panels);
-
-  AddToggle(column, QString::fromUtf8("显示图标"), QString(),
-            &settings_->bookmark_float_show_icons);
 
   AddToggle(column, QString::fromUtf8("显示拖动把手"), QString(),
             &settings_->bookmark_float_drag_handle_enabled);
@@ -2937,15 +2853,10 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
       QString::fromUtf8("打开缓存目录"), column->parentWidget());
   auto* managed_check = new ElaPushButton(
       QString::fromUtf8("体检托管缓存"), column->parentWidget());
-  auto* managed_versions = new ElaPushButton(
-      QString::fromUtf8("版本管理"), column->parentWidget());
-  auto* managed_clear = new ElaPushButton(
-      QString::fromUtf8("清空托管缓存"), column->parentWidget());
   AddSectionWidget(
       column,
       make_row(column->parentWidget(),
-               {managed_refresh, managed_open, managed_check, managed_versions,
-                managed_clear}),
+               {managed_refresh, managed_open, managed_check}),
       4, 10);
 
   auto describe_managed = [](const ManagedCacheDashboard& dashboard) {
@@ -3053,19 +2964,6 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
       }
       text += QString::fromUtf8("\n分类：%1").arg(parts.join(" · "));
     }
-    if (!dashboard.versions.empty()) {
-      QStringList parts;
-      const size_t limit = std::min<size_t>(dashboard.versions.size(), 6);
-      for (size_t i = 0; i < limit; ++i) {
-        const ManagedCacheUsageGroup& group = dashboard.versions[i];
-        parts << QString::fromUtf8("%1（%2）")
-                     .arg(group.name.empty()
-                              ? QString::fromUtf8("未知")
-                              : QString::fromStdString(group.name))
-                     .arg(size_of(group.bytes));
-      }
-      text += QString::fromUtf8("\n版本：%1").arg(parts.join(" · "));
-    }
     if (dashboard.last_health.valid && dashboard.last_health.checked_at_ms > 0) {
       text += QString::fromUtf8("\n体检：%1，检查 %2 项，删除 %3 项 / %4。")
                   .arg(QDateTime::fromMSecsSinceEpoch(
@@ -3158,78 +3056,6 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
                       health.removed_bytes < 0 ? 0 : health.removed_bytes)));
             });
       });
-  QObject::connect(managed_clear, &QAbstractButton::clicked, this,
-                   [this, run_managed_command] {
-                     if (QMessageBox::question(
-                             this, QString::fromUtf8("清空托管缓存"),
-                             QString::fromUtf8(
-                                 "会删掉全部游戏静态资源缓存，下一次加载会"
-                                 "重新从网络取。登录状态和设置不受影响。\n"
-                                 "确定继续？"),
-                             QMessageBox::Yes | QMessageBox::No,
-                             QMessageBox::No) != QMessageBox::Yes) {
-                       return;
-                     }
-                     run_managed_command(
-                         QString::fromUtf8("正在清空托管缓存…"), [] {
-                           grancypher::ClearManagedCache();
-                           return QString::fromUtf8("托管缓存已清空。");
-                         });
-                   });
-  QObject::connect(managed_versions, &QAbstractButton::clicked, this,
-                   [this, run_managed_command] {
-                     if (cache_status_ != nullptr) {
-                       cache_status_->setText(
-                           QString::fromUtf8("正在读取缓存版本…"));
-                     }
-                     QPointer<SettingsDialog> self(this);
-                     std::thread([self, run_managed_command] {
-                       const ManagedCacheCleanupPreview preview =
-                           grancypher::GetManagedCacheVersionPreview();
-                       QMetaObject::invokeMethod(
-                           qApp,
-                           [self, preview, run_managed_command] {
-                             if (self == nullptr) {
-                               return;
-                             }
-                             if (preview.versions.empty()) {
-                               if (self->cache_status_ != nullptr) {
-                                 self->cache_status_->setText(QString::fromUtf8(
-                                     "没有可管理的缓存版本。"));
-                               }
-                               return;
-                             }
-                             std::vector<std::string> selected;
-                             if (!ShowManagedVersionDialog(self, preview,
-                                                           &selected)) {
-                               if (self->cache_status_ != nullptr) {
-                                 self->cache_status_->setText(
-                                     QString::fromUtf8("已取消版本清理。"));
-                               }
-                               return;
-                             }
-                             run_managed_command(
-                                 QString::fromUtf8("正在删除选中的旧版本…"),
-                                 [preview, selected] {
-                                   const ManagedCacheCleanupResult result =
-                                       grancypher::DeleteManagedCacheVersions(
-                                           preview, selected);
-                                   return QString::fromUtf8(
-                                              "版本清理完成：删除 %1 个文件 / "
-                                              "%2，跳过 %3 个。")
-                                       .arg(result.removed_files)
-                                       .arg(FormatByteSize(
-                                           static_cast<std::uint64_t>(
-                                               result.removed_bytes < 0
-                                                   ? 0
-                                                   : result.removed_bytes)))
-                                       .arg(result.skipped_files);
-                                 });
-                           },
-                           Qt::QueuedConnection);
-                     }).detach();
-                   });
-
   // 首次进页面就把统计跑起来，不用等用户点「刷新统计」。
   refresh_stats();
   refresh_managed();
@@ -3239,7 +3065,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
              QString::fromUtf8("作用于当前配置的全部游戏窗口。"
                                "清除 Cookies 后需要重新登录。"));
 
-  auto run_clear = [this, refresh_stats](grancypher::BrowserDataScope scope,
+  auto run_clear = [this, refresh_stats, refresh_managed](grancypher::BrowserDataScope scope,
                           const QString& title, const QString& question,
                           const QString& done_text) {
     if (QMessageBox::question(this, title, question,
@@ -3250,19 +3076,21 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
     if (clear_status_ != nullptr) {
       clear_status_->setText(QString::fromUtf8("正在清除…"));
     }
+    QPointer<SettingsDialog> self(this);
     grancypher::ClearBrowserData(
         scope,
-        [this, done_text, refresh_stats](bool ok, const std::string& detail) {
-          if (clear_status_ == nullptr) {
+        [self, done_text, refresh_stats, refresh_managed](bool ok, const std::string& detail) {
+          if (self == nullptr || self->clear_status_ == nullptr) {
             return;
           }
-          clear_status_->setText(
+          self->clear_status_->setText(
               ok ? done_text
                  : QString::fromUtf8("清除失败：") +
                        QString::fromStdString(detail));
           if (ok) {
             // 面板上的占用跟着变，省得用户再点一次「刷新统计」。
             refresh_stats();
+            refresh_managed();
           }
         });
   };
@@ -3271,17 +3099,15 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
       new ElaPushButton(QString::fromUtf8("清除缓存"), column->parentWidget());
   auto* cache_row = make_row(column->parentWidget(), {cache_button});
   AddRow(column, QString::fromUtf8("本地缓存"),
-         QString::fromUtf8("磁盘缓存与内存缓存，不删 Cookies 和登录状态。"),
+         Tr("游戏资源缓存、浏览器磁盘与内存缓存；保留 Cookies 和登录状态。"),
          cache_row);
   QObject::connect(cache_button, &QAbstractButton::clicked, this,
                    [run_clear] {
                      run_clear(
                          grancypher::BrowserDataScope::kCache,
                          QString::fromUtf8("清除本地缓存？"),
-                         QString::fromUtf8(
-                             "将清除全部站点的磁盘缓存，不删除 Cookies 和登录"
-                             "状态。下次加载可能需要重新下载资源。"),
-                         QString::fromUtf8("本地缓存已清除。"));
+                         Tr("将清除游戏资源缓存和浏览器缓存，保留 Cookies 和登录状态。下次加载需要重新下载资源，确定继续？"),
+                         Tr("游戏资源缓存和浏览器缓存已清除。"));
                    });
 
   auto* cookies_button =
@@ -3695,8 +3521,7 @@ void SettingsDialog::ApplyListStyles() {
   for (QListWidget* list :
        {profile_list_}) {
     if (list != nullptr) {
-      if (profiles_only_) ReloadProfileList();
-      else list->setStyleSheet(ListStyle());
+      ReloadProfileList();
     }
   }
 }

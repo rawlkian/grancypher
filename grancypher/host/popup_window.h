@@ -24,16 +24,30 @@
 #include <QtWidgets/QWidget>
 
 #include "grancypher/host/cef_host.h"
+#include "grancypher/core/app_settings.h"
 
 namespace grancypher {
+struct TarouPopupDockState {
+  TarouDockMode mode = TarouDockMode::kNone;
+  bool auto_flip = true;
+  QRect bookmarks;
+};
+struct PopupWindowOptions {
+  bool tarou_panel = false;
+  std::function<TarouPopupDockState()> tarou_docking;
+};
+bool ActivateTarouPopup(QWidget* owner);
+bool CloseTarouPopup(QWidget* owner);
+void RefreshTarouPopupDocking(QWidget* owner);
 
 // 建窗口并登记。返回承载 CEF browser 的原生窗口句柄；owner 为空时返回
 // nullptr（cef_host 会回落到游戏区子窗口）。
 HWND CreatePopupWindow(QWidget* owner, const PopupWindowRequest& request,
-                       bool always_on_top);
+                       bool always_on_top, PopupWindowOptions options = {});
 
 // 弹窗 browser 已建好：显示、激活，并把 CEF 窗口对齐到内容区。
 void ShowPopupWindow(HWND host_window);
+void FinishPopupWindowLoading(HWND host_window);
 
 // 页面标题变化（document.title）。
 void SetPopupWindowPageTitle(HWND host_window, const std::string& title);

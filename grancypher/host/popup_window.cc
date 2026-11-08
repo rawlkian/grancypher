@@ -14,6 +14,9 @@
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 #include <QtCore/QSignalBlocker>
+#include <QtCore/QAbstractNativeEventFilter>
+#include <QtCore/QDynamicPropertyChangeEvent>
+#include <QtGui/private/qhighdpiscaling_p.h>
 #include <QtGui/QCloseEvent>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QMoveEvent>
@@ -36,6 +39,7 @@
 #include "grancypher/host/ui_surface.h"
 #include "grancypher/host/window_opacity.h"
 #include "grancypher/host/ui_localization.h"
+#include "grancypher/core/tarou_panel_policy.h"
 
 namespace grancypher {
 namespace {
@@ -202,16 +206,22 @@ class PopupBrowserView : public QWidget {
 
 // 网页弹窗的顶层窗口。标题栏、表面、不透明度都走外壳同一套画法，
 // 和关于 / 设置窗口放一起看不出是两套程序。
-class PopupWindow : public QWidget {
+class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
  public:
   PopupWindow(QWidget* owner,
               const PopupWindowRequest& request,
-              bool always_on_top);
+              bool always_on_top, PopupWindowOptions options);
   ~PopupWindow() override;
 
   HWND host_handle() const { return host_handle_; }
   void ShowForBrowser();
   void CloseFromBrowser();
+  bool IsTarouFor(QWidget* owner) const { return options_.tarou_panel && dock_owner_ == owner; }
+  bool closing() const { return closing_requested_ || closed_by_browser_; }
+  void UpdateTarouDock();
+  void FinishLoading() { initial_geometry_pending_ = false; UpdateTarouDock(); ScheduleGeometrySave(); }
+  bool nativeEventFilter(const QByteArray&, void*, qintptr*) override;
+  bool eventFilter(QObject*, QEvent*) override;
 
  protected:
   void paintEvent(QPaintEvent* event) override;
@@ -253,6 +263,17 @@ class PopupWindow : public QWidget {
   bool geometry_memory_ready_ = false;
   QTimer* geometry_save_timer_ = nullptr;
   bool pinned_ = false;
+  QPointer<QWidget> dock_owner_;
+  HWND owner_hwnd_ = nullptr;
+  ShellWindowId shell_window_ = 0;
+  PopupWindowOptions options_;
+  bool dock_moving_ = false;
+  int dock_offset_y_ = 0;
+  bool initial_geometry_pending_ = false;
+  RECT normal_native_geometry_{};
+  bool user_moving_ = false;
+  bool dpi_changing_ = false;
+  void ConstrainTarouDock(WINDOWPOS* position);
 };
 
 std::map<HWND, QPointer<PopupWindow>>& PopupWindows() {
@@ -270,8 +291,9 @@ PopupWindow* FindPopupWindow(HWND host_window) {
 
 PopupWindow::PopupWindow(QWidget* owner,
                          const PopupWindowRequest& request,
-                         bool always_on_top)
-    : QWidget(nullptr), pinned_(always_on_top) {
+                         bool always_on_top, PopupWindowOptions options)
+    : QWidget(nullptr), pinned_(always_on_top), dock_owner_(owner),
+      shell_window_(request.window), options_(std::move(options)) {
   // 独立顶层窗口：不设置 native owner，让 Windows 提供任务栏预览和最小化。
   // owner 只用于继承图标、位置和外观，生命周期仍由 CEF 管理。
   setWindowFlags(Qt::Window);
@@ -332,6 +354,11 @@ PopupWindow::PopupWindow(QWidget* owner,
 
   setMinimumSize(kMinWindowWidth, kMinWindowHeight);
   geometry_key_ = PopupGeometryKey(request.url);
+  if (options_.tarou_panel) {
+    const auto slash = geometry_key_.find('/');
+    if (slash != std::string::npos)
+      geometry_key_ = geometry_key_.substr(0, slash) + "/src/views/popup/main.html?WindowPanel";
+  }
   PopupWindowGeometry requested;
   const QVariant high_dpi = qApp->property("GrancypherHighDpiOptimization");
   const qreal initial_scale = !high_dpi.isValid() || high_dpi.toBool() ? 1.0 : 1.0 / devicePixelRatioF();
@@ -339,7 +366,7 @@ PopupWindow::PopupWindow(QWidget* owner,
   requested.height = std::max(kMinWindowHeight, qRound(request.height * initial_scale) + kTitleBarHeight + 1 + kResizeGripWidth);
   // 用户上次摆的尺寸优先于扩展每次都要的那个数（太郎窗口栏固定报 360x800）。
   const PopupWindowGeometry remembered =
-      RestorePopupGeometry(geometry_key_, requested);
+      RestorePopupGeometry(geometry_key_, requested, shell_window_);
   const bool used_memory = remembered.has_position ||
                            remembered.width != requested.width ||
                            remembered.height != requested.height;
@@ -373,6 +400,23 @@ PopupWindow::PopupWindow(QWidget* owner,
     place.moveTo(target);
   }
   move(place.topLeft());
+  if (options_.tarou_panel) {
+    // Hidden Qt windows defer their native move/resize until show(). Materialize
+    // the requested rectangle before recording the authoritative native bounds.
+    const QRect native = QHighDpi::toNativePixels(place, windowHandle());
+    SetWindowPos(top_level_hwnd_, nullptr, native.x(), native.y(), native.width(), native.height(),
+                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+  }
+  if (options_.tarou_panel && owner) {
+    owner_hwnd_ = reinterpret_cast<HWND>(owner->winId());
+    RECT owner_rect{}, popup_rect{};
+    GetWindowRect(owner_hwnd_, &owner_rect);
+    GetWindowRect(top_level_hwnd_, &popup_rect);
+    dock_offset_y_ = remembered.has_position ? popup_rect.top - owner_rect.top : 0;
+    owner->installEventFilter(this);
+    qApp->installNativeEventFilter(this);
+    UpdateTarouDock();
+  }
 
   LogApp("网页弹窗：窗口已创建 " + std::to_string(place.width()) + "x" +
          std::to_string(place.height()) + " @ " + std::to_string(place.x()) + "," +
@@ -380,10 +424,13 @@ PopupWindow::PopupWindow(QWidget* owner,
          (used_memory ? "（沿用上次的几何）" : "") +
          (request.name.empty() ? "" : " name=" + request.name));
   // 构造函数里这几下 resize/move 不是用户摆的，建完了才开始记。
+  GetWindowRect(top_level_hwnd_, &normal_native_geometry_);
+  initial_geometry_pending_ = options_.tarou_panel;
   geometry_memory_ready_ = true;
 }
 
 PopupWindow::~PopupWindow() {
+  if (options_.tarou_panel) qApp->removeNativeEventFilter(this);
   if (host_handle_ != nullptr) {
     PopupWindows().erase(host_handle_);
     host_handle_ = nullptr;
@@ -397,7 +444,9 @@ void PopupWindow::ShowForBrowser() {
     ClosePopupBrowserWindow(host_handle_);
     return;
   }
+  UpdateTarouDock();
   show();
+  UpdateTarouDock();
   raise();
   activateWindow();
   content_->SyncBrowserBounds();
@@ -487,10 +536,66 @@ void PopupWindow::moveEvent(QMoveEvent* event) {
   ScheduleGeometrySave();
 }
 
+void PopupWindow::ConstrainTarouDock(WINDOWPOS* position) {
+  if (!position || !geometry_memory_ready_ || !options_.tarou_docking ||
+      !dock_owner_ || !IsWindow(owner_hwnd_) || !IsWindow(top_level_hwnd_) ||
+      IsIconic(owner_hwnd_) || IsIconic(top_level_hwnd_) || IsZoomed(top_level_hwnd_) ||
+      position->x == -32000 || closing()) return;
+  if ((position->flags & SWP_NOMOVE) && (position->flags & SWP_NOSIZE)) return;
+  const auto state = options_.tarou_docking();
+  if (state.mode == TarouDockMode::kNone) return;
+  RECT owner{}, current{};
+  GetWindowRect(owner_hwnd_, &owner);
+  GetWindowRect(top_level_hwnd_, &current);
+  MONITORINFO monitor{sizeof(MONITORINFO)};
+  if (!GetMonitorInfoW(MonitorFromWindow(owner_hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+  const QRect bookmarks = QHighDpi::toNativePixels(state.bookmarks, dock_owner_->windowHandle());
+  const int width = (position->flags & SWP_NOSIZE) ? current.right - current.left : position->cx;
+  const int height = (position->flags & SWP_NOSIZE) ? current.bottom - current.top : position->cy;
+  if (!dock_moving_ && !(position->flags & SWP_NOMOVE)) dock_offset_y_ = position->y - owner.top;
+  const auto placement = PlaceTarouPanel(
+      {owner.left, owner.top, owner.right - owner.left, owner.bottom - owner.top},
+      {monitor.rcWork.left, monitor.rcWork.top, monitor.rcWork.right - monitor.rcWork.left,
+       monitor.rcWork.bottom - monitor.rcWork.top},
+      {bookmarks.x(), bookmarks.y(), bookmarks.width(), bookmarks.height()},
+      width, height, dock_offset_y_, state.mode == TarouDockMode::kLeft, state.auto_flip);
+  position->flags &= ~SWP_NOMOVE;
+  position->x = placement.x;
+  position->y = placement.y;
+}
+
+void PopupWindow::UpdateTarouDock() {
+  if (dock_moving_ || !top_level_hwnd_ || !options_.tarou_docking || closing()) return;
+  dock_moving_ = true;
+  if (options_.tarou_docking().mode == TarouDockMode::kNone) { dock_moving_ = false; return; }
+  RECT current{};
+  GetWindowRect(top_level_hwnd_, &current);
+  WINDOWPOS position{top_level_hwnd_, nullptr, current.left, current.top,
+                     current.right - current.left, current.bottom - current.top,
+                     SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSIZE};
+  ConstrainTarouDock(&position);
+  if (position.x != current.left || position.y != current.top)
+    SetWindowPos(top_level_hwnd_, nullptr, position.x, position.y, 0, 0, position.flags);
+  dock_moving_ = false;
+}
+
+bool PopupWindow::nativeEventFilter(const QByteArray&, void* message, qintptr*) {
+  const MSG* msg = static_cast<const MSG*>(message);
+  if (msg && msg->hwnd == owner_hwnd_ && msg->message == WM_WINDOWPOSCHANGED) UpdateTarouDock();
+  return false;
+}
+
+bool PopupWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == dock_owner_ && event->type() == QEvent::DynamicPropertyChange &&
+      static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "GrancypherBookmarkDockSpan")
+    UpdateTarouDock();
+  return QWidget::eventFilter(watched, event);
+}
+
 void PopupWindow::ScheduleGeometrySave() {
   // 建窗口过程中的那几下 resize/move 不是用户摆的，不能当成「上次的几何」
   // 记下去；没有身份的弹窗（普通 window.open）压根不记。
-  if (!geometry_memory_ready_ || geometry_key_.empty() || closing_requested_) {
+  if (!geometry_memory_ready_ || initial_geometry_pending_ || geometry_key_.empty() || closing_requested_) {
     return;
   }
   if (geometry_save_timer_ == nullptr) {
@@ -517,8 +622,14 @@ void PopupWindow::SaveGeometryNow() {
   }
   // 最大化时 pos()/size() 是铺满屏幕那一圈，记下来下次开就是一整屏。
   // normalGeometry() 是「还原态」，和主窗口存 rcNormalPosition 同一个道理。
-  const QRect rect = (isMaximized() || isMinimized())
+  QRect rect = (isMaximized() || isMinimized())
                          ? normalGeometry() : QRect(pos(), size());
+  if (!isMaximized() && !isMinimized() && top_level_hwnd_) {
+    RECT native{};
+    if (GetWindowRect(top_level_hwnd_, &native))
+      rect = QHighDpi::fromNativePixels(QRect(native.left, native.top,
+          native.right - native.left, native.bottom - native.top), windowHandle());
+  }
   if (rect.width() < kMinWindowWidth || rect.height() < kMinWindowHeight) {
     return;  // 塌成一丁点的那一帧不记
   }
@@ -528,7 +639,7 @@ void PopupWindow::SaveGeometryNow() {
   geometry.has_position = true;
   geometry.x = rect.x();
   geometry.y = rect.y();
-  RememberPopupGeometry(geometry_key_, geometry);
+  RememberPopupGeometry(geometry_key_, geometry, shell_window_);
 }
 
 bool PopupWindow::nativeEvent(const QByteArray& eventType,
@@ -537,14 +648,50 @@ bool PopupWindow::nativeEvent(const QByteArray& eventType,
   // 先做尺寸兜底：只改 WINDOWPOS，不消费消息，标题栏那边照旧处理。
   if (message != nullptr && eventType == "windows_generic_MSG") {
     const MSG* msg = static_cast<const MSG*>(message);
+    if (msg->hwnd == top_level_hwnd_ && options_.tarou_panel) {
+      if (msg->message == WM_ENTERSIZEMOVE) user_moving_ = true;
+      if (msg->message == WM_EXITSIZEMOVE) user_moving_ = false;
+      if (msg->message == WM_DPICHANGED) {
+        dpi_changing_ = true;
+        QTimer::singleShot(0, this, [this] {
+          if (top_level_hwnd_) GetWindowRect(top_level_hwnd_, &normal_native_geometry_);
+          dpi_changing_ = false;
+          UpdateTarouDock();
+        });
+      }
+      if (msg->message == WM_WINDOWPOSCHANGED && geometry_memory_ready_ &&
+          !IsIconic(top_level_hwnd_) && !IsZoomed(top_level_hwnd_))
+        GetWindowRect(top_level_hwnd_, &normal_native_geometry_);
+    }
     // 内核会直接对它认为的「根窗口」改尺寸：我们的 CEF 子窗口挂在内容区上，
     // 根窗口就是这个弹窗本身。这类改法不吃 Qt 的 minimumSize（那是布局和
     // 交互缩放的约束），页面一报到很小的尺寸，窗口当场塌成一丁点。
     // WM_WINDOWPOSCHANGING 是唯一能在改之前就把它按住的时机。
     if (msg->message == WM_WINDOWPOSCHANGING && top_level_hwnd_ != nullptr &&
         msg->hwnd == top_level_hwnd_) {
+      // DefWindowProc applies Qt/system minimum tracking sizes. Dock against
+      // that final size, otherwise a left resize shifts its attached edge.
+      const int handled = app_bar_ ? app_bar_->takeOverNativeEvent(eventType, message, result) : -1;
       ClampResizeBelowMinimum(msg->hwnd,
                               reinterpret_cast<WINDOWPOS*>(msg->lParam));
+      // Chrome may restore shared window placement even after its document loads.
+      // Tarou's host geometry belongs to the user; only interactive moves,
+      // docking and system DPI transitions may replace it.
+      auto* position = reinterpret_cast<WINDOWPOS*>(msg->lParam);
+      if (options_.tarou_panel && !user_moving_ && !dock_moving_ && !dpi_changing_ &&
+          geometry_memory_ready_ && !IsIconic(top_level_hwnd_) &&
+          !IsZoomed(top_level_hwnd_) && position && position->x != -32000) {
+        if (!(position->flags & SWP_NOMOVE)) {
+          position->x = normal_native_geometry_.left;
+          position->y = normal_native_geometry_.top;
+        }
+        if (!(position->flags & SWP_NOSIZE)) {
+          position->cx = normal_native_geometry_.right - normal_native_geometry_.left;
+          position->cy = normal_native_geometry_.bottom - normal_native_geometry_.top;
+        }
+      }
+      ConstrainTarouDock(reinterpret_cast<WINDOWPOS*>(msg->lParam));
+      if (handled != -1) return handled != 0;
     }
   }
   if (app_bar_ != nullptr) {
@@ -613,15 +760,47 @@ void PopupWindow::closeEvent(QCloseEvent* event) {
 
 }  // namespace
 
+bool ActivateTarouPopup(QWidget* owner) {
+  for (const auto& entry : PopupWindows()) {
+    auto* window = entry.second.data();
+    if (window && window->IsTarouFor(owner) && !window->closing()) {
+      if (window->isMinimized()) window->showNormal();
+      window->raise();
+      window->activateWindow();
+      return true;
+    }
+  }
+  return false;
+}
+
+bool CloseTarouPopup(QWidget* owner) {
+  bool found = false;
+  for (const auto& entry : PopupWindows()) {
+    auto* window = entry.second.data();
+    if (window && window->IsTarouFor(owner)) {
+      found = true;
+      if (!window->closing()) window->close();
+    }
+  }
+  return found;
+}
+
+void RefreshTarouPopupDocking(QWidget* owner) {
+  for (const auto& entry : PopupWindows()) {
+    auto* window = entry.second.data();
+    if (window && window->IsTarouFor(owner)) window->UpdateTarouDock();
+  }
+}
+
 HWND CreatePopupWindow(QWidget* owner,
                        const PopupWindowRequest& request,
-                       bool always_on_top) {
+                       bool always_on_top, PopupWindowOptions options) {
   if (owner == nullptr) {
     LogApp("网页弹窗：没有宿主窗口，退回游戏区子窗口");
     return nullptr;
   }
   // 窗口保持隐藏：browser 建好之前显示会先露一块空表面。
-  auto* window = new PopupWindow(owner, request, always_on_top);
+  auto* window = new PopupWindow(owner, request, always_on_top, std::move(options));
   return window->host_handle();
 }
 
@@ -632,6 +811,10 @@ void ShowPopupWindow(HWND host_window) {
     return;
   }
   window->ShowForBrowser();
+}
+
+void FinishPopupWindowLoading(HWND host_window) {
+  if (auto* window = FindPopupWindow(host_window)) window->FinishLoading();
 }
 
 void SetPopupWindowPageTitle(HWND host_window, const std::string& title) {

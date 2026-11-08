@@ -7,9 +7,14 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <memory>
 #include <vector>
 
 #include <QtCore/QSize>
+#include <QtCore/QPointer>
+#include <QtGui/QPainter>
+#include <ElaTheme.h>
+#include "grancypher/host/ui_surface.h"
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMenu>
@@ -27,6 +32,45 @@
 
 namespace grancypher {
 namespace {
+BookmarkIconCache* g_menu_icon_cache = nullptr;
+
+// One observer per menu tree. Bookmark copies remain valid after store edits.
+class BookmarkMenuIcons : public QObject {
+ public:
+  explicit BookmarkMenuIcons(QMenu* menu) : QObject(menu), menu_(menu) {
+    if (!g_menu_icon_cache) owned_ = std::make_unique<BookmarkIconCache>();
+    cache_ = g_menu_icon_cache ? g_menu_icon_cache : owned_.get();
+    token_ = cache_->AddObserver([this] { Refresh(); });
+    connect(menu, &QMenu::aboutToShow, this, [this] { Refresh(); });
+    connect(eTheme, &ElaTheme::themeModeChanged, this, [this] { Refresh(); });
+    ui::AttachAccentChangedHook(this, [this] { Refresh(); });
+  }
+  ~BookmarkMenuIcons() override { cache_->RemoveObserver(token_); }
+  void Add(QAction* action, const Bookmark& bookmark) {
+    entries_.push_back({action, bookmark});
+    Paint(action, bookmark);
+  }
+ private:
+  void Paint(QAction* action, const Bookmark& bookmark) {
+    const qreal dpr = menu_->devicePixelRatioF();
+    QPixmap pixels(qRound(20 * dpr), qRound(20 * dpr));
+    pixels.setDevicePixelRatio(dpr);
+    pixels.fill(Qt::transparent);
+    QPainter painter(&pixels);
+    cache_->Paint(&painter, QRectF(0, 0, 20, 20), bookmark, ui::Dark());
+    painter.end();
+    action->setIcon(QIcon(pixels));
+    action->setIconVisibleInMenu(true);
+  }
+  void Refresh() {
+    for (const auto& entry : entries_) if (entry.first) Paint(entry.first, entry.second);
+  }
+  QMenu* menu_;
+  std::unique_ptr<BookmarkIconCache> owned_;
+  BookmarkIconCache* cache_;
+  int token_;
+  std::vector<std::pair<QPointer<QAction>, Bookmark>> entries_;
+};
 
 QString LabelOf(const Bookmark& bookmark) {
   if (!bookmark.title.empty()) {
@@ -38,7 +82,8 @@ QString LabelOf(const Bookmark& bookmark) {
 // 把 |parent_id| 下的子项递归塞进 |menu|。
 void FillFolderMenu(QMenu* menu, BookmarkStore* store,
                     const std::string& parent_id,
-                    const std::function<void(const std::string&)>& navigate) {
+                    const std::function<void(const std::string&)>& navigate,
+                    BookmarkMenuIcons* icons) {
   for (const Bookmark* child :
        store->ChildrenOf(std::optional<std::string>(parent_id))) {
     if (child == nullptr) {
@@ -47,15 +92,16 @@ void FillFolderMenu(QMenu* menu, BookmarkStore* store,
     if (child->is_folder) {
       auto* submenu = new QMenu(LabelOf(*child), menu);
       ui::PolishPopupMenu(submenu);
-      FillFolderMenu(submenu, store, child->id, navigate);
+      FillFolderMenu(submenu, store, child->id, navigate, icons);
       if (submenu->isEmpty()) {
         submenu->addAction(QString::fromUtf8("（空）"))->setEnabled(false);
       }
-      menu->addMenu(submenu);
+      icons->Add(menu->addMenu(submenu), *child);
       continue;
     }
     const std::string url = child->url;
     QAction* action = menu->addAction(LabelOf(*child));
+    icons->Add(action, *child);
     QObject::connect(action, &QAction::triggered, menu,
                      [navigate, url] {
                        if (navigate) {
@@ -99,6 +145,8 @@ std::function<void()> g_add_handler;
 std::function<void(const std::string&, bool)> g_open_handler;
 
 }  // namespace
+
+void SetBookmarkMenuIconCache(BookmarkIconCache* cache) { g_menu_icon_cache = cache; }
 
 void SetBookmarkEditHandler(std::function<void(const std::string& id)> handler) {
   g_edit_handler = std::move(handler);
@@ -363,7 +411,8 @@ void ShowBookmarkFolderMenu(
     return;
   }
   QMenu* menu = CreateMenu(anchor, on_closed);
-  FillFolderMenu(menu, store, folder_id, navigate);
+  auto* icons = new BookmarkMenuIcons(menu);
+  FillFolderMenu(menu, store, folder_id, navigate, icons);
   if (menu->isEmpty()) {
     menu->addAction(QString::fromUtf8("（空文件夹）"))->setEnabled(false);
   }
@@ -404,6 +453,7 @@ void ShowBookmarkOverflowMenu(
     menu->addSeparator();
   }
   bool listed = false;
+  auto* icons = new BookmarkMenuIcons(menu);
   int listed_count = 0;
   const std::vector<const Bookmark*> pinned = store->SidebarBookmarks();
   for (int index = std::max(0, skip);
@@ -415,17 +465,18 @@ void ShowBookmarkOverflowMenu(
     if (bookmark->is_folder) {
       auto* submenu = new QMenu(LabelOf(*bookmark), menu);
       ui::PolishPopupMenu(submenu);
-      FillFolderMenu(submenu, store, bookmark->id, navigate);
+      FillFolderMenu(submenu, store, bookmark->id, navigate, icons);
       if (submenu->isEmpty()) {
         submenu->addAction(QString::fromUtf8("（空）"))->setEnabled(false);
       }
-      menu->addMenu(submenu);
+      icons->Add(menu->addMenu(submenu), *bookmark);
       listed = true;
       ++listed_count;
       continue;
     }
     const std::string url = bookmark->url;
     QAction* action = menu->addAction(LabelOf(*bookmark));
+    icons->Add(action, *bookmark);
     QObject::connect(action, &QAction::triggered, menu,
                      [navigate, url] {
                        if (navigate) {

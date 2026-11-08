@@ -48,6 +48,8 @@ QList<ExtensionPanelCandidate> ListExtensionPanelPages(const QString& folder);
 
 // 最像侧边栏的那一个。空字符串 = 没找到。
 QString FindExtensionPanelPage(const QString& folder);
+bool IsTarouExtensionFolder(const QString& folder);
+bool IsTarouPanelPage(const QString& path, const QString& query = QString());
 
 }  // namespace grancypher
 

@@ -1328,6 +1328,17 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
 // ===========================================================================
 
 void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
+  AddSection(column, Tr("太郎 Tarou"),
+             Tr("弹窗会记住上次的大小和位置；更改默认打开方式后，下次打开太郎时生效。"));
+  auto* tarou_open = AddCombo(column, Tr("默认打开方式"), QString(),
+      {Tr("侧边栏"), Tr("弹出窗口")}, reinterpret_cast<int*>(&settings_->tarou_open_mode));
+  auto* tarou_dock = AddCombo(column, Tr("太郎弹窗吸附"),
+      Tr("与吸附的书签悬浮窗在同一侧时，太郎贴在书签悬浮窗外侧；分处两侧时各自贴着主窗口。"),
+      {Tr("不吸附"), Tr("主窗口左侧"), Tr("主窗口右侧")},
+      reinterpret_cast<int*>(&settings_->tarou_dock_mode));
+  tarou_dock->setEnabled(settings_->tarou_open_mode == TarouOpenMode::kPopup);
+  QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged), tarou_dock,
+                   [tarou_dock](int mode) { tarou_dock->setEnabled(mode == static_cast<int>(TarouOpenMode::kPopup)); });
   AddSection(column, QString::fromUtf8("画面"));
   AddToggle(column, Tr("高分辨率优化"),
             Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),

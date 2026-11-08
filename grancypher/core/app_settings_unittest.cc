@@ -72,6 +72,23 @@ TEST_F(AppSettingsTest, IconsOnlyFloatingDisplaySurvivesSaveAndLoad) {
   EXPECT_EQ(BookmarkFloatDisplay::kIconsOnly, loaded->bookmark_float_display);
 }
 
+TEST_F(AppSettingsTest, TarouOpeningAndDockingSurviveSaveAndLoad) {
+  AppSettings settings;
+  EXPECT_EQ(TarouOpenMode::kSidebar, settings.tarou_open_mode);
+  settings.tarou_open_mode = TarouOpenMode::kPopup;
+  settings.tarou_dock_mode = TarouDockMode::kLeft;
+  settings.tarou_window_sizes["tarou-panel"] = {420, 720, 123, 78};
+  const auto path = Path("tarou.json");
+  std::string error;
+  ASSERT_TRUE(SaveSettings(path, settings, &error)) << error;
+  const auto loaded = LoadSettings(path, &error);
+  ASSERT_TRUE(loaded.has_value()) << error;
+  EXPECT_EQ(TarouOpenMode::kPopup, loaded->tarou_open_mode);
+  EXPECT_EQ(TarouDockMode::kLeft, loaded->tarou_dock_mode);
+  ASSERT_EQ(1u, loaded->tarou_window_sizes.size());
+  EXPECT_EQ(123, *loaded->tarou_window_sizes.at("tarou-panel").x);
+}
+
 TEST_F(AppSettingsTest, LoadsLegacySettingsFile) {
   const base::FilePath path = Path("settings.json");
   ASSERT_TRUE(base::WriteFile(path, kLegacySettings));

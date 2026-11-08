@@ -537,17 +537,19 @@ struct PopupWindowHost {
   std::function<void(HWND, int browser_id)> show;
   std::function<void(HWND, const std::string& title)> set_title;
   std::function<void(HWND)> destroy;
+  std::function<void(HWND)> loaded;
   // 几何记忆的读写。|key| 是弹窗身份（见 popup_window.cc 的 PopupGeometryKey），
   // 为空表示这一类窗口不记（非扩展页面）。restore 没命中时原样返回 |requested|。
-  std::function<PopupWindowGeometry(const std::string& key,
+  std::function<PopupWindowGeometry(ShellWindowId window, const std::string& key,
                                     const PopupWindowGeometry& requested)>
       restore_geometry;
-  std::function<void(const std::string& key, const PopupWindowGeometry&)>
+  std::function<void(ShellWindowId window, const std::string& key, const PopupWindowGeometry&)>
       remember_geometry;
 };
 
 void SetPopupWindowHost(PopupWindowHost host);
-bool OpenShellWindowPopup(ShellWindowId window, const std::string& url);
+bool OpenShellWindowPopup(ShellWindowId window, const std::string& url,
+                          int width = 800, int height = 600);
 
 // 宿主窗口要关了：异步关闭对应的弹窗 browser。销毁完成会回调 destroy，
 // 外壳等那个回调再删窗口——父窗口不能比 CEF 子窗口先消失。
@@ -560,9 +562,11 @@ void ResizePopupBrowser(HWND host_window, const RECT& bounds);
 // 几何记忆：|key| 为空或没装配回调时原样返回 |requested|。
 // 两个函数都在 UI 线程调用（弹窗窗口自己的回调里）。
 PopupWindowGeometry RestorePopupGeometry(const std::string& key,
-                                         const PopupWindowGeometry& requested);
+                                         const PopupWindowGeometry& requested,
+                                         ShellWindowId window = 0);
 void RememberPopupGeometry(const std::string& key,
-                           const PopupWindowGeometry& geometry);
+                           const PopupWindowGeometry& geometry,
+                           ShellWindowId window = 0);
 
 // 请求关闭 browser（异步）。真正的退出在 OnBeforeClose 里触发。
 void CloseCefBrowser();

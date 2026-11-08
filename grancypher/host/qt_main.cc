@@ -1690,7 +1690,16 @@ struct ShellWindow {
     return QString::fromUtf8("侧边栏");
   }
 
-  auto open_side_panel(const QString& folder, bool toggle = true,
+  bool is_tarou_panel(const QString& url) const {
+    const QUrl page(url);
+    if (page.scheme() != QStringLiteral("chrome-extension") ||
+        !grancypher::IsTarouPanelPage(page.path(), page.query())) return false;
+    for (auto it = extension_ids.cbegin(); it != extension_ids.cend(); ++it)
+      if (it.value() == page.host() && grancypher::IsTarouExtensionFolder(it.key())) return true;
+    return false;
+  }
+
+  void open_side_panel(const QString& folder, bool toggle = true,
                                    const QString& requested_url = QString()) {
     const QList<SidePanelTabInfo> tabs = collect_side_panel_tabs();
     if (tabs.isEmpty() && requested_url.isEmpty()) {
@@ -1711,6 +1720,36 @@ struct ShellWindow {
       url = ext_side->url();
     } else {
       url = tabs.first().url;
+    }
+    if (is_tarou_panel(url)) {
+      if (settings.tarou_open_mode == grancypher::TarouOpenMode::kPopup) {
+        if (grancypher::ActivateTarouPopup(&window)) return;
+        bool closing_sidebar = false;
+        for (ShellWindow* instance : s_instances) {
+          if (instance->ext_side && instance->ext_side->is_open() &&
+              instance->is_tarou_panel(instance->ext_side->url())) {
+            instance->ext_side->CloseView();
+          }
+          if (instance->ext_side && instance->ext_side->has_pending_close()) closing_sidebar = true;
+        }
+        // Let CEF finish destroying the old document before Tarou checks for
+        // duplicate runtime contexts in its new panel.
+        if (closing_sidebar) {
+          QTimer::singleShot(30, &window, [this, folder, url] { open_side_panel(folder, false, url); });
+          return;
+        }
+        QTimer::singleShot(0, &window, [this, url] {
+          if (!grancypher::ActivateTarouPopup(&window))
+            grancypher::OpenShellWindowPopup(window_id, url.toStdString(), 360, 800);
+        });
+        return;
+      }
+      if (grancypher::CloseTarouPopup(&window)) {
+        QTimer::singleShot(50, &window, [this, folder, toggle, requested_url] {
+          open_side_panel(folder, toggle, requested_url);
+        });
+        return;
+      }
     }
     QString title = tab_title(tabs, url);
     QString requested_icon;
@@ -2334,9 +2373,10 @@ void ShellWindow::Build() {
     if (url.isEmpty()) {
       return;
     }
-    const QList<SidePanelTabInfo> tabs = collect_side_panel_tabs();
-    ext_side->SetTabs(tab_items(), url);
-    ext_side->Open(url, tab_title(tabs, url));
+    QString folder;
+    for (auto it = extension_ids.cbegin(); it != extension_ids.cend(); ++it)
+      if (it.value() == QUrl(url).host()) { folder = it.key(); break; }
+    open_side_panel(folder, false, url);
     LogApp("侧栏切换 tab: " + url.toStdString());
   });
 
@@ -3846,6 +3886,7 @@ void ShellWindow::Build() {
       floating->hide();
       window.setProperty("GrancypherBookmarkDockSpan", QRect());
     }
+    grancypher::RefreshTarouPopupDocking(&window);
   };
   apply_bookmark_bar();
   LogApp(std::string("书签栏形态已应用，模式 = ") +
@@ -4564,26 +4605,42 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     popup_host.create =
         [](const grancypher::PopupWindowRequest& request)
         -> HWND {
-      // 太郎的「开启窗口栏」走 chrome.windows.create，落地页会换成它的
-      // sidePanel/main.html。那个页面自检 chrome.runtime.getContexts()：进程里
-      // 已有第二份 sidePanel 文档就提示「只能打开一个侧边栏」并 window.close()。
-      // 内嵌侧边栏正是那份文档——不先收起它，窗口版会刚打开就自己关掉。
-      if (request.url.find("src/views/popup/main.html?WindowPanel") !=
-          std::string::npos) {
-        for (ShellWindow* instance : s_instances) {
-          if (instance->ext_side != nullptr && instance->ext_side->is_open()) {
-            instance->ext_side->CloseView();
-            grancypher::LogApp(
-                "窗口版：先收起内嵌扩展侧边栏（同一页面只能有一份）");
-          }
-        }
-      }
       ShellWindow* owner = ActiveInstance();
       for (ShellWindow* instance : s_instances)
         if (request.window != 0 && instance->window_id == request.window) owner = instance;
       if (!owner) return nullptr;
-      return grancypher::CreatePopupWindow(&owner->window, request,
-                                           owner->settings.window_always_on_top);
+      grancypher::PopupWindowOptions options;
+      options.tarou_panel = owner->is_tarou_panel(QString::fromStdString(request.url));
+      if (options.tarou_panel) {
+        for (ShellWindow* instance : s_instances) {
+          if (instance->ext_side && instance->ext_side->is_open() &&
+              instance->is_tarou_panel(instance->ext_side->url()))
+            instance->ext_side->CloseView();
+        }
+        const auto owner_id = owner->window_id;
+        options.tarou_docking = [owner_id] {
+          grancypher::TarouPopupDockState state;
+          for (ShellWindow* instance : s_instances) {
+            if (instance->window_id != owner_id) continue;
+            state.mode = instance->settings.tarou_dock_mode;
+            state.auto_flip = instance->settings.auto_flip_docked_panels;
+            if (instance->settings.bookmark_bar_mode == grancypher::BookmarkBarMode::kFloating &&
+                instance->settings.bookmark_float_docked && instance->floating &&
+                instance->floating->isVisible()) {
+              // Owner native events reach filters in reverse installation order.
+              // Move the inner panel first so Tarou never briefly loses its gap.
+              instance->floating->FollowOwnerNative();
+              state.bookmarks = instance->floating->DockSpan();
+            }
+            break;
+          }
+          return state;
+        };
+      }
+      auto resolved = request;
+      resolved.window = owner->window_id;
+      return grancypher::CreatePopupWindow(&owner->window, resolved,
+          owner->settings.window_always_on_top, std::move(options));
     };
     popup_host.show = [](HWND host_window, int browser_id) {
       grancypher::ShowPopupWindow(host_window);
@@ -4596,12 +4653,15 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     popup_host.destroy = [](HWND host_window) {
       grancypher::DestroyPopupWindow(host_window);
     };
+    popup_host.loaded = [](HWND host_window) { grancypher::FinishPopupWindowLoading(host_window); };
     // 弹窗几何记忆（settings.json 里旧版就有的 TarouWindowSizes）。
     // 太郎每次开窗口栏都报 360x800，用户摆好一次之后不该每次都重摆。
     popup_host.restore_geometry =
-        [](const std::string& key,
+        [](grancypher::ShellWindowId window_id, const std::string& key,
                const grancypher::PopupWindowGeometry& requested) {
-          ShellWindow* owner = ActiveInstance();
+          ShellWindow* owner = window_id == 0 ? ActiveInstance() : nullptr;
+          for (ShellWindow* instance : s_instances)
+            if (instance->window_id == window_id) owner = instance;
           if (!owner) return requested;
           const auto& settings = owner->settings;
           const auto found = settings.tarou_window_sizes.find(key);
@@ -4621,9 +4681,11 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
           return remembered;
         };
     popup_host.remember_geometry =
-        [](const std::string& key,
+        [](grancypher::ShellWindowId window_id, const std::string& key,
                const grancypher::PopupWindowGeometry& geometry) {
-          ShellWindow* owner = ActiveInstance();
+          ShellWindow* owner = window_id == 0 ? ActiveInstance() : nullptr;
+          for (ShellWindow* instance : s_instances)
+            if (instance->window_id == window_id) owner = instance;
           if (!owner) return;
           auto& settings = owner->settings;
           grancypher::PopupWindowSize size;
@@ -5529,10 +5591,15 @@ void ShellWindow::OnMainFrameLoaded() {
   });
   // 每个窗口各有一份竖栏按钮和角标：id 拿到后各自刷新。定时器挂在自己的
   // 窗口上，窗口关掉了就不会再回调。
-  for (ShellWindow* target : s_instances) {
-    QTimer::singleShot(2500, &target->window,
-                       [target] { target->RefreshAfterExtensionLoad(); });
-  }
+  auto* loaded = new QTimer(&window);
+  loaded->setInterval(500);
+  QObject::connect(loaded, &QTimer::timeout, &window, [this, loaded] {
+    if (extension_host.running()) return;
+    for (ShellWindow* target : s_instances) target->RefreshAfterExtensionLoad();
+    loaded->stop();
+    loaded->deleteLater();
+  });
+  loaded->start();
 }
 
 void ShellWindow::TrackNormalGeometry() {
@@ -6089,6 +6156,7 @@ int WINAPI WinMain(HINSTANCE instance,
   // 书签图标（文字图标 / 本地图片 / 远程图片）的绘制与缓存。
   // 放在窗口之前建：书签栏和悬浮栏都会往它上面挂「下载完了重画」的观察者。
   grancypher::BookmarkIconCache icon_cache;
+  grancypher::SetBookmarkMenuIconCache(&icon_cache);
 
   // ---- 窗口 ----
   //

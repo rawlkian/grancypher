@@ -940,6 +940,8 @@ class PopupClient : public CefClient,
 
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
                  int) override {
+    if (frame && frame->IsMain() && host_window_ && g_popup_window_host.loaded)
+      g_popup_window_host.loaded(host_window_);
     if (!frame || !frame->IsMain() ||
         frame->GetURL().ToString().rfind("chrome-extension://", 0) != 0) return;
     // Match the extension's declared color scheme when its canvas is transparent.
@@ -3529,7 +3531,12 @@ class AuxClient : public PopupClient {
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    const bool cancelled = AuxBrowsers().find(id_) == AuxBrowsers().end();
     AuxBrowsers()[id_] = browser;
+    if (cancelled) {
+      browser->GetHost()->CloseBrowser(true);
+      return;
+    }
     const CefWindowHandle handle = browser->GetHost()->GetWindowHandle();
     // SetAsChild 给的 bounds 是 DIP，CEF 会按 DPI 放大；这里再按外壳算好的
     // 物理像素矩形对齐一次，和主 browser 同一套做法。
@@ -3714,8 +3721,12 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
   CefRefPtr<AuxClient> client =
       new AuxClient(id, bounds, std::move(on_closed), take_focus, std::move(on_resize), std::move(on_ready),
                     is_extension_ui, url);
+  // Reserve the slot before asynchronous creation, so an immediate CloseView
+  // can cancel it and still receive the eventual destruction callback.
+  AuxBrowsers()[id] = nullptr;
   if (!CefBrowserHost::CreateBrowser(window_info, client, url, browser_settings,
                                      extra_info, nullptr)) {
+    AuxBrowsers().erase(id);
     LogLine("辅助浏览器创建失败: " + url);
     return 0;
   }
@@ -3782,10 +3793,14 @@ void SetPopupWindowHost(PopupWindowHost host) {
   g_popup_window_host = std::move(host);
 }
 
-bool OpenShellWindowPopup(ShellWindowId window, const std::string& url) {
+bool OpenShellWindowPopup(ShellWindowId window, const std::string& url, int width, int height) {
   auto browser = ShellWindowGameBrowser(window);
-  if (!browser || !IsHttpUrl(url)) return false;
+  if (!browser || (!IsHttpUrl(url) && url.rfind("chrome-extension://", 0) != 0)) return false;
   CefPopupFeatures features;
+  features.width = width;
+  features.widthSet = true;
+  features.height = height;
+  features.heightSet = true;
   HWND host = CreateHostPopupWindow(window, 0, url, "", features);
   if (!host) return false;
   RECT bounds = {};
@@ -3832,20 +3847,20 @@ void ResizePopupBrowser(HWND host_window, const RECT& bounds) {
 }
 
 PopupWindowGeometry RestorePopupGeometry(const std::string& key,
-                                         const PopupWindowGeometry& requested) {
+                                         const PopupWindowGeometry& requested, ShellWindowId window) {
   // 弹窗窗口建出来之前就要拿到上次几何，所以这是同步问一次外壳。
   if (key.empty() || !g_popup_window_host.restore_geometry) {
     return requested;
   }
-  return g_popup_window_host.restore_geometry(key, requested);
+  return g_popup_window_host.restore_geometry(window, key, requested);
 }
 
 void RememberPopupGeometry(const std::string& key,
-                           const PopupWindowGeometry& geometry) {
+                           const PopupWindowGeometry& geometry, ShellWindowId window) {
   if (key.empty() || !g_popup_window_host.remember_geometry) {
     return;
   }
-  g_popup_window_host.remember_geometry(key, geometry);
+  g_popup_window_host.remember_geometry(window, key, geometry);
 }
 
 namespace {

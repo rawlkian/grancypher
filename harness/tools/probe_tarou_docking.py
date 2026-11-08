@@ -1,0 +1,179 @@
+"""Tarou-specific opening, docking, geometry memory and unrelated-popup isolation.
+
+Creates a minimal Tarou extension and an isolated profile. No user files change.
+"""
+import ctypes
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from cdp import CDP
+from probe_dual_pane_fit import enable_dpi_awareness
+from probe_popup_window import user32, top_level_windows, wait_for, post_close
+from probe_bookmark_motion import bounds
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override=None):
+    root = Path(tempfile.mkdtemp(prefix='grancypher_tarou_dock_'))
+    profile = root / 'Grancypher/Profiles/TarouProbe'
+    profile.mkdir(parents=True)
+    extension = root / 'Tarou'
+    panel = extension / 'src/views/sidePanel/main.html'
+    panel.parent.mkdir(parents=True)
+    panel.write_text('<title>Tarou docking fixture</title>Tarou panel', encoding='utf-8')
+    (extension / 'peer.html').write_text('<title>unrelated popup</title>Peer', encoding='utf-8')
+    (extension / 'worker.js').write_text('chrome.runtime.onInstalled.addListener(()=>{});', encoding='utf-8')
+    (extension / 'manifest.json').write_text(json.dumps({
+        'name': 'Tarou', 'version': '1.0', 'manifest_version': 3,
+        'permissions': ['sidePanel', 'tabs'], 'background': {'service_worker': 'worker.js'},
+        'action': {}, 'side_panel': {'default_path': 'src/views/sidePanel/main.html'},
+    }), encoding='utf-8')
+    if extension_override:
+        extension = Path(extension_override)
+    settings = profile / 'settings.json'
+    settings.write_text(json.dumps({
+        'HomeUrl': 'data:text/html,<title>tarou-probe-home</title>Fixture',
+        'ExtensionFolders': [str(extension)], 'TarouOpenMode': mode,
+        'TarouDockMode': side if dock else 'None',
+        'BookmarkBarMode': 'Floating', 'BookmarkFloatDisplay': 'Icons',
+        'BookmarkFloatDocked': True, 'BookmarkFloatSide': bookmark_side,
+        'AutoFlipDockedPanels': False, 'BookmarkFloatFullWidth': 160,
+        'WindowWidth': 500, 'WindowHeight': 650, 'WindowX': 650, 'WindowY': 100,
+        'CheckForUpdatesOnStartup': False, 'AutoCropGameContentOnPageLoad': False,
+        'RuntimeLogEnabled': True,
+    }), encoding='utf-8')
+    (profile / 'bookmarks.json').write_text('[]', encoding='utf-8')
+    env = dict(os.environ, LOCALAPPDATA=str(root), GRANCYPHER_CEF_POPUP='window')
+    for key in ['GRANCYPHER_FLOAT_SELFTEST', 'GRANCYPHER_FLOAT_MOTION_PROBE', 'GRANCYPHER_SETTINGS_PAGE']:
+        env.pop(key, None)
+    process = None
+    with (root / 'stderr.log').open('w') as output:
+        process = subprocess.Popen([str(binary), '--profile', 'TarouProbe'], cwd=root,
+            env=env, stdout=output, stderr=output, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            def log():
+                assert process.poll() is None, process.returncode
+                path = root / 'grancypher_host.log'
+                return path.read_text(encoding='utf-8', errors='replace') if path.exists() else ''
+            wait_for(lambda: '扩展 id 已登记:' in log(), what='Tarou extension registration')
+            port = int(re.search(r'调试端口: (\d+)', log())[1])
+            with CDP.connect_browser(port) as cdp:
+                worker = wait_for(lambda: next((t for t in cdp.send('Target.getTargets')['targetInfos']
+                    if t['type'] == 'service_worker' and t['url'].startswith('chrome-extension://')), None))
+                session = cdp.send('Target.attachToTarget', {'targetId': worker['targetId'], 'flatten': True})['sessionId']
+
+                def evaluate(expression):
+                    result = cdp.send('Runtime.evaluate', {'expression': expression,
+                        'returnByValue': True, 'awaitPromise': True, 'userGesture': True}, session_id=session)
+                    assert 'exceptionDetails' not in result, result
+                    return result.get('result', {}).get('value')
+
+                wait_for(lambda: evaluate('!!globalThis.__grancypherSidePanelRequests'), what='side panel forwarding')
+                def open_panel():
+                    # Feed the same successful-open queue consumed by the host.
+                    # CDP cannot grant a Chrome user gesture to a service worker.
+                    evaluate("globalThis.__grancypherSidePanelRequests.push(chrome.runtime.getURL('src/views/sidePanel/main.html'))")
+
+                windows = top_level_windows(process.pid)
+                main = max(windows, key=lambda w: w['rect'][2])['hwnd']
+                floating = min(windows, key=lambda w: w['rect'][2])['hwnd']
+                original_count = len(windows)
+                open_panel()
+                if mode == 'Sidebar':
+                    wait_for(lambda: '扩展侧边栏已展开:' in log(), what='embedded Tarou')
+                    assert len(top_level_windows(process.pid)) == original_count
+                    print('PASS: default Tarou sidebar opens without a standalone popup', flush=True)
+                    return
+
+                def popup():
+                    return next((w for w in top_level_windows(process.pid) if 'Tarou' in w['title']), None)
+                tarou = wait_for(popup, what='standalone Tarou popup')['hwnd']
+                open_panel()
+                time.sleep(1.2)
+                assert len([w for w in top_level_windows(process.pid) if 'Tarou' in w['title']]) == 1
+                peer = None
+                if not extension_override:
+                    evaluate("chrome.windows.create({url:chrome.runtime.getURL('peer.html'),type:'popup',width:380,height:400})")
+                    peer = wait_for(lambda: next((w for w in top_level_windows(process.pid) if w['title'] == 'unrelated popup'), None))['hwnd']
+                    peer_rect = bounds(peer)
+                else:
+                    page = next(t for t in cdp.send('Target.getTargets')['targetInfos']
+                        if t['url'].split('?')[0].endswith('/src/views/sidePanel/main.html'))
+                    panel_session = cdp.send('Target.attachToTarget', {'targetId': page['targetId'], 'flatten': True})['sessionId']
+                    rendered = cdp.send('Runtime.evaluate', {'expression': 'document.body.innerText.length',
+                        'returnByValue': True}, session_id=panel_session)['result']['value']
+                    assert rendered > 50, rendered
+                    print('PASS: real Tarou panel rendered; extension files unchanged', flush=True)
+
+                def check_edges():
+                    owner, tool = bounds(main), bounds(tarou)
+                    # The compact column is 44 DIP wide. Its HWND includes the
+                    # expansion canvas; the docking edge must use visible width.
+                    scale = user32.GetDpiForWindow(main) / 96
+                    strip_width = round(44 * scale)
+                    offset = strip_width if side == bookmark_side else 0
+                    gap = owner[0] - tool[2] if side == 'Left' else tool[0] - owner[2]
+                    assert abs(gap - offset) <= 2, (side, bookmark_side, gap, offset, owner, tool, bounds(floating))
+
+                if dock:
+                    check_edges()
+                    x, y, _, _ = bounds(main)
+                    for i in range(30):
+                        user32.SetWindowPos(main, None, x + i, y + i % 5, 0, 0, 0x0015)
+                        check_edges()
+                        if peer: assert bounds(peer) == peer_rect, 'unrelated popup followed owner'
+                        time.sleep(.01)
+                    print(f'PASS: {side}/{bookmark_side}, 30 owner moves, correct same-side priority', flush=True)
+
+                # Resize the panel, close, then reopen: the requested 360x800
+                # must never replace the user-chosen normal size and position.
+                x, y, _, _ = bounds(tarou)
+                user32.SendMessageW(tarou, 0x0231, 0, 0)  # WM_ENTERSIZEMOVE
+                user32.SetWindowPos(tarou, None, x + (0 if dock else 37), y + (0 if dock else 21), 410, 540, 0x0014)
+                user32.SendMessageW(tarou, 0x0232, 0, 0)  # WM_EXITSIZEMOVE
+                time.sleep(.3)
+                remembered = bounds(tarou)
+                # Late browser placement must not replace the user's geometry.
+                user32.SetWindowPos(tarou, None, 50, 60, 980, 770, 0x0014)
+                assert bounds(tarou) == remembered, 'browser replaced user geometry'
+                user32.ShowWindow(tarou, 6)
+                wait_for(lambda: user32.IsIconic(tarou), what='Tarou minimized')
+                user32.ShowWindow(tarou, 9)
+                wait_for(lambda: bounds(tarou) == remembered, what='Tarou restore bounds')
+                post_close(tarou)
+                wait_for(lambda: not user32.IsWindow(tarou), what='Tarou close')
+                saved = json.loads(settings.read_text(encoding='utf-8-sig'))
+                assert any('WindowPanel' in key for key in saved['TarouWindowSizes']), saved['TarouWindowSizes']
+                open_panel()
+                reopened = wait_for(popup, what='reopened Tarou')['hwnd']
+                actual = bounds(reopened)
+                assert all(abs(a-b) <= 1 for a, b in zip(actual, remembered)), (actual, remembered)
+                print(f'PASS: {side}/{bookmark_side}, docking={dock}, popup geometry restored', flush=True)
+        finally:
+            for window in top_level_windows(process.pid): post_close(window['hwnd'])
+            try:
+                assert process.wait(timeout=20) == 0
+            except subprocess.TimeoutExpired:
+                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
+                raise
+            print('Artifacts:', root, flush=True)
+
+
+if __name__ == '__main__':
+    enable_dpi_awareness()
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'harness/out/grancypher_qt_tarou.exe'
+    if len(sys.argv) > 2:
+        run(binary, 'Left', 'Left', extension_override=sys.argv[2])
+        sys.exit(0)
+    run(binary, 'Left', 'Left', mode='Sidebar')
+    for side in ['Left', 'Right']:
+        for bookmark_side in ['Left', 'Right']:
+            run(binary, side, bookmark_side)
+    run(binary, 'Left', 'Left', dock=False)

@@ -22,6 +22,7 @@
 #include <QtGui/QDragLeaveEvent>
 #include <QtGui/QDropEvent>
 #include <QtWidgets/QToolTip>
+#include <QtWidgets/QMenu>
 #include "grancypher/core/floating_bookmark_policy.h"
 #include <QtGui/QEnterEvent>
 #include <QtGui/QFontMetrics>
@@ -309,6 +310,45 @@ FloatingBookmarks::FloatingBookmarks(QWidget* owner)
         dialog.hide();
       }
       check(!RowTitle(0).isEmpty(), "row-tooltips");
+      {
+        Bookmark nested = folder; nested.id = "nested"; nested.parent_id = folder.id;
+        Bookmark leaf = source; leaf.parent_id = folder.id; leaf.icon_text = "肉";
+        Bookmark inner = target; inner.parent_id = nested.id;
+        BookmarkStore fixture({folder, nested, leaf, inner});
+        ShowBookmarkFolderMenu(this, mapToGlobal(QPoint(0, 0)), &fixture, folder.id, {});
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        const auto icons_present = [](QMenu* root, const auto& self) -> bool {
+          if (!root) return false;
+          for (auto* action : root->actions()) {
+            if (action->isEnabled() && !action->isSeparator() && action->icon().isNull()) return false;
+            if (action->menu() && !self(action->menu(), self)) return false;
+          }
+          return true;
+        };
+        check(icons_present(menu, icons_present), "folder-and-nested-menu-icons");
+        if (menu && !menu->actions().isEmpty()) {
+          const auto before = menu->actions().first()->icon().cacheKey();
+          const auto theme = eTheme->getThemeMode();
+          eTheme->setThemeMode(theme == ElaThemeType::Dark ? ElaThemeType::Light : ElaThemeType::Dark);
+          check(menu->actions().first()->icon().cacheKey() != before, "open-menu-icons-refresh-on-theme-change");
+          eTheme->setThemeMode(theme);
+          const QColor original_accent = ui::Role(ElaThemeType::PrimaryNormal);
+          const QImage original_icon = menu->actions().first()->icon().pixmap(20, 20).toImage();
+          ui::ApplyAccentColor(QStringLiteral("#e25b33"));
+          check(menu->actions().first()->icon().pixmap(20, 20).toImage() != original_icon,
+                "open-menu-icons-refresh-on-accent-change");
+          ui::ApplyAccentColor(original_accent.name());
+          menu->hide();
+        }
+        ShowBookmarkOverflowMenu(this, mapToGlobal(QPoint(0, 0)), &fixture, 0, {});
+        menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        int icon_count = 0;
+        if (menu) {
+          for (auto* action : menu->actions()) if (!action->icon().isNull()) ++icon_count;
+          menu->hide();
+        }
+        check(icon_count > 0, "bookmark-overflow-menu-icons");
+      }
       {
         class BarProbe : public BookmarkBar {
          public:

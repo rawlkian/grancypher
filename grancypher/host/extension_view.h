@@ -35,6 +35,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 
 #include <QtCore/QList>
@@ -64,6 +65,7 @@ class ExtensionView : public QWidget {
   bool Open(const QString& url, const QString& title);
   void CloseView();
   bool is_open() const { return browser_ != 0; }
+  bool has_pending_close() const { return !closing_generations_.empty(); }
   // 当前页面的标题，用来更新标题栏。
   QString title() const;
   QString url() const { return url_; }
@@ -124,6 +126,7 @@ class ExtensionView : public QWidget {
   // 已经开了新浏览器之后才到——回调里拿它和当前值比，旧的就什么也不做，
   // 否则会把新 popup 一起 hide 掉（切扩展图标 / 快速重开时）。
   int generation_ = 0;
+  std::set<int> closing_generations_;
   // 控件析构后异步回调仍可能到达（browser 关闭是异步的），共享标志用来
   // 判断 this 是否还活着。
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

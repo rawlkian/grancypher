@@ -14,6 +14,7 @@
 
 #include "grancypher/core/url_check.h"
 #include "grancypher/core/floating_bookmark_policy.h"
+#include "grancypher/core/tarou_panel_policy.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace grancypher {
@@ -491,6 +492,49 @@ TEST(FloatingBookmarkTest, ResizeKeepsChosenSideAndDefaultIsCompact) {
       240, 200, 44, 240, 0, 0, false, true, true, false, true);
   EXPECT_FALSE(p.left);
   EXPECT_EQ(BookmarkFloatDisplay::kIcons, AppSettings().bookmark_float_display);
+}
+
+TEST(TarouPanelTest, BookmarksTakePriorityOnlyOnTheirOwnSide) {
+  const TarouDockRect owner{600, 100, 400, 700}, work{0, 0, 1800, 1000};
+  for (bool left : {false, true}) {
+    const TarouDockRect bookmark{left ? 550 : 1000, 100, 50, 400};
+    const auto same = PlaceTarouPanel(owner, work, bookmark, 320, 500, 20, left, false);
+    EXPECT_EQ(left ? 230 : 1050, same.x);
+    EXPECT_EQ(120, same.y);
+    const auto other = PlaceTarouPanel(owner, work, bookmark, 320, 500, 20, !left, false);
+    EXPECT_EQ(left ? 1000 : 280, other.x);
+  }
+}
+
+TEST(TarouPanelTest, ExpansionKeepsBookmarksBetweenOwnerAndTarou) {
+  for (int width : {44, 80, 160, 240}) {
+    const auto left = PlaceTarouPanel({600, 100, 400, 700}, {0, 0, 1800, 1000},
+        {600 - width, 100, width, 400}, 320, 500, 0, true, false);
+    EXPECT_EQ(600 - width, left.x + 320);
+    const auto right = PlaceTarouPanel({600, 100, 400, 700}, {0, 0, 1800, 1000},
+        {1000, 100, width, 400}, 320, 500, 0, false, false);
+    EXPECT_EQ(1000 + width, right.x);
+  }
+}
+
+TEST(TarouPanelTest, AutoFlipUsesFreeSpaceWithoutCoveringGame) {
+  const auto flipped = PlaceTarouPanel({100, 100, 400, 700}, {0, 0, 1200, 1000},
+      {500, 100, 50, 300}, 320, 500, 0, true, true);
+  EXPECT_FALSE(flipped.left);
+  EXPECT_EQ(550, flipped.x);
+  const auto locked = PlaceTarouPanel({100, 100, 400, 700}, {0, 0, 1200, 1000},
+      {}, 320, 500, 0, true, false);
+  EXPECT_EQ(-220, locked.x);
+  const auto tight = PlaceTarouPanel({10, 100, 780, 700}, {0, 0, 800, 1000},
+      {}, 320, 500, 0, true, true);
+  EXPECT_TRUE(tight.left ? tight.x + 320 <= 10 : tight.x >= 790);
+}
+
+TEST(TarouPanelTest, UndockedBookmarksDoNotCreateAGap) {
+  const auto placed = PlaceTarouPanel({-800, 100, 400, 700}, {-1600, 0, 1600, 1000},
+      {-900, 100, 50, 300}, 320, 500, 9999, true, false);
+  EXPECT_EQ(-1120, placed.x);
+  EXPECT_EQ(300, placed.y);
 }
 
 TEST(MobageNavigationTest, PreservesSignedUrlsAcrossPaymentSteps) {

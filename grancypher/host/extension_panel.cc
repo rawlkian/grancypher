@@ -138,4 +138,26 @@ QString FindExtensionPanelPage(const QString& folder) {
   return candidates.first().path;
 }
 
+bool IsTarouExtensionFolder(const QString& folder) {
+  QFile file(folder + QStringLiteral("/manifest.json"));
+  if (!file.open(QIODevice::ReadOnly)) return false;
+  const QJsonObject manifest = QJsonDocument::fromJson(file.readAll()).object();
+  QString name = manifest.value(QStringLiteral("name")).toString();
+  if (name.startsWith(QStringLiteral("__MSG_")) && name.endsWith(QStringLiteral("__"))) {
+    QFile messages(folder + QStringLiteral("/_locales/") +
+        manifest.value(QStringLiteral("default_locale")).toString() + QStringLiteral("/messages.json"));
+    if (messages.open(QIODevice::ReadOnly))
+      name = QJsonDocument::fromJson(messages.readAll()).object().value(name.mid(6, name.size() - 8))
+                 .toObject().value(QStringLiteral("message")).toString();
+  }
+  return name.compare(QStringLiteral("Tarou"), Qt::CaseInsensitive) == 0;
+}
+
+bool IsTarouPanelPage(const QString& path, const QString& query) {
+  const QString normalized = path.startsWith('/') ? path.mid(1) : path;
+  return normalized.compare(QStringLiteral("src/views/sidePanel/main.html"), Qt::CaseInsensitive) == 0 ||
+      (normalized.compare(QStringLiteral("src/views/popup/main.html"), Qt::CaseInsensitive) == 0 &&
+       query.startsWith(QStringLiteral("WindowPanel"), Qt::CaseInsensitive));
+}
+
 }  // namespace grancypher

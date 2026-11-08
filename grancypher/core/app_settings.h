@@ -40,6 +40,7 @@ enum class AppLanguage {
 };
 enum class SurfaceMode { kSolid, kMica, kAcrylic, kMicaAlt };
 enum class TarouDockMode { kNone, kLeft, kRight };
+enum class TarouOpenMode { kSidebar, kPopup };
 enum class ProxyMode { kSystem, kManual, kPac };
 enum class BrowserUserAgentMode { kDefault, kAndroidChrome, kIosSafari };
 enum class ExtensionSiteAccess {
@@ -233,6 +234,8 @@ struct BrowserExtensionEntry {
     kSurfaceModeNames)                                                \
   F(TarouDockMode, TarouDockMode, tarou_dock_mode,                    \
     TarouDockMode::kNone, kTarouDockModeNames)                        \
+  F(TarouOpenMode, TarouOpenMode, tarou_open_mode,                    \
+    TarouOpenMode::kSidebar, kTarouOpenModeNames)                      \
   F(BrowserGraphicsBackend, GraphicsBackend, graphics_backend,        \
     BrowserGraphicsBackend::kDefault, kBrowserGraphicsBackendNames)
 

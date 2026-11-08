@@ -334,6 +334,7 @@ bool ExtensionView::Open(const QString& url, const QString& title) {
                                 if (!*alive) {
                                   return;
                                 }
+                                closing_generations_.erase(generation);
                                 if (generation != generation_) {
                                   LogApp("aux on_closed 回调（旧浏览器，忽略）");
                                   return;
@@ -407,6 +408,7 @@ void ExtensionView::CloseView() {
   if (browser_ != 0) {
     LogApp(std::string("ExtensionView::CloseView browser=") +
            std::to_string(browser_));
+    closing_generations_.insert(generation_);
     CloseAuxBrowser(browser_);
     browser_ = 0;
   }

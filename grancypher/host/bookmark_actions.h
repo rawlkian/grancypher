@@ -28,6 +28,8 @@ class QWidget;
 class QMenu;
 
 namespace grancypher {
+class BookmarkIconCache;
+void SetBookmarkMenuIconCache(BookmarkIconCache* cache);
 
 class BookmarkStore;
 

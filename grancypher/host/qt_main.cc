@@ -69,6 +69,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -542,7 +544,8 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
 
   // 只有两栏时才钳制；回到单窗口要把下限清掉，否则主窗格再也缩不窄。
   void UpdatePaneMinimums() {
-    const int minimum = count() >= 2 ? std::min(120, width() / 2) : 0;
+    const int available = std::max(0, width() - handleWidth());
+    const int minimum = count() >= 2 ? std::min(120, available / 2) : 0;
     if (minimum == minimum_) {
       return;
     }
@@ -778,6 +781,26 @@ class ShellCloseFilter : public QObject {
 // 为什么不用「窗口宽 = 游戏宽 + 侧栏宽 + 边框」直接算：皮肤边框、DPI 缩放、
 // 内容区留白三者叠加后的实际占用在每个 DPI 下都不一样，写死会交替出现
 // 「右边留黑边」和「画面被切掉」。测差值再补，就不依赖这些常量。
+void ResizeGameWindowWidth(QWidget* window, int target, bool keep_right_edge,
+                           bool keep_on_screen = false) {
+  const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+  RECT frame{};
+  if (!::GetWindowRect(hwnd, &frame)) return;
+  const int width = std::clamp(target, window->minimumWidth(), window->maximumWidth());
+  const LONG delta = qRound((width - window->width()) * window->devicePixelRatioF());
+  const LONG native_width = frame.right - frame.left + delta;
+  LONG x = keep_right_edge ? frame.left - delta : frame.left;
+  if (keep_on_screen) {
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (::GetMonitorInfoW(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+      const auto& work = monitor.rcWork;
+      x = std::clamp(x, work.left, std::max(work.left, work.right - native_width));
+    }
+  }
+  ::SetWindowPos(hwnd, nullptr, x, frame.top, native_width, frame.bottom - frame.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 class GameFitController : public grancypher::PageMessageObserver {
  public:
   GameFitController() {
@@ -802,12 +825,10 @@ class GameFitController : public grancypher::PageMessageObserver {
     });
   }
 
-  void Attach(QWidget* window, BrowserViewport* primary, QSplitter* splitter,
-              const grancypher::AppSettings* settings) {
+  void Attach(QWidget* window, BrowserViewport* primary, QSplitter* splitter) {
     window_ = window;
     panes_[0].viewport = primary;
     splitter_ = splitter;
-    settings_ = settings;
     grancypher::SetPageMessageObserver(this);
   }
 
@@ -842,20 +863,35 @@ class GameFitController : public grancypher::PageMessageObserver {
 
   // 页面加载中上报的尺寸是加载条 / 滚动条占位，不是游戏画布。拿它改窗口
   // 会在加载期把窗口从 850 一路缩到最小，而且每次 resize 都让页面重排。
-  // 加载结束（loading=false）后防抖重测一轮，那时拿到的才是画布宽度。
   void SetPaneLoading(int pane, bool loading) {
     if (pane < 0 || pane > 1 || pane_loading_[pane] == loading) {
       return;
     }
     pane_loading_[pane] = loading;
     if (loading) {
+      const auto split_close_anchor = split_close_anchor_right_;
       CancelRound();
-      return;
+      split_close_anchor_right_ = split_close_anchor;
+      retry_after_load_ = split_close_anchor.has_value();
+      shrink_probe_.pending = false;
+    } else if (retry_after_load_) {
+      debounce_.start();
     }
-    if (panes_[pane].viewport == nullptr) {
-      return;
+  }
+
+  void OnWindowDragStarted() {
+    window_drag_active_ = true;
+    retry_after_drag_ = debounce_.isActive() || phase_ != Phase::kIdle;
+    CancelRound();
+  }
+
+  void OnWindowDragFinished(bool width_changed) {
+    window_drag_active_ = false;
+    if (width_changed || retry_after_drag_) {
+      from_window_drag_ = width_changed;
+      debounce_.start();
     }
-    debounce_.start();
+    retry_after_drag_ = false;
   }
 
   // A12：主窗格关闭、副窗格提升之后，自适应要改盯新的主视口。
@@ -874,8 +910,9 @@ class GameFitController : public grancypher::PageMessageObserver {
 
   // 打开副窗格时传新视口，关闭时传 nullptr。关闭后的旧窗格如果还有尺寸
   // 回报，会因为 viewport 为空被忽略，不会拿一个已经没显示的页面改窗口。
-  void SetSecondaryViewport(BrowserViewport* viewport) {
+  void SetSecondaryViewport(BrowserViewport* viewport, bool restoring = false) {
     CancelRound();
+    restore_split_fit_ = restoring;
     // 分屏的出现/消失让「整窗增量 = 一栏画布差值」这个前提失效，账作废。
     shrink_probe_.pending = false;
     panes_[1] = PaneState{};
@@ -895,9 +932,8 @@ class GameFitController : public grancypher::PageMessageObserver {
     return std::max(1, viewport->width());
   }
 
-  // A10：手动适配。旧版会先退出最大化/全屏，然后只测一轮就应用；自动路径
-  // 才需要 650ms 防抖 + 200ms 稳定性复测。
-  void RequestFit(bool force, bool explicit_request) {
+  // 手动适配先退出最大化/全屏，然后只测一轮就应用。
+  void RequestFit() {
     CancelRound();
     if (identity_dialog_visible_) {
       // 账户确认弹窗打开时窗口被临时撑宽，适配会和「撑宽 → 收回」打架。
@@ -908,17 +944,10 @@ class GameFitController : public grancypher::PageMessageObserver {
     if (window_ == nullptr || window_->isMinimized()) {
       return;
     }
-    if (explicit_request) {
-      if (window_->isFullScreen() || window_->isMaximized()) {
-        LogApp("手动适配：先还原窗口");
-        window_->showNormal();
-      }
-    } else if (settings_ == nullptr ||
-               !settings_->auto_crop_game_content_on_page_load) {
-      return;
+    if (window_->isFullScreen() || window_->isMaximized()) {
+      LogApp("手动适配：先还原窗口");
+      window_->showNormal();
     }
-    round_force_ = force;
-    explicit_round_ = explicit_request;
     BeginPass(Phase::kManualPass);
   }
 
@@ -939,6 +968,16 @@ class GameFitController : public grancypher::PageMessageObserver {
                       double content,
                       double viewport,
                       bool force_fit) override {
+    OnMeasured(pane, content, viewport, force_fit, false, 0);
+  }
+
+  void OnPopupGameMeasured(int pane, double width, double viewport,
+                           double initial_height) override {
+    OnMeasured(pane, width, viewport, true, true, initial_height);
+  }
+
+  void OnMeasured(int pane, double content, double viewport, bool force_fit,
+                  bool popup_layout, double initial_height) {
     if (pane < 0 || pane > 1) {
       return;
     }
@@ -948,36 +987,42 @@ class GameFitController : public grancypher::PageMessageObserver {
     }
     // 加载中的测量不是游戏画布，丢弃。手动适配 / Size 档位是用户显式动作，
     // 仍然允许用当前测量落地。
-    if (pane_loading_[pane] && !force_fit && !explicit_round_) {
+    if (pane_loading_[pane] && !force_fit) {
       return;
     }
-    state.content_css = content;
-    state.viewport_css = viewport;
     if (content > 0 && viewport > 0) {
       state.content_width_dip = static_cast<int>(
           std::ceil(content * state.viewport->width() / viewport));
     }
     state.valid = true;
-    state.fresh = true;
 
     // 上一次缩小裁掉的是空白还是画面，只有在这里——新宿主宽度上的第一次
     // 测量——才对得出来。对账结果是「画面」就别再缩了。
-    VerifyPendingShrink(pane);
+    VerifyPendingShrink(pane, content);
 
+    // Passive measurements update the cache and check the last shrink only.
+    if (!force_fit || window_drag_active_) return;
+    // POPUP replies belong to a host-requested round. Discard a late reply
+    // from a round canceled when the user began dragging the window.
+    if (popup_layout && phase_ == Phase::kIdle) return;
+    state.content_css = content;
+    state.viewport_css = viewport;
+    state.popup_layout = popup_layout;
+    state.initial_height_css = initial_height;
+    state.fresh = true;
+    if (phase_ == Phase::kIdle) {
+      // 强制测量没赶上轮次要照样落地：手动适配注入的重量、以及上一轮超时
+      // 之后才回来的回包都属于这一类。单窗格当场应用；双窗格一栏的结果
+      // 不够，走一次完整轮次把两栏量齐。
+      if (panes_[1].viewport == nullptr) {
+        Apply(/*explicit_request=*/false, /*forced=*/true);
+      } else {
+        debounce_.start();
+      }
+      return;
+    }
     switch (phase_) {
       case Phase::kIdle:
-        if (panes_[1].viewport == nullptr) {
-          // 单窗格：页面自己报的宽度就够用了，保持即时适配。
-          Apply(force_fit, /*explicit_request=*/false);
-          return;
-        }
-        // 双视图：一栏单独回报不足以同时校正两栏。旧版也是先重新测量所有
-        // 可见窗格，再一起算，避免新旧宿主尺寸混在一起。
-        forced_ = forced_ || force_fit;
-        if (!force_fit && !AutoCropEnabled()) {
-          return;
-        }
-        debounce_.start();
         return;
       case Phase::kFirstPass:
         if (AllVisibleFresh()) {
@@ -995,29 +1040,42 @@ class GameFitController : public grancypher::PageMessageObserver {
       case Phase::kManualPass:
         if (AllVisibleFresh()) {
           response_.stop();
-          Apply(round_force_, explicit_round_);
+          Apply(/*explicit_request=*/true);
           EndRound();
         }
         return;
     }
   }
 
+  void RequestFitAfterSplit(bool sidebar_on_left) {
+    OnGameLayoutChanged(/*pane=*/0, /*force_fit=*/true);
+    if (debounce_.isActive() || retry_after_drag_) {
+      split_close_anchor_right_ = !sidebar_on_left;
+    }
+  }
+
+  void OnPopupLayoutChanged(int pane) override {
+    // Split opening reserves space explicitly. A page load in either
+    // pane should only grow the window when restoring saved geometry.
+    if (panes_[1].viewport == nullptr || restore_split_fit_) {
+      OnGameLayoutChanged(pane, true);
+    }
+  }
+
   void OnGameLayoutChanged(int pane, bool force_fit) override {
-    if (identity_dialog_visible_) {
+    if (!force_fit || identity_dialog_visible_ || pane < 0 || pane > 1 ||
+        panes_[pane].viewport == nullptr) {
       return;
     }
-    // 页面加载过程中的布局抖动不触发适配；用户点 Size 档位除外。
-    if (pane >= 0 && pane <= 1 && pane_loading_[pane] && !force_fit) {
+    if (window_drag_active_) {
+      retry_after_drag_ = true;
       return;
     }
-    // 点 Size 档位本身是一次显式的适配请求，不受「页面加载自动裁切」开关
-    // 限制；页面自己改布局则要看开关。
-    if (!force_fit && !AutoCropEnabled()) {
-      return;
-    }
-    forced_ = forced_ || force_fit;
-    LogApp("布局变化 → " + std::to_string(kFitDebounceMs) + "ms 后重新测量" +
-           (forced_ ? "（强制）" : "（自动）"));
+    const bool from_window_drag = from_window_drag_;
+    const auto split_close_anchor = split_close_anchor_right_;
+    CancelRound();
+    from_window_drag_ = from_window_drag;
+    split_close_anchor_right_ = split_close_anchor;
     debounce_.start();
   }
 
@@ -1038,16 +1096,13 @@ class GameFitController : public grancypher::PageMessageObserver {
     int preserved_width_dip = 0;
     bool valid = false;
     bool fresh = false;
+    bool popup_layout = false;
+    double initial_height_css = 0;
   };
 
-  static constexpr int kFitDebounceMs = 650;
+  static constexpr int kFitDebounceMs = 150;
   static constexpr int kStabilityDelayMs = 200;
   static constexpr int kResponseTimeoutMs = 800;
-
-  bool AutoCropEnabled() const {
-    return settings_ != nullptr &&
-           settings_->auto_crop_game_content_on_page_load;
-  }
 
   bool AllVisibleFresh() const {
     for (const PaneState& pane : panes_) {
@@ -1064,14 +1119,14 @@ class GameFitController : public grancypher::PageMessageObserver {
   //
   // 只盯单窗格：分屏时窗口增量按两栏差值之和分摊，一栏的画布宽对不上整窗
   // 的裁切量，误判会去还原一个本来正确的宽度。
-  void VerifyPendingShrink(int pane) {
+  void VerifyPendingShrink(int pane, double content_css) {
     if (pane != 0 || !shrink_probe_.pending || window_ == nullptr ||
         panes_[1].viewport != nullptr || pane_loading_[0] ||
         !panes_[0].valid) {
       return;
     }
     const grancypher::GameShrinkVerdict verdict = grancypher::ClassifyShrink(
-        shrink_probe_, window_->width(), panes_[0].content_css);
+        shrink_probe_, window_->width(), content_css);
     if (verdict == grancypher::GameShrinkVerdict::kNothingPending) {
       return;
     }
@@ -1083,7 +1138,7 @@ class GameFitController : public grancypher::PageMessageObserver {
     crop_untrusted_ = true;
     LogApp("画布跟着窗口变窄（" +
            std::to_string(static_cast<int>(shrink_probe_.content_css_before)) +
-           " → " + std::to_string(static_cast<int>(panes_[0].content_css)) +
+           " → " + std::to_string(static_cast<int>(content_css)) +
            " CSS px），停用自动裁切");
     // 还原只在窗口还是我们裁出来的那个宽度时做；中间被用户或侧栏改过就作罢，
     // 别抢在他们头上改窗口。
@@ -1106,31 +1161,23 @@ class GameFitController : public grancypher::PageMessageObserver {
   // 防抖结束：让所有可见窗格在**同一个宿主尺寸**下重新测量。
   void BeginMeasureRound() {
     if (identity_dialog_visible_) {
-      forced_ = false;
       return;
     }
     if (window_ == nullptr || window_->isMinimized()) {
-      forced_ = false;
       return;
     }
-    // 加载中的页面尺寸不可信，等 OnLoadEnd 之后的防抖再测。
+    retry_after_load_ = false;
     for (int index = 0; index < 2; ++index) {
       if (panes_[index].viewport != nullptr && pane_loading_[index]) {
-        forced_ = false;
+        retry_after_load_ = true;
         return;
       }
     }
-    if (!forced_ && !AutoCropEnabled()) {
-      forced_ = false;
-      return;
-    }
-    // 自动路径和 Size 档位都不在最大化/全屏下改尺寸；手动适配已经在
+    // Size 档位不在最大化/全屏下改尺寸；手动适配已经在
     // RequestFit 里先还原了。
     if (window_->isMaximized() || window_->isFullScreen()) {
-      forced_ = false;
       return;
     }
-    round_force_ = forced_;
     BeginPass(Phase::kFirstPass);
   }
 
@@ -1140,11 +1187,20 @@ class GameFitController : public grancypher::PageMessageObserver {
       pane.fresh = false;
     }
     response_.start();
-    grancypher::RequestGameFit(round_force_);
+    const bool from_window_drag = from_window_drag_;
+    from_window_drag_ = false;
+    grancypher::RequestShellWindowGameFit(shell_window_id_, /*force=*/true,
+                                         from_window_drag);
   }
 
   void FinishFirstPass() {
     response_.stop();
+    if (panes_[0].popup_layout ||
+        (panes_[1].viewport && panes_[1].popup_layout)) {
+      Apply(/*explicit_request=*/false);
+      EndRound();
+      return;
+    }
     for (int index = 0; index < 2; ++index) {
       baseline_css_[index] = panes_[index].content_css;
     }
@@ -1165,28 +1221,28 @@ class GameFitController : public grancypher::PageMessageObserver {
         return;
       }
     }
-    Apply(round_force_, explicit_round_);
+    Apply(/*explicit_request=*/false);
     EndRound();
   }
 
   void EndRound() {
+    split_close_anchor_right_.reset();
     phase_ = Phase::kIdle;
-    forced_ = false;
-    explicit_round_ = false;
     response_.stop();
     stability_.stop();
   }
 
   void CancelRound() {
+    split_close_anchor_right_.reset();
+    retry_after_load_ = false;
+    from_window_drag_ = false;
     debounce_.stop();
     stability_.stop();
     response_.stop();
     phase_ = Phase::kIdle;
-    forced_ = false;
-    explicit_round_ = false;
   }
 
-  void Apply(bool force, bool explicit_request) {
+  void Apply(bool explicit_request, bool forced = false) {
     if (identity_dialog_visible_) {
       return;
     }
@@ -1194,9 +1250,6 @@ class GameFitController : public grancypher::PageMessageObserver {
       return;
     }
     if (window_->isMaximized() || window_->isFullScreen()) {
-      return;
-    }
-    if (!explicit_request && !force && !AutoCropEnabled()) {
       return;
     }
 
@@ -1219,6 +1272,16 @@ class GameFitController : public grancypher::PageMessageObserver {
       }
       inputs[count].content_css = pane.content_css;
       inputs[count].viewport_css = pane.viewport_css;
+      if (split_close_anchor_right_ && pane.popup_layout &&
+          panes_[1].viewport == nullptr) {
+        // A promoted renderer can still report the old half-width viewport.
+        // The POPUP target is fixed by game zoom, so convert it using the
+        // browser's page zoom instead of a possibly stale viewport ratio.
+        if (const auto browser = grancypher::ShellWindowGameBrowser(shell_window_id_)) {
+          const double zoom = std::pow(1.2, browser->GetHost()->GetZoomLevel());
+          inputs[count].viewport_css = pane_dip / zoom;
+        }
+      }
       inputs[count].pane_width_dip = pane_dip;
       input_pane[count] = index;
       ++count;
@@ -1228,15 +1291,17 @@ class GameFitController : public grancypher::PageMessageObserver {
     }
 
     const int current_dip = window_->width();
+    const bool popup_layout = panes_[0].popup_layout ||
+                              (panes_[1].viewport && panes_[1].popup_layout);
     const grancypher::GameFitResult fit = grancypher::ComputeGameFit(
-        inputs, count, current_dip, explicit_request);
+        inputs, count, current_dip, explicit_request || popup_layout);
 
     // 已经证明这里的画布是按视口重排的，自动路径就别再缩了——剩下的差值是
     // 画面，不是空白。用户点「重新适配」是明确意图，以它为准并重新给信任。
     if (explicit_request) {
       crop_untrusted_ = false;
       shrink_probe_.pending = false;
-    } else if (crop_untrusted_ && fit.target_width_dip < current_dip) {
+    } else if (!popup_layout && crop_untrusted_ && fit.target_width_dip < current_dip) {
       return;
     }
 
@@ -1263,7 +1328,11 @@ class GameFitController : public grancypher::PageMessageObserver {
       }
     }
 
-    const bool resize = fit.should_resize;
+    // Saved split geometry already includes both panes. Only grow it if
+    // the restored game pages need more room, including older compact saves.
+    const bool restoring_split = std::exchange(restore_split_fit_, false);
+    const bool resize = fit.should_resize &&
+                        (!restoring_split || explicit_request || fit.target_width_dip > current_dip);
     if (!resize && !have_split) {
       return;
     }
@@ -1277,7 +1346,8 @@ class GameFitController : public grancypher::PageMessageObserver {
                 " / " +
                 std::to_string(static_cast<int>(inputs[1].viewport_css));
     }
-    const char* suffix = force ? "，强制）" : "）";
+    const char* suffix = explicit_request ? "，手动）" :
+        popup_layout ? "，POPUP 档位）" : forced ? "，强制）" : "，Size）";
 
     // 推迟到事件循环里再 resize。
     //
@@ -1287,10 +1357,17 @@ class GameFitController : public grancypher::PageMessageObserver {
     // ——实测窗口最终仍是 734。singleShot(0) 排到已投递事件（Show / Resize /
     // Expose）之后，那时窗口的几何才是最终值。
     const int target = fit.target_width_dip;
-    const int height = window_->height();
+    int height = window_->height();
+    if (!split_close_anchor_right_ && count == 1 &&
+        panes_[0].initial_height_css > 0) {
+      const int chrome_height = height - panes_[0].viewport->height();
+      height = chrome_height + static_cast<int>(std::lround(
+          panes_[0].initial_height_css * inputs[0].pane_width_dip /
+          inputs[0].viewport_css));
+    }
     // 缩小要在落地之后对账（见 VerifyPendingShrink），这里只留事前记录。
     const bool record_shrink =
-        resize && !explicit_request && target < current_dip &&
+        resize && !popup_layout && !explicit_request && target < current_dip &&
         panes_[1].viewport == nullptr;
     if (record_shrink) {
       shrink_probe_.pending = true;
@@ -1300,13 +1377,23 @@ class GameFitController : public grancypher::PageMessageObserver {
     }
     QTimer::singleShot(0, window_,
                        [this, current_dip, target, height, resize,
-                        record_shrink,
-                        have_split, split_left, split_right, detail,
-                        suffix] {
-      if (window_ == nullptr) {
+                        record_shrink, restoring_split,
+                        have_split, split_left, split_right, detail, suffix,
+                        split_close_anchor = split_close_anchor_right_,
+                        primary = panes_[0].viewport, secondary = panes_[1].viewport] {
+      if (window_ == nullptr || window_drag_active_ ||
+          window_->width() != current_dip ||
+          panes_[0].viewport != primary || panes_[1].viewport != secondary) {
         return;
       }
-      if (resize) {
+      if (resize && split_close_anchor) {
+        // Preserve the actual outer edge. Qt's client geometry can differ
+        // from the native frame position for the custom title bar.
+        ResizeGameWindowWidth(window_, target, *split_close_anchor);
+      } else if (resize && restoring_split) {
+        ResizeGameWindowWidth(window_, target, /*keep_right_edge=*/false,
+                              /*keep_on_screen=*/true);
+      } else if (resize) {
         window_->resize(target, height);
       }
       // Qt 有最小宽度，实际落地的宽度可能比目标大——对账要按落地的算。
@@ -1330,7 +1417,6 @@ class GameFitController : public grancypher::PageMessageObserver {
 
   QWidget* window_ = nullptr;
   QSplitter* splitter_ = nullptr;
-  const grancypher::AppSettings* settings_ = nullptr;
   // 本控制器所属的外壳窗口 id（BindShellWindow 之后才非 0）。
   grancypher::ShellWindowId shell_window_id_ = 0;
   PaneState panes_[2];
@@ -1340,11 +1426,15 @@ class GameFitController : public grancypher::PageMessageObserver {
   // 对账对出了「画布跟着视口走」：这次运行里自动路径不再缩窗口，
   // 只有用户手动适配能重新打开。
   bool crop_untrusted_ = false;
+  bool retry_after_load_ = false;
+  bool from_window_drag_ = false;
+  bool window_drag_active_ = false;
+  bool retry_after_drag_ = false;
+  bool restore_split_fit_ = false;
+  std::optional<bool> split_close_anchor_right_;
   Phase phase_ = Phase::kIdle;
-  bool forced_ = false;
-  bool explicit_round_ = false;
   bool pane_loading_[2] = {false, false};
-  bool round_force_ = false;
+
   bool identity_dialog_visible_ = false;
   QTimer debounce_;
   QTimer stability_;
@@ -1551,7 +1641,34 @@ QString QuickAccessTip(const grancypher::AppSettings& settings) {
 // Main and auxiliary windows must use the same theme tint and material strength.
 // ElaWindow's default material path clears to transparent without applying either.
 class MainSurfaceWindow : public ElaWindow {
+ public:
+  void SetWindowDragHandlers(std::function<void()> started,
+                             std::function<void(bool)> finished) {
+    window_drag_started_ = std::move(started);
+    window_drag_finished_ = std::move(finished);
+  }
+
  protected:
+  bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override {
+    if (type == "windows_generic_MSG" && message) {
+      const auto* msg = static_cast<const MSG*>(message);
+      if (msg->message == WM_ENTERSIZEMOVE || msg->message == WM_EXITSIZEMOVE) {
+        RECT bounds{};
+        ::GetWindowRect(msg->hwnd, &bounds);
+        const int native_width = bounds.right - bounds.left;
+        if (msg->message == WM_ENTERSIZEMOVE) {
+          drag_start_width_ = native_width;
+          if (window_drag_started_) window_drag_started_();
+        } else if (drag_start_width_ > 0) {
+          const bool width_changed = drag_start_width_ != native_width;
+          drag_start_width_ = 0;
+          if (window_drag_finished_) window_drag_finished_(width_changed);
+        }
+      }
+    }
+    return ElaWindow::nativeEvent(type, message, result);
+  }
+
   void paintEvent(QPaintEvent* event) override {
     if (grancypher::ui::MaterialActive(this)) {
       QPainter painter(this);
@@ -1560,11 +1677,16 @@ class MainSurfaceWindow : public ElaWindow {
     }
     ElaWindow::paintEvent(event);
   }
+
+ private:
+  std::function<void()> window_drag_started_;
+  std::function<void(bool)> window_drag_finished_;
+  int drag_start_width_ = 0;
 };
 
 struct ShellWindow {
   struct ShellUiState {
-    bool address_bar_visible = true;
+    bool address_bar_visible = false;
     int address_bar_height = grancypher::kAddressBarStandard;
     bool address_bar_navigation_visible = false;
     int address_bar_address_width = grancypher::kAddressBarWidthAuto;
@@ -1834,11 +1956,12 @@ struct ShellWindow {
   BrowserViewport* secondary_viewport = nullptr;
   grancypher::ExtensionView* ext_popup = nullptr;
   grancypher::ExtensionView* ext_side = nullptr;
+  QRect tarou_sidebar_before_expand;
+  QRect tarou_sidebar_after_expand;
   grancypher::NavRail* rail = nullptr;
   grancypher::SidebarBookmarks* rail_bookmarks = nullptr;
   IdentityDialogController identity_dialog;
   QWinEventNotifier* activation_notifier = nullptr;
-  QWinEventNotifier* new_window_notifier = nullptr;
   std::unique_ptr<TextInputShortcutGuard> shortcut_guard;
   QMenu split_menu;
   QMenu menu;
@@ -1909,7 +2032,7 @@ struct ShellWindow {
   std::function<void()> begin_update_download;
   std::function<void(bool)> run_update_check;
   std::function<void(bool)> persist_split_flag;
-  std::function<bool()> open_secondary_pane;
+  std::function<bool(bool restoring)> open_secondary_pane;
   std::function<void()> close_secondary_pane;
   std::function<void()> sync_store_extensions;
   std::function<std::vector<std::string>()> enabled_extension_folders;
@@ -1960,7 +2083,6 @@ struct ShellWindow {
   // 老板键是系统级注册，整个进程只能有一份。WinMain 提供实现，触发时
   // 作用在当前活动窗口上。
   std::function<void()> rebind_boss_keys;
-  HANDLE new_window_event = nullptr;
   // 第 N 个窗口的层叠偏移，避免和已有窗口完全重叠。
   int cascade_index = 0;
   // 用户正在关这个窗口：浏览器全部销毁时走 notify_closed，而不是分屏
@@ -2120,7 +2242,7 @@ void ShellWindow::Build() {
     ShellUiState state;
     QFile file(shell_ui_path);
     if (!file.open(QIODevice::ReadOnly)) {
-      return state;  // 没记录过：显示、标准高度、内嵌
+      return state;  // 没记录过：隐藏、标准高度、内嵌
     }
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
     if (!document.isObject()) {
@@ -2128,7 +2250,7 @@ void ShellWindow::Build() {
     }
     const QJsonObject object = document.object();
     state.address_bar_visible =
-        object.value(QStringLiteral("address_bar_visible")).toBool(true);
+        object.value(QStringLiteral("address_bar_visible")).toBool(state.address_bar_visible);
     const int height = object.value(QStringLiteral("address_bar_height"))
                            .toInt(grancypher::kAddressBarStandard);
     state.address_bar_height =
@@ -2620,11 +2742,6 @@ void ShellWindow::Build() {
   rail = new grancypher::NavRail(center);
   body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
 
-  // Closing extension content hides the embedded panel and restores game space.
-  ext_side->SetClosedHandler([] {
-    LogApp("扩展侧边栏已关闭");
-  });
-
   // 竖栏按钮：纯图标，ElaIconButton 自己画 hover 底色和字体图标。
   // 图标统一换成 Fluent（nav_rail.cc 里做），尺寸按 SidebarWidth 缩放。
   // id 要跟 host/nav_rail.cc 的 SidebarItemCatalog 对上：ToolOrder /
@@ -3036,8 +3153,7 @@ void ShellWindow::Build() {
   // 窗口、或者量错了的时候，需要有一个当场重量的入口。
   add_rail_button(grancypher::SidebarSection::kTools, "fit",
                   ElaIconType::Crop, "重新适配游戏画面", [this] {
-                    game_fit.RequestFit(/*force=*/true,
-                                         /*explicit_request=*/true);
+                    game_fit.RequestFit();
                   });
 
   // ---- 新窗口 ----
@@ -3897,9 +4013,10 @@ void ShellWindow::Build() {
   // 不显式选一下的话显示的是那张空页面。
   window.setCurrentStackIndex(1);
 
-  // 游戏区自适应。必须在 CefInitialize 之前挂上：页面一加载完就会回报尺寸，
-  // 观察者晚一步注册的话第一次测量就丢了，窗口会一直留着黑边。
-  game_fit.Attach(&window, viewport, split, &settings);
+  // 在创建浏览器前监听游戏宽度，为侧栏保留尺寸信息。
+  game_fit.Attach(&window, viewport, split);
+  window.SetWindowDragHandlers([this] { game_fit.OnWindowDragStarted(); },
+      [this](bool width_changed) { game_fit.OnWindowDragFinished(width_changed); });
   ext_side->SetBeforeRevealHandler([&] {
     body->activate();
     QList<int> required;
@@ -3913,12 +4030,17 @@ void ShellWindow::Build() {
     const int chrome_width = window.width() - split->width();
     const int needed = chrome_width + games_width + ext_side->width();
     if (!window.isMaximized() && !window.isFullScreen() && needed > window.width()) {
+      const QRect before_expand(window.pos(), window.size());
       window.resize(needed, window.height());
       const QScreen* screen = window.screen();
       if (screen) {
         const QRect available = screen->availableGeometry();
         const int rightmost = available.right() - window.width() + 1;
         window.move(std::max(available.left(), std::min(window.x(), rightmost)), window.y());
+      }
+      if (is_tarou_panel(ext_side->url())) {
+        tarou_sidebar_before_expand = before_expand;
+        tarou_sidebar_after_expand = QRect(window.pos(), window.size());
       }
     }
     // Commit the right-hand slot before restoring each pane's own allocation.
@@ -3927,6 +4049,24 @@ void ShellWindow::Build() {
     split->setSizes(required);
     LogApp("侧边栏预留游戏宽度 " + std::to_string(games_width) +
            "，窗口目标宽度 " + std::to_string(needed));
+  });
+
+  ext_side->SetClosedHandler([&] {
+    const QRect before = tarou_sidebar_before_expand;
+    const QRect after = tarou_sidebar_after_expand;
+    tarou_sidebar_before_expand = {};
+    tarou_sidebar_after_expand = {};
+    if (!closing && before.isValid() && !window.isMinimized() &&
+        !window.isMaximized() && !window.isFullScreen()) {
+      // Undo only the width added for Tarou. Keep any resize or move made
+      // while the panel was open.
+      body->activate();
+      const int width = window.width() - (after.width() - before.width());
+      const bool restore_x = window.x() == after.x();
+      window.resize(std::max(window.minimumWidth(), width), window.height());
+      if (restore_x && before.x() != after.x()) window.move(before.x(), window.y());
+    }
+    LogApp("扩展侧边栏已关闭");
   });
 
   // FedCM 账户确认弹窗：出现时临时撑宽窗口，关闭后恢复。旧版语义见
@@ -4566,18 +4706,6 @@ void ShellWindow::Build() {
 
 bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   config = new_config;
-  // 同配置的第二个实例会置 activate / new-window 事件。这两个事件是
-  // 进程级的：只让当前活动窗口处理，否则多个窗口会抢同一个自动重置事件。
-  // 由事件通知唤醒；收到通知后转发到活动窗口，不再定时轮询。
-  if (new_window_event) {
-    new_window_notifier = new QWinEventNotifier(new_window_event, &window);
-    QObject::connect(new_window_notifier, &QWinEventNotifier::activated, &window, [] {
-      if (auto* owner = ShellWindow::ActiveInstance()) {
-        if (owner->open_new_window) owner->open_new_window();
-        if (owner->activate_ack) ::SetEvent(owner->activate_ack);
-      }
-    });
-  }
   if (activate_event) {
     activation_notifier = new QWinEventNotifier(activate_event, &window);
     QObject::connect(activation_notifier, &QWinEventNotifier::activated, &window, [] {
@@ -4734,9 +4862,25 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   // 这里的两栏是**两个独立 browser**（副窗格见 cef_host.h），不是把一个
   // 页面切两半：各自导航、各自登录流程，共享同一个 profile。
 
+  const auto remove_closed_pane = [this](BrowserViewport* old) {
+    old->hide();
+    QTimer::singleShot(0, old, [this, old] {
+      old->setParent(nullptr);
+      old->deleteLater();
+      split->UpdatePaneMinimums();
+      if (!closing && !secondary_viewport && split->count() == 1) {
+        // The promoted browser may still have the old half-width bounds.
+        // Give it the full splitter slot before requesting a CSS measurement.
+        split->setSizes({split->width()});
+        grancypher::ResizeShellWindowBrowser(window_id, viewport->pixel_bounds());
+        game_fit.RequestFitAfterSplit(settings.sidebar_on_left);
+      }
+    });
+  };
+
   // 副窗格销毁回调：等 CEF 窗口真的没了再删 Qt 控件（否则会毁掉内核窗口
   // 的父 HWND）。退出程序时也会走到，注意只做清理不做逻辑。
-  callbacks.secondary_closed = [&] {
+  callbacks.secondary_closed = [&, remove_closed_pane] {
     split_open = false;
     // 副窗格的测量不能留到下一次开分屏：新窗格的视口尺寸可能完全不同。
     game_fit.SetSecondaryViewport(nullptr);
@@ -4753,22 +4897,12 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     // QSplitter 没有 removeWidget：setParent(nullptr) 才是把它从 splitter
     // 里摘出去的方式。这一句和删除都推迟到事件循环——回调正跑在 CEF 的
     // OnBeforeClose 里，此时重挂原生子窗口不安全。
-    old->hide();
-    QTimer::singleShot(0, old, [old, split = split] {
-      old->setParent(nullptr);
-      old->deleteLater();
-      // 回到单窗口，清掉两栏的最小宽度钳制。
-      split->UpdatePaneMinimums();
-    });
-    const int total = split->width();
-    if (total > 0) {
-      split->setSizes({total, 0});
-    }
+    remove_closed_pane(old);
     LogApp("副窗格已移除，回到单窗口");
   };
 
   // 主窗格销毁回调：只处理「关闭某一侧时关的是主窗格」这一条路径。
-  callbacks.primary_closed = [&] {
+  callbacks.primary_closed = [&, remove_closed_pane] {
     browsers_closed = true;
     if (closing) {
       // 整窗关闭：通知 WinMain 把对象从窗口表里摘掉并回收。
@@ -4784,16 +4918,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     if (pending_old_primary != nullptr) {
       BrowserViewport* old = pending_old_primary;
       pending_old_primary = nullptr;
-      old->hide();
-      QTimer::singleShot(0, old, [old, split = split] {
-        old->setParent(nullptr);
-        old->deleteLater();
-        split->UpdatePaneMinimums();
-      });
-    }
-    const int total = split->width();
-    if (total > 0) {
-      split->setSizes({total, 0});
+      remove_closed_pane(old);
     }
     LogApp("旧主窗格已销毁，副窗格接管");
   };
@@ -4809,7 +4934,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     }
   };
 
-  open_secondary_pane = [&]() -> bool {
+  open_secondary_pane = [&](bool restoring) -> bool {
     if (secondary_viewport != nullptr) {
       return true;
     }
@@ -4817,19 +4942,20 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       LogApp("副窗格还在关闭中，稍后再试");
       return false;
     }
+    const int original_window_width = window.width();
+    const int original_game_width = viewport->width();
+    const int pane_width = restoring
+        ? std::max(1, (original_game_width - split->handleWidth()) / 2)
+        : std::max(original_game_width, game_fit.RequiredPaneWidthDip(viewport));
     auto* second = new BrowserViewport(center);
     second->SetSecondary(true);
-    split->addWidget(second);
+    split->insertWidget(settings.split_view_new_pane_on_left ? 0 : 1, second);
     second->show();
     secondary_viewport = second;
 
-    // 旧版是「先量当前视口再对半分」。这里直接按 splitter 当前宽度算，
-    // 分隔条宽度和旧版一样是 8 DIP。
-    const int total = split->width() > 0 ? split->width() : viewport->width();
-    const int each = std::max(1, (total - split->handleWidth()) / 2);
-    split->setSizes({each, each});
-    second->resize(each, std::max(1, split->height()));
+    split->setSizes({pane_width, pane_width});
     split->UpdatePaneMinimums();
+    game_fit.SetSecondaryViewport(second, restoring);
 
     std::string split_error;
     if (!grancypher::CreateShellWindowSecondary(window_id,
@@ -4841,10 +4967,19 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       second->setParent(nullptr);
       second->deleteLater();
       secondary_viewport = nullptr;
+      game_fit.SetSecondaryViewport(nullptr);
+      split->UpdatePaneMinimums();
       return false;
     }
     split_open = true;
-    game_fit.SetSecondaryViewport(second);
+    if (!restoring && !window.isMinimized() && !window.isMaximized() && !window.isFullScreen()) {
+      const int extra_width = 2 * pane_width + split->handleWidth() - original_game_width;
+      ResizeGameWindowWidth(&window, original_window_width + extra_width,
+                            settings.split_view_new_pane_on_left, /*keep_on_screen=*/true);
+    }
+    split->setSizes({pane_width, pane_width});
+    grancypher::ResizeShellWindowBrowser(window_id, viewport->pixel_bounds());
+    grancypher::ResizeShellWindowSecondary(window_id, second->pixel_bounds());
     sync_address_bars();
     LogApp("双视图已开启");
     return true;
@@ -4866,7 +5001,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       close_secondary_pane();
       return;
     }
-    if (open_secondary_pane()) {
+    if (open_secondary_pane(/*restoring=*/false)) {
       persist_split_flag(true);
     } else {
       persist_split_flag(false);
@@ -4917,12 +5052,6 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     game_fit.SetPrimaryViewport(viewport);
     sync_address_bars();
 
-    // 提升发生在旧主窗格的 OnBeforeClose 里，稍后再把几何对齐一次。
-    QTimer::singleShot(500, &window, [&] {
-      if (::IsWindow(grancypher::ShellWindowHandle(window_id))) {
-        grancypher::ResizeShellWindowBrowser(window_id, viewport->pixel_bounds());
-      }
-    });
     persist_split_flag(false);
     LogApp("正在关闭主窗格，副窗格将接管");
   };
@@ -4932,7 +5061,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     // 推迟一拍：让主 browser 的 CreateBrowser 先发出去，再发副窗格，
     // 两个 OnAfterCreated 的先后顺序才是确定的。
     QTimer::singleShot(0, &window, [&] {
-      if (open_secondary_pane()) {
+      if (open_secondary_pane(/*restoring=*/true)) {
         persist_split_flag(true);
       }
     });
@@ -5688,7 +5817,6 @@ void ShellWindow::Release() {
   game_fit.Detach();
   badge_watcher.Stop();
   if (activation_notifier) activation_notifier->setEnabled(false);
-  if (new_window_notifier) new_window_notifier->setEnabled(false);
   if (shortcut_guard != nullptr) {
     app.removeEventFilter(shortcut_guard.get());
     shortcut_guard.reset();
@@ -5938,20 +6066,17 @@ int WINAPI WinMain(HINSTANCE instance,
     ::MessageBoxW(nullptr, message.c_str(), L"Grancypher", MB_ICONINFORMATION | MB_OK);
   };
   //
-  // 第二个实例不再硬撞 CEF 的目录锁：先请已有实例把窗口调到前台（事件 +
-  // ack 确认），失败说明旧实例正在退出，就等它把锁放掉再接手。
+  // 同一配置由一个 CEF 进程持有。再次启动时请它打开新窗口。
   const std::wstring instance_mutex_name =
       InstanceObjectName(profile_directory, L"Instance");
   const std::wstring activate_event_name =
       InstanceObjectName(profile_directory, L"Activate");
   const std::wstring activate_ack_name =
       InstanceObjectName(profile_directory, L"ActivateAck");
-  // 「在新窗口中打开」：第二个进程带 --new-window 启动时，已有实例收到
-  // 这个事件后开一个新窗口，而不是把原窗口调到前台。
   const std::wstring new_window_event_name =
       InstanceObjectName(profile_directory, L"NewWindow");
   const bool new_window_launch =
-      std::find(arg_storage.begin(), arg_storage.end(), "--new-window") !=
+      std::find(arg_storage.begin(), arg_storage.end(), "--activate") ==
       arg_storage.end();
   // 设置里的「立即重启」带 --restart 拉起新进程。这一刻旧实例正在退出，
   // 不能走「激活旧窗口」：旧窗口一旦回应，新进程就自己退出了，重启变成
@@ -6032,6 +6157,26 @@ int WINAPI WinMain(HINSTANCE instance,
       LogApp("已读取配置: " + Narrow(settings_path));
     } else {
       LogApp("读取配置失败，使用默认值: " + load_error);
+    }
+  }
+
+  // Drop missing extension entries before creating the toolbar and manager.
+  auto& folders = settings.extension_folders;
+  auto& disabled = settings.disabled_extension_folders;
+  const auto missing = std::remove_if(folders.begin(), folders.end(),
+      [&](const std::string& folder) {
+        const QFileInfo manifest(
+            QDir(QString::fromStdString(folder)).filePath(QStringLiteral("manifest.json")));
+        if (!folder.empty() && manifest.isFile()) return false;
+        disabled.erase(std::remove(disabled.begin(), disabled.end(), folder),
+                       disabled.end());
+        return true;
+      });
+  if (missing != folders.end()) {
+    folders.erase(missing, folders.end());
+    std::string error;
+    if (!grancypher::SaveSettings(base::FilePath(settings_path), settings, &error)) {
+      LogApp("清理失效扩展后保存配置失败: " + error);
     }
   }
 
@@ -6194,7 +6339,6 @@ int WINAPI WinMain(HINSTANCE instance,
   config.cache_directory = profile_directory;
   config.log_file = ExecutableDirectory() + L"cef_internal.log";
   config.home_url = settings.home_url.empty() ? kHomeUrl : settings.home_url;
-  config.auto_crop_game_content = settings.auto_crop_game_content_on_page_load;
   config.element_dragging_enabled = settings.element_dragging_enabled;
   config.context_menus_disabled = settings.context_menus_disabled;
   config.hide_page_scrollbars = settings.hide_page_scrollbars;
@@ -6298,7 +6442,10 @@ int WINAPI WinMain(HINSTANCE instance,
       SaveShellWindowGeometry(window, &settings);
     }
     pending_delete.push_back(window);
-    QTimer::singleShot(0, &app, [&reap_closed] { reap_closed(); });
+    QTimer::singleShot(0, &app, [&] {
+      reap_closed();
+      if (shells.empty()) app.quit();
+    });
   };
 
   // 老板键注册窗口必须是一个 **Qt** 窗口。
@@ -6396,7 +6543,6 @@ int WINAPI WinMain(HINSTANCE instance,
         extension_host, extension_ids, extension_debug_port, profile_directory,
         settings_path, bookmarks_path, app_icon, activate_event, activate_ack,
         managed_cache_config);
-    window->new_window_event = new_window_event;
     window->cascade_index = static_cast<int>(shells.size());
     window->open_new_window = [&] { create_window(std::string()); };
     window->notify_closed = [&, window] { on_window_closed(window); };
@@ -6428,7 +6574,6 @@ int WINAPI WinMain(HINSTANCE instance,
     }
   });
 
-  shell->new_window_event = new_window_event;
   shell->cascade_index = 0;
   shell->open_new_window = [&] { create_window(std::string()); };
   shell->notify_closed = [&, shell] { on_window_closed(shell); };
@@ -6453,6 +6598,15 @@ int WINAPI WinMain(HINSTANCE instance,
     ::CoUninitialize();
     return 1;
   }
+
+  // 网页弹窗独立显示。主窗口隐藏时，关闭弹窗也不能让 Qt 退出应用。
+  app.setQuitOnLastWindowClosed(false);
+  QWinEventNotifier new_window_notifier(new_window_event);
+  QObject::connect(&new_window_notifier, &QWinEventNotifier::activated, &app, [&] {
+    if (shells.empty()) return;
+    create_window(std::string());
+    if (activate_ack) ::SetEvent(activate_ack);
+  });
 
   // CEF 的消息泵。4ms 一次：CefDoMessageLoopWork 空闲时立刻返回，忙的时候
   // 自己会做几十毫秒的活儿，不需要我们再排队。
@@ -6512,6 +6666,7 @@ int WINAPI WinMain(HINSTANCE instance,
   }
 
   const int exit_code = app.exec();
+  new_window_notifier.setEnabled(false);
 
   // ---- 收尾 ----
   // 先停进程级定时器。管理器是主窗口的子对象，留给 Qt 在 ~ElaWindow 里删

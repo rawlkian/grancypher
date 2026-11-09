@@ -3130,7 +3130,8 @@ PageBridge* PageChannel() {
   return g_page_bridge.get();
 }
 
-void RequestShellWindowGameFit(ShellWindowId window, bool force) {
+void RequestShellWindowGameFit(ShellWindowId window, bool force,
+                               bool from_window_drag) {
   const ShellWindowId target = ResolveWindow(window);
   if (target == 0) {
     return;
@@ -3139,10 +3140,10 @@ void RequestShellWindowGameFit(ShellWindowId window, bool force) {
   // 双视图要两栏都重量一遍：旧版在自动适配前会重新测量所有可见窗格，
   // 避免把一栏的新结果和另一栏的旧视口拼在一起。
   if (g_page_bridge) {
-    g_page_bridge->RequestFit(force);
+    g_page_bridge->RequestFit(force, from_window_drag);
   }
   if (g_secondary_bridge) {
-    g_secondary_bridge->RequestFit(force);
+    g_secondary_bridge->RequestFit(force, from_window_drag);
   }
 }
 
@@ -3827,6 +3828,30 @@ void ClosePopupBrowserWindow(HWND host_window) {
     return;
   }
   it->second->GetHost()->CloseBrowser(true);
+}
+
+void SetPopupContentZoom(HWND host_window, int percent) {
+  const auto it = PopupBrowserWindows().find(host_window);
+  if (it == PopupBrowserWindows().end() || !it->second) return;
+  auto frame = it->second->GetMainFrame();
+  if (!frame) return;
+  // Keep zoom local to the popup. Native Chrome zoom can crash on close
+  // when its browser window is embedded in the shell.
+  const std::string script = R"JS((percent => {
+    const id = 'grancypher-popup-content-zoom';
+    let style = document.getElementById(id);
+    if (percent === 100) {
+      style?.remove();
+      return;
+    }
+    if (!style) {
+      style = document.createElement('style');
+      style.id = id;
+      document.documentElement.appendChild(style);
+    }
+    style.textContent = ':root { zoom: ' + percent + '% !important; }';
+  })()JS" + std::to_string(percent) + ");";
+  frame->ExecuteJavaScript(script, frame->GetURL(), 0);
 }
 
 void ResizePopupBrowser(HWND host_window, const RECT& bounds) {

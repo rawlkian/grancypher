@@ -381,10 +381,12 @@ void BookmarkIconCache::Paint(QPainter* painter, const QRectF& rect,
     const QPixmap pixmap = SourcePixmap(bookmark.icon_source);
     if (!pixmap.isNull()) {
       const QRectF box = SquareIn(rect);
+      const QSizeF size = QSizeF(pixmap.size()).scaled(box.size(), Qt::KeepAspectRatio);
+      QRectF target(QPointF(), size);
+      target.moveCenter(box.center());
       painter->save();
       painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-      painter->drawPixmap(box, pixmap,
-                          QRectF(pixmap.rect()));
+      painter->drawPixmap(target, pixmap, QRectF(pixmap.rect()));
       painter->restore();
       return;
     }

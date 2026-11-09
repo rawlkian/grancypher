@@ -3,6 +3,7 @@
 Creates a minimal Tarou extension and an isolated profile. No user files change.
 """
 import ctypes
+from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -53,6 +54,8 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
     env = dict(os.environ, LOCALAPPDATA=str(root), GRANCYPHER_CEF_POPUP='window')
     for key in ['GRANCYPHER_FLOAT_SELFTEST', 'GRANCYPHER_FLOAT_MOTION_PROBE', 'GRANCYPHER_SETTINGS_PAGE']:
         env.pop(key, None)
+    if mode == 'Sidebar':
+        env['GRANCYPHER_TOGGLE_SIDE_PANEL'] = '1'
     process = None
     with (root / 'stderr.log').open('w') as output:
         process = subprocess.Popen([str(binary), '--profile', 'TarouProbe'], cwd=root,
@@ -85,11 +88,15 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                 main = max(windows, key=lambda w: w['rect'][2])['hwnd']
                 floating = min(windows, key=lambda w: w['rect'][2])['hwnd']
                 original_count = len(windows)
+                original = bounds(main)
                 open_panel()
                 if mode == 'Sidebar':
-                    wait_for(lambda: '扩展侧边栏已展开:' in log(), what='embedded Tarou')
+                    wait_for(lambda: bounds(main)[2] - bounds(main)[0] > original[2] - original[0],
+                             what='main window widened for embedded Tarou')
                     assert len(top_level_windows(process.pid)) == original_count
-                    print('PASS: default Tarou sidebar opens without a standalone popup', flush=True)
+                    wait_for(lambda: '扩展侧边栏已关闭' in log() and bounds(main) == original,
+                             what='main window restored after closing Tarou')
+                    print('PASS: embedded Tarou opens and closes with main window geometry restored', flush=True)
                     return
 
                 def popup():
@@ -111,6 +118,39 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                         'returnByValue': True}, session_id=panel_session)['result']['value']
                     assert rendered > 50, rendered
                     print('PASS: real Tarou panel rendered; extension files unchanged', flush=True)
+
+                if not extension_override:
+                    page = next(t for t in cdp.send('Target.getTargets')['targetInfos']
+                        if t['title'] == 'Tarou docking fixture')
+                    panel_session = cdp.send('Target.attachToTarget', {
+                        'targetId': page['targetId'], 'flatten': True})['sessionId']
+
+                    def content_zoom():
+                        return cdp.send('Runtime.evaluate', {
+                            'expression': 'Number(getComputedStyle(document.documentElement).zoom)', 'returnByValue': True},
+                            session_id=panel_session)['result']['value']
+
+                    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+                    def find_renderer(hwnd, _):
+                        name = ctypes.create_unicode_buffer(128)
+                        user32.GetClassNameW(hwnd, name, len(name))
+                        if name.value == 'Chrome_RenderWidgetHostHWND':
+                            renderers.append(hwnd)
+                        return True
+
+                    renderers = []
+                    user32.EnumChildWindows.argtypes = [
+                        wintypes.HWND, type(find_renderer), wintypes.LPARAM]
+                    user32.EnumChildWindows(tarou, find_renderer, 0)
+                    assert renderers, 'Tarou renderer HWND missing'
+                    original = bounds(tarou)
+                    zoom = content_zoom()
+                    for delta, expected in [(120, True), (-120, False)]:
+                        user32.SendMessageW(renderers[0], 0x020A,
+                                            ((delta & 0xffff) << 16) | 0x0008, 0)
+                        wait_for(lambda: (content_zoom() > zoom) if expected else
+                                 abs(content_zoom() - zoom) < 0.01, what='Tarou Ctrl+wheel zoom')
+                        assert bounds(tarou) == original
 
                 def check_edges():
                     owner, tool = bounds(main), bounds(tarou)
@@ -136,10 +176,13 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                 # must never replace the user-chosen normal size and position.
                 x, y, _, _ = bounds(tarou)
                 user32.SendMessageW(tarou, 0x0231, 0, 0)  # WM_ENTERSIZEMOVE
-                user32.SetWindowPos(tarou, None, x + (0 if dock else 37), y + (0 if dock else 21), 410, 540, 0x0014)
+                user32.SetWindowPos(tarou, None, x + (0 if dock else 37), y + (0 if dock else 21),
+                                    round(220 * user32.GetDpiForWindow(tarou) / 96), 540, 0x0014)
                 user32.SendMessageW(tarou, 0x0232, 0, 0)  # WM_EXITSIZEMOVE
                 time.sleep(.3)
                 remembered = bounds(tarou)
+                assert abs(remembered[2] - remembered[0] -
+                           round(220 * user32.GetDpiForWindow(tarou) / 96)) <= 2, remembered
                 # Late browser placement must not replace the user's geometry.
                 user32.SetWindowPos(tarou, None, 50, 60, 980, 770, 0x0014)
                 assert bounds(tarou) == remembered, 'browser replaced user geometry'

@@ -27,12 +27,14 @@ try:
     wait_for(lambda: log.exists() and '主框架加载完成' in log.read_text(encoding='utf-8'))
     port = int(re.search(r'调试端口: (\d+)', log.read_text(encoding='utf-8'))[1])
     for count in (2, 3):
-        result = subprocess.run(args + ['--new-window'], cwd=run, env=env,
+        launch_args = args if count == 2 else args + ['--new-window']
+        result = subprocess.run(launch_args, cwd=run, env=env,
                                 capture_output=True, timeout=15)
         assert result.returncode == 0, result.returncode
         wait_for(lambda: len([t for t in _http_get('/json/list', port)
                              if 'activation-fixture' in t.get('url', '')]) == count)
-    assert subprocess.run(args, cwd=run, env=env, capture_output=True, timeout=15).returncode == 0
+    assert subprocess.run(args + ['--activate'], cwd=run, env=env,
+                          capture_output=True, timeout=15).returncode == 0
     wait_for(lambda: '收到激活请求' in log.read_text(encoding='utf-8'))
     for window in top_level_windows(process.pid): post_close(window['hwnd'])
     assert process.wait(timeout=25) == 0

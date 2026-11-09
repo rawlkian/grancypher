@@ -1343,8 +1343,6 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   AddToggle(column, Tr("高分辨率优化"),
             Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),
             &settings_->high_dpi_optimization_enabled, true);
-  AddToggle(column, QString::fromUtf8("自动裁切游戏画面"), QString(),
-            &settings_->auto_crop_game_content_on_page_load);
   AddToggle(column, QString::fromUtf8("隐藏页面滚动条"),
             QString(),
             &settings_->hide_page_scrollbars, /*restart=*/false,
@@ -1460,6 +1458,11 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
       column, QString::fromUtf8("窗口不透明度"),
       QString::fromUtf8("35%–100%；低于 100% 时 Mica 与亚克力退回不透明表面。"),
       &settings_->window_opacity, {}, 35);
+
+  AddSection(column, Tr("双视图"));
+  AddToggle(column, Tr("新视图从左侧打开"),
+            Tr("下次开启双视图时，把新视图放在现有视图左边。"),
+            &settings_->split_view_new_pane_on_left);
 
   // 竖栏的摆放原来单开一页，只有四个控件；它就是界面布局，归进外观。
   AddSection(column, QString::fromUtf8("侧栏"));

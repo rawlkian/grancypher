@@ -103,7 +103,7 @@ struct CefHostConfig {
   //
   // 只是把开关传给渲染进程的注入脚本，决策仍在宿主侧做——脚本只负责
   // 「测量 + 上报」，窗口要不要改宽度由外壳决定。
-  bool auto_crop_game_content = true;
+  bool auto_crop_game_content = false;
 
   // 允许拖拽页面元素（A13）。
   bool element_dragging_enabled = false;
@@ -427,7 +427,8 @@ void CloseShellWindowSecondary(ShellWindowId window);
 bool ShellWindowHasSecondary(ShellWindowId window);
 void ClosePrimaryShellWindowAndPromoteSecondary(ShellWindowId window);
 void SetShellWindowActivePane(ShellWindowId window, int pane);
-void RequestShellWindowGameFit(ShellWindowId window, bool force);
+void RequestShellWindowGameFit(ShellWindowId window, bool force,
+                               bool from_window_drag = false);
 void ApplyShellWindowIdentityDialogGuard(ShellWindowId window,
                                          bool active,
                                          std::function<void()> done);
@@ -554,6 +555,7 @@ bool OpenShellWindowPopup(ShellWindowId window, const std::string& url,
 // 宿主窗口要关了：异步关闭对应的弹窗 browser。销毁完成会回调 destroy，
 // 外壳等那个回调再删窗口——父窗口不能比 CEF 子窗口先消失。
 void ClosePopupBrowserWindow(HWND host_window);
+void SetPopupContentZoom(HWND host_window, int percent);
 
 // 宿主窗口尺寸变化：把弹窗 browser 对齐到相对宿主窗口客户区的 |bounds|
 // （物理像素）。

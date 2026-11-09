@@ -80,7 +80,7 @@ std::string BuildScrollbarVisibilityScript(bool hidden);
 //
 // 前提是 document-start 脚本已经跑过；没跑过时什么也不发生（页面不是游戏页
 // 或者还没加载到）。脚本是幂等的，重复注入不会叠加定时器和监听器。
-std::string BuildRefitScript(bool force);
+std::string BuildRefitScript(bool force, bool from_window_drag = false);
 
 // 运行时切换元素拖拽开关（不重载页面）。
 std::string BuildElementDraggingScript(bool enabled);

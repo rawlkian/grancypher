@@ -33,7 +33,7 @@ constexpr char kEditableFocusPrefix[] = "grancypher:page-editable:";
 //   * < 160 说明页面还没渲染出游戏画布（量到了广告位、加载条之类）；
 //   * > 1200 说明量到的是整个视口而不是游戏画布，多半是 DOM 结构变了。
 constexpr double kMinGameWidth = 160.0;
-constexpr double kMaxGameWidth = 1200.0;
+constexpr double kMaxGameWidth = 2000.0;
 
 // 默认观察者：没有单独注册的窗口都发给它（单窗口时代注册的那一个）。
 PageMessageObserver* g_observer = nullptr;
@@ -178,7 +178,7 @@ void PageBridge::Detach() {
   LogPage("消息通道已卸载");
 }
 
-void PageBridge::RequestFit(bool force) {
+void PageBridge::RequestFit(bool force, bool from_window_drag) {
   if (!attached_ || !browser_) {
     return;
   }
@@ -189,7 +189,7 @@ void PageBridge::RequestFit(bool force) {
   if (!frame) {
     return;
   }
-  frame->ExecuteJavaScript(BuildRefitScript(force), frame->GetURL(), 0);
+  frame->ExecuteJavaScript(BuildRefitScript(force, from_window_drag), frame->GetURL(), 0);
 }
 
 bool PageBridge::OnQuery(CefRefPtr<CefBrowser> browser,
@@ -258,6 +258,30 @@ void PageBridge::Dispatch(CefRefPtr<CefFrame> frame,
     if (observer != nullptr) {
       observer->OnGameMeasured(pane_, content, viewport, fit_now);
     }
+    return;
+  }
+
+  constexpr char kPopupFit[] = "grancypher:popup-fit:";
+  if (StartsWith(message, kPopupFit)) {
+    if (!FromGamePage(frame) || !observer) return;
+    const size_t split = message.rfind(':');
+    if (split < sizeof(kPopupFit)) return;
+    const std::string pair = message.substr(sizeof(kPopupFit) - 1,
+                                            split - sizeof(kPopupFit) + 1);
+    double width = 0, viewport = 0;
+    if (!ParsePair(pair.c_str(), &width, &viewport) ||
+        width < kMinGameWidth || width > kMaxGameWidth || viewport <= 0) return;
+    const char* height_text = message.c_str() + split + 1;
+    char* end = nullptr;
+    const double height = std::strtod(height_text, &end);
+    if (end == height_text || *end || !std::isfinite(height) ||
+        height < 0 || height > 1500) return;
+    observer->OnPopupGameMeasured(pane_, width, viewport, height);
+    return;
+  }
+
+  if (message == "grancypher:popup-layout-changed") {
+    if (FromGamePage(frame) && observer) observer->OnPopupLayoutChanged(pane_);
     return;
   }
 

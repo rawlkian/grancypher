@@ -155,6 +155,9 @@ constexpr char kScriptTemplate[] = R"JS(
   // 3. 游戏视口适配（只有游戏页需要）
   // ---------------------------------------------------------------------
   if (location.hostname !== '__GAME_HOST__') return;
+  // Mobage chooses FedCM when IdentityCredential is available. Use its
+  // popup login flow on the game page to avoid the failing FedCM handoff.
+  Object.defineProperty(window, 'IdentityCredential', { value: undefined });
   // 只用于在 DevTools 里确认注入的是哪一版配置；脚本自己不做决策。
   window.__grancypherAutoCrop = __AUTO_CROP__;
   if (window.__grancypherFitGame) {
@@ -168,25 +171,32 @@ constexpr char kScriptTemplate[] = R"JS(
     } catch (error) { /* 宿主没接通道时静默忽略 */ }
   };
 
-  // Match the document-start layout rules used by GranBlue POPUP,
-  // with a structural fallback for newer Mobage class names.
+  // Match the document-start layout rules used by GranBlue POPUP.
+  // No :has() here: with these rules on the page every DOM mutation during a
+  // battle triggers a near-document-wide style recalc (5-6x the cost of the
+  // class selectors) and the frame rate collapses. Class rules plus the
+  // width-based menu hide in apply() cover the same cases.
+  const platformRail = '._2BWqQOPyLjOBWS8uhzI9ht:nth-of-type(1),' +
+      '._3CTtyx1weTpsYWGGPfcPYc:nth-of-type(1),._gpf-navL:nth-of-type(1)';
+  const gameRail = '#prt-submenu-contents,#cnt-submenu-navi-vertical';
+  const popupZoomHost = '#mobage-game-container,#gree-game-container,.slide-menu';
+  const popupModeKey = '__grancypherPopupWidthMode';
+  let popupMode = Number(sessionStorage.getItem(popupModeKey) ?? -1);
+  let popupZoom = 0;
+  let firstPopupHeight = 0;
+  let previousPopupWidth = 0;
+  let authenticationLayout = false;
+
   const style = document.createElement('style');
   style.textContent = `
-      ._2BWqQOPyLjOBWS8uhzI9ht:nth-of-type(1),
-      ._3CTtyx1weTpsYWGGPfcPYc:nth-of-type(1),
-      ._gpf-navL:nth-of-type(1),
-      *:has(+ * > #mobage-game-container) {
-          display: none !important;
-      }
-      *:has(+ * > #gree-game-container) {
-          display: none !important;
-      }
+      ${platformRail} { display: none !important; }
+      #gree-ui-wrapper { display: none !important; }
       /* Mobile pages can render the game directly without a platform container. */
-      body:has(> #wrapper), body > #wrapper {
+      body > #wrapper {
           margin-left: 0 !important;
       }
       #gree-game-container, .slide-menu,
-      .SdEyhW_kE0xoDznTZ5Wr-:nth-of-type(2) {
+      :root:not([data-grancypher-popup-width="2"]) .SdEyhW_kE0xoDznTZ5Wr-:nth-of-type(2) {
           margin-left: 0 !important;
       }
   `;
@@ -195,12 +205,60 @@ constexpr char kScriptTemplate[] = R"JS(
     document.documentElement.appendChild(style);
     return true;
   };
+  const showPopupRails = () => {
+    const root = document.documentElement;
+    root.dataset.grancypherPopupWidth = String(popupMode);
+  };
+  style.textContent += `
+      :root[data-grancypher-popup-width="0"] :is(${gameRail}) {
+          display: none !important;
+      }
+      :root:is([data-grancypher-popup-width="1"], [data-grancypher-popup-width="2"])
+          :is(${gameRail}) { display: block !important; }
+      :root[data-grancypher-popup-width="2"] :is(${platformRail}) {
+          display: block !important;
+      }
+  `;
   if (!installStyle()) {
     const styleObserver = new MutationObserver(() => {
       if (installStyle()) styleObserver.disconnect();
     });
     styleObserver.observe(document, { childList: true });
   }
+
+  const popupWidths = zoom => [320 * zoom, 704 * zoom, 704 * zoom + 334];
+  const readPopupZoom = () => {
+    const hosts = [...document.querySelectorAll(popupZoomHost)];
+    const styledHost = hosts.find(element => element.style.zoom);
+    // Like POPUP, wait for the initial inline game zoom. Once a mode is
+    // active, a Size change can remove that inline value to return to 100%.
+    const host = styledHost || (popupMode >= 0 ? hosts[0] : null);
+    if (!host || !document.getElementById('wrapper')) return 0;
+    const zoom = parseFloat(getComputedStyle(host).zoom);
+    return Number.isFinite(zoom) && zoom >= 0.5 && zoom <= 2 ? zoom : 0;
+  };
+  const isAuthenticationPage = () => location.hash.includes('#authentication') ||
+      ((!location.hash || location.hash.includes('#top')) && !document.getElementById('submenu'));
+  const popupWidth = () => {
+    if (!popupZoom) return null;
+    const width = popupWidths(popupZoom)[popupMode];
+    // POPUP's outer-window values include 16 px of frame. Grancypher
+    // accounts for its own frame and tool rail on the host side.
+    return isAuthenticationPage() ? Math.max(480, width) : width;
+  };
+  const selectPopupWidth = () => {
+    const previousWidth = previousPopupWidth || popupWidth();
+    const width = window.innerWidth;
+    const [compact, middle, wide] = popupWidths(popupZoom);
+    if (width < previousWidth - 1) {
+      popupMode = width < middle ? 0 : width < wide ? 1 : 2;
+    } else if (width > previousWidth + 1) {
+      popupMode = width > middle && document.querySelector(platformRail) ? 2
+          : width > compact ? 1 : 0;
+    }
+    sessionStorage.setItem(popupModeKey, String(popupMode));
+    showPopupRails();
+  };
 
   let reportedWidth = 0;
   const gameContainer = () => {
@@ -215,7 +273,7 @@ constexpr char kScriptTemplate[] = R"JS(
 
     const gameRect = game.getBoundingClientRect();
     let cropped = gameRect.left <= 2;
-    if (game.id !== 'wrapper' && menu && menu.parentElement === panel.parentElement) {
+    if (!popupZoom && game.id !== 'wrapper' && menu && menu.parentElement === panel.parentElement) {
       const menuRect = menu.getBoundingClientRect();
       if (menuRect.width >= 40 && menuRect.width <= 100 &&
           gameRect.left >= menuRect.right - 2 &&
@@ -228,8 +286,8 @@ constexpr char kScriptTemplate[] = R"JS(
       cropped = cropped || getComputedStyle(menu).display === 'none';
     }
 
-    const width = gameWidth();
-    if (cropped && notify && width >= 160 && width <= 1200 &&
+    const width = popupWidth() ?? gameWidth();
+    if ((popupZoom || cropped) && notify && width >= 160 && width <= 2000 &&
         Math.abs(width - reportedWidth) > 1) {
       reportedWidth = width;
       post('grancypher:game-width:' + width.toFixed(2) + ':' + window.innerWidth.toFixed(2));
@@ -243,7 +301,16 @@ constexpr char kScriptTemplate[] = R"JS(
   };
 
   // 宿主主动要求重新适配时调用：量一次并把结果按「强制 / 非强制」上报。
-  window.__grancypherRefit = force => {
+  window.__grancypherRefit = (force, fromWindowDrag) => {
+    if (popupZoom) {
+      if (fromWindowDrag) selectPopupWidth();
+      const width = popupWidth();
+      post('grancypher:popup-fit:' + width.toFixed(2) + ':' +
+           window.innerWidth.toFixed(2) + ':' + firstPopupHeight.toFixed(2));
+      firstPopupHeight = 0;
+      previousPopupWidth = width;
+      return width;
+    }
     const content = window.__grancypherFitGame();
     if (content == null) return null;
     post((force ? 'grancypher:game-fit-now:' : 'grancypher:game-refit:') +
@@ -251,47 +318,31 @@ constexpr char kScriptTemplate[] = R"JS(
     return content;
   };
 
-  // The game changes CSS zoom for its Size setting. GranBlue POPUP
-  // reads the same zoom on resize; observe the zoom style as well so
-  // this still works when the host does not emit a window resize.
   const zoomHostSelector = '#mobage-game-container, #gree-game-container, .slide-menu, #wrapper';
   let zoomElements = [];
-  let lastZoom = null;
-  let lastGameWidth = null;
-  let sizeRequestUntil = 0;
-  let sizeRequestUrl = '';
-  const hasSizeRequest = () => performance.now() < sizeRequestUntil &&
-      location.href === sizeRequestUrl;
-  const readZoom = () => {
-    // The middle Size preset may remove inline zoom entirely (100%).
-    // Read computed zoom even then, instead of assuming the large preset.
-    const element = document.querySelector(zoomHostSelector);
-    const value = element ? parseFloat(getComputedStyle(element).zoom) : null;
-    return Number.isFinite(value) && value > 0 ? value : null;
-  };
-  const onZoomChanged = () => {
-    const zoom = readZoom();
-    const width = gameWidth();
-    if (width == null) return;
-    if (lastGameWidth == null) { lastZoom = zoom; lastGameWidth = width; return; }
-    const zoomChanged = zoom != null && lastZoom != null && Math.abs(zoom - lastZoom) >= 0.02;
-    if (!zoomChanged && Math.abs(width - lastGameWidth) <= 1) return;
-    lastZoom = zoom;
-    lastGameWidth = width;
-    // Restoring a saved Size during navigation also changes zoom.
-    // Only a footer click authorizes bypassing page-load auto fitting.
-    post(hasSizeRequest() ? 'grancypher:game-size-changed' : 'grancypher:game-layout-changed');
-  };
-  // Batch geometry reads after DOM changes, never in the mutation callback.
-  // A stable battle page needs no polling or layout reads from the host.
+  // Width reports update the host's layout cache without requesting a fit.
   let layoutFrame = 0;
   const scheduleLayout = () => {
     if (layoutFrame) return;
     layoutFrame = requestAnimationFrame(() => {
       layoutFrame = 0;
       watchZoomElement();
+      const zoom = readPopupZoom();
+      const auth = isAuthenticationPage();
+      if (!zoom) popupZoom = 0;
+      if (zoom && (zoom !== popupZoom || auth !== authenticationLayout)) {
+        authenticationLayout = auth;
+        if (![0, 1, 2].includes(popupMode)) {
+          popupMode = 0;
+          // The host adds its own window chrome to the initial game height.
+          firstPopupHeight = 640 * zoom;
+          sessionStorage.setItem(popupModeKey, '0');
+        }
+        popupZoom = zoom;
+        showPopupRails();
+        post('grancypher:popup-layout-changed');
+      }
       apply();
-      onZoomChanged();
     });
   };
   const zoomObserver = new MutationObserver(scheduleLayout);
@@ -310,15 +361,9 @@ constexpr char kScriptTemplate[] = R"JS(
     const elements = [...document.querySelectorAll(zoomHostSelector)];
     if (elements.length === zoomElements.length &&
         elements.every((element, index) => element === zoomElements[index])) return;
-    // Size can replace the container instead of changing its style.
-    // Compare against the old baseline before adopting the new nodes.
-    if (elements.length) onZoomChanged();
     zoomObserver.disconnect();
     sizeObserver.disconnect();
     zoomElements = elements;
-    // Keep the previous Size across asynchronous removal/recreation.
-    // Resetting it during the empty gap turns the restored canvas into
-    // an initial page-load report, which the optional crop switch ignores.
     for (const element of elements) {
       zoomObserver.observe(element,
         { attributes: true, attributeFilter: ['style', 'class'] });
@@ -327,26 +372,15 @@ constexpr char kScriptTemplate[] = R"JS(
   };
   window.addEventListener('resize', scheduleLayout);
 
-  // Choosing a Size is an explicit fit request, including selecting the
-  // already-active preset. It must not depend on page-load auto cropping
-  // or on the game retaining its old DOM/zoom during the transition.
+  // The host waits for the selected preset to settle before measuring it.
   document.addEventListener('click', event => {
+    if (!event.isTrusted) return;
     const button = event.target instanceof Element ? event.target.closest(
       '#treasure-footer .btn-treasure-footer-setting.size1, ' +
       '#treasure-footer .btn-treasure-footer-setting.size2, ' +
       '#treasure-footer .btn-treasure-footer-setting.size3') : null;
-    if (!button) return;
-    sizeRequestUntil = performance.now() + 3000;
-    sizeRequestUrl = location.href;
-    setTimeout(() => {
-      if (hasSizeRequest()) post('grancypher:game-size-changed');
-    }, 0);
+    if (button) post('grancypher:game-size-changed');
   }, true);
-  // A route transition ends the explicit request, even if the game
-  // returns to the same URL before the Size transition timeout expires.
-  const clearSizeRequest = () => { sizeRequestUntil = 0; };
-  window.addEventListener('hashchange', clearSizeRequest);
-  window.addEventListener('popstate', clearSizeRequest);
 
   function gameWidth() {
     const game = gameContainer();
@@ -396,7 +430,7 @@ constexpr char kContextMenuTemplate[] = R"JS(
 constexpr char kRefitTemplate[] = R"JS(
 (function () {
   try {
-    if (typeof window.__grancypherRefit === 'function') window.__grancypherRefit(__FORCE__);
+    if (typeof window.__grancypherRefit === 'function') window.__grancypherRefit(__FORCE__, __WINDOW_DRAG__);
   } catch (error) { /* 页面没装脚本时什么也不做 */ }
 })();
 )JS";
@@ -750,9 +784,10 @@ std::string BuildScrollbarStyleScript(bool dark) {
   )JS";
 }
 
-std::string BuildRefitScript(bool force) {
+std::string BuildRefitScript(bool force, bool from_window_drag) {
   std::string script = kRefitTemplate;
   ReplaceAll(&script, "__FORCE__", force ? "true" : "false");
+  ReplaceAll(&script, "__WINDOW_DRAG__", from_window_drag ? "true" : "false");
   return script;
 }
 

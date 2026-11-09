@@ -252,6 +252,7 @@ def main():
             user32.ShowWindow(popup["hwnd"], 9)  # SW_RESTORE
             wait_for(lambda: not user32.IsIconic(popup["hwnd"]), what="popup restored")
             wait_for(lambda: popup_window()["rect"] == original_rect, what="restored popup bounds")
+            user32.ShowWindow(main_hwnd, 0)  # SW_HIDE, as when using the boss key
             post_close(popup["hwnd"])
             wait_for(lambda: "网页弹窗：用户请求关闭" in text(),
                      what="host-close request")
@@ -262,6 +263,9 @@ def main():
             wait_for(lambda: not user32.IsWindow(popup["hwnd"]),
                      what="host window gone")
 
+            assert process.poll() is None, "closing the popup exited the app"
+            assert user32.IsWindow(main_hwnd), "closing the popup destroyed its hidden opener"
+            user32.ShowWindow(main_hwnd, 9)  # SW_RESTORE
             remaining = top_level_windows(process.pid)
             assert main_hwnd in [w["hwnd"] for w in remaining], remaining
             assert popup["hwnd"] not in [w["hwnd"] for w in remaining], remaining

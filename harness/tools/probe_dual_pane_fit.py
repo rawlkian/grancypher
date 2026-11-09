@@ -1,4 +1,4 @@
-"""A12 regression: dual-pane auto-fit sums both panes' corrections.
+"""A12 regression: dual-pane fit sums both panes' corrections.
 
 Serves a fake game page from a loopback HTTPS server mapped onto
 game.granbluefantasy.jp, opens the app in split view, and checks that the
@@ -9,6 +9,11 @@ The game page keeps a fixed 480 CSS px canvas, so each pane reports
 "content 481 / viewport <pane width>". After fitting, both pane widths must be
 close to 481, and the window must have grown by roughly the sum of the two
 per-pane deficits.
+
+The host no longer fits when the page finishes loading, so the fit is kicked
+off from the page side with the same forced re-measure the host injects for a
+manual fit (__grancypherRefit(true)); it must go through the full dual-pane
+round.
 
 Uses isolated LOCALAPPDATA and working directory; never edits real profiles.
 Usage: python harness/tools/probe_dual_pane_fit.py
@@ -25,6 +30,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from cdp import CDP, _http_get
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -296,9 +303,19 @@ def main():
                                    cwd=run, env=env, stdout=output, stderr=output,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            wait_for(lambda: "主窗格主框架加载完成" in text())
+            # 两栏都加载完再量：BeginMeasureRound 遇到加载中的窗格会放弃，
+            # 副窗格脚本没装好时这一轮只会等来 800ms 超时。
+            wait_for(lambda: "主窗格主框架加载完成" in text() and
+                     "副窗格主框架加载完成" in text())
             top0 = main_window(process.pid)
             pre_widths = game_pane_widths(top0) if top0 else []
+            debug = int(re.search(r"调试端口: (\d+)", text())[1])
+            target = next(t for t in _http_get("/json/list", debug)
+                          if "game.granbluefantasy.jp" in t.get("url", ""))
+            with CDP(target["webSocketDebuggerUrl"]) as cdp:
+                result = cdp.send("Runtime.evaluate", {
+                    "expression": "window.__grancypherRefit(true)"})
+                assert "exceptionDetails" not in result, result
             match = wait_for(lambda: fit_pattern.search(text()) or None, timeout=60)
             start, end, content1, viewport1, content2, viewport2, left, right = (
                 int(group) for group in match.groups())

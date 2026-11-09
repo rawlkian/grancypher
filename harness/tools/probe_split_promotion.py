@@ -59,6 +59,7 @@ def close_window(pid):
 def main():
     binary = Path(os.environ.get("GRANCYPHER_TEST_BINARY", str(ROOT / "harness/out/grancypher_qt.exe")))
     assert binary.exists(), "Build the Qt host first"
+    new_on_left = os.environ.get("GRANCYPHER_TEST_SPLIT_LEFT") == "1"
     run = Path(tempfile.mkdtemp(prefix="grancypher_split_promotion_"))
     profile = run / "Grancypher/Profiles/ParitySmoke"
     profile.mkdir(parents=True)
@@ -67,9 +68,10 @@ def main():
         "CheckForUpdatesOnStartup": False,
         "AutoCropGameContentOnPageLoad": False,
         "HidePageScrollbars": True,
+        "SplitViewNewPaneOnLeft": new_on_left,
         "RuntimeLogEnabled": True,
     }), encoding="utf-8")
-    env = dict(os.environ, LOCALAPPDATA=str(run), GRANCYPHER_SPLIT_TEST="close-left")
+    env = dict(os.environ, LOCALAPPDATA=str(run), GRANCYPHER_SPLIT_TEST="close-right" if new_on_left else "close-left")
     log = run / "grancypher_host.log"
 
     def text(check_running=True):

@@ -48,10 +48,13 @@ constexpr int kTitleBarHeight = 30;
 // Match the main shell's thin content inset. The resize hit target stays wider.
 constexpr int kResizeGripWidth = 1;
 constexpr int kMinWindowWidth = 320;
+constexpr int kMinTarouWidth = 160;
 constexpr int kMinWindowHeight = 300;
 // 用户停手多久之后才把几何写盘：拖动过程中每一帧都存 settings.json 会把
 // 磁盘刷爆，松手后写一次就够。
 constexpr int kGeometrySaveDelayMs = 600;
+
+bool HandlePopupZoomWheel(HWND root, WPARAM wheel);
 
 constexpr UINT_PTR kPopupEdgeSubclass = 0x47435045;
 LRESULT CALLBACK PopupEdgeHitTest(HWND window, UINT message, WPARAM wp, LPARAM lp,
@@ -63,6 +66,10 @@ BOOL CALLBACK InstallPopupEdgeHitTest(HWND child, LPARAM root) {
 LRESULT CALLBACK PopupEdgeHitTest(HWND window, UINT message, WPARAM wp, LPARAM lp,
                                  UINT_PTR id, DWORD_PTR root_data) {
   const HWND root = reinterpret_cast<HWND>(root_data);
+  if (message == WM_MOUSEWHEEL && (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) &&
+      HandlePopupZoomWheel(root, wp)) {
+    return 0;
+  }
   if (message == WM_NCHITTEST && IsWindow(root) && !IsZoomed(root)) {
     RECT bounds{};
     GetWindowRect(root, &bounds);
@@ -127,7 +134,7 @@ std::string PopupGeometryKey(const std::string& url) {
 //
 // 只要求标题栏那条带子落在某个显示器的可用区里，那就还抓得到；完全够不着
 // （副屏拔了、分辨率改了）就拉回主屏可用区居中。
-QRect FitRememberedRect(int x, int y, int width, int height) {
+QRect FitRememberedRect(int x, int y, int width, int height, int min_width) {
   const QRect grab_band(x, y, width, kTitleBarHeight + 10);
   QScreen* home = nullptr;
   for (QScreen* screen : QGuiApplication::screens()) {
@@ -145,7 +152,7 @@ QRect FitRememberedRect(int x, int y, int width, int height) {
   }
   const QRect area = home->availableGeometry();
   const int clamped_width =
-      std::clamp(width, kMinWindowWidth, std::max(kMinWindowWidth, area.width()));
+      std::clamp(width, min_width, std::max(min_width, area.width()));
   const int clamped_height =
       std::clamp(height, kMinWindowHeight,
                  std::max(kMinWindowHeight, area.height()));
@@ -219,7 +226,13 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
   bool IsTarouFor(QWidget* owner) const { return options_.tarou_panel && dock_owner_ == owner; }
   bool closing() const { return closing_requested_ || closed_by_browser_; }
   void UpdateTarouDock();
-  void FinishLoading() { initial_geometry_pending_ = false; UpdateTarouDock(); ScheduleGeometrySave(); }
+  bool HandleZoomWheel(HWND root, int delta);
+  void FinishLoading() {
+    initial_geometry_pending_ = false;
+    if (zoom_steps_ != 0) ApplyContentZoom();
+    UpdateTarouDock();
+    ScheduleGeometrySave();
+  }
   bool nativeEventFilter(const QByteArray&, void*, qintptr*) override;
   bool eventFilter(QObject*, QEvent*) override;
 
@@ -236,6 +249,10 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
  private:
   // 拦住绕过 Qt 的改尺寸：把窗口矩形抬回最小值（物理像素）。
   void ClampResizeBelowMinimum(HWND window, WINDOWPOS* position);
+  void ApplyContentZoom();
+  int MinimumWindowWidth() const {
+    return options_.tarou_panel ? kMinTarouWidth : kMinWindowWidth;
+  }
   // 几何记忆：拖动 / 缩放时顺延写盘，关闭前无条件补一次。
   void ScheduleGeometrySave();
   void SaveGeometryNow();
@@ -267,6 +284,8 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
   HWND owner_hwnd_ = nullptr;
   ShellWindowId shell_window_ = 0;
   PopupWindowOptions options_;
+  int zoom_wheel_delta_ = 0;
+  int zoom_steps_ = 0;
   bool dock_moving_ = false;
   int dock_offset_y_ = 0;
   bool initial_geometry_pending_ = false;
@@ -287,6 +306,34 @@ PopupWindow* FindPopupWindow(HWND host_window) {
   }
   const auto it = PopupWindows().find(host_window);
   return it != PopupWindows().end() ? it->second.data() : nullptr;
+}
+
+bool HandlePopupZoomWheel(HWND root, WPARAM wheel) {
+  for (const auto& entry : PopupWindows()) {
+    if (entry.second &&
+        entry.second->HandleZoomWheel(root, GET_WHEEL_DELTA_WPARAM(wheel))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool PopupWindow::HandleZoomWheel(HWND root, int delta) {
+  if (root != top_level_hwnd_ || !options_.tarou_panel || closing()) return false;
+  zoom_wheel_delta_ += delta;
+  const int steps = zoom_wheel_delta_ / WHEEL_DELTA;
+  zoom_wheel_delta_ %= WHEEL_DELTA;
+  if (steps != 0) {
+    zoom_steps_ = std::clamp(zoom_steps_ + steps, -7, 8);
+    QTimer::singleShot(0, this, [this] {
+      if (!closing()) ApplyContentZoom();
+    });
+  }
+  return true;
+}
+
+void PopupWindow::ApplyContentZoom() {
+  SetPopupContentZoom(host_handle_, qRound(100 * std::pow(1.2, zoom_steps_)));
 }
 
 PopupWindow::PopupWindow(QWidget* owner,
@@ -352,7 +399,7 @@ PopupWindow::PopupWindow(QWidget* owner,
   top_level_hwnd_ = reinterpret_cast<HWND>(winId());
   PopupWindows()[host_handle_] = this;
 
-  setMinimumSize(kMinWindowWidth, kMinWindowHeight);
+  setMinimumSize(MinimumWindowWidth(), kMinWindowHeight);
   geometry_key_ = PopupGeometryKey(request.url);
   if (options_.tarou_panel) {
     const auto slash = geometry_key_.find('/');
@@ -362,7 +409,7 @@ PopupWindow::PopupWindow(QWidget* owner,
   PopupWindowGeometry requested;
   const QVariant high_dpi = qApp->property("GrancypherHighDpiOptimization");
   const qreal initial_scale = !high_dpi.isValid() || high_dpi.toBool() ? 1.0 : 1.0 / devicePixelRatioF();
-  requested.width = std::max(kMinWindowWidth, qRound(request.width * initial_scale) + 2 * kResizeGripWidth);
+  requested.width = std::max(MinimumWindowWidth(), qRound(request.width * initial_scale) + 2 * kResizeGripWidth);
   requested.height = std::max(kMinWindowHeight, qRound(request.height * initial_scale) + kTitleBarHeight + 1 + kResizeGripWidth);
   // 用户上次摆的尺寸优先于扩展每次都要的那个数（太郎窗口栏固定报 360x800）。
   const PopupWindowGeometry remembered =
@@ -372,10 +419,11 @@ PopupWindow::PopupWindow(QWidget* owner,
                            remembered.height != requested.height;
 
   QRect place(QPoint(remembered.x, remembered.y),
-              QSize(std::max(kMinWindowWidth, remembered.width),
+              QSize(std::max(MinimumWindowWidth(), remembered.width),
                     std::max(kMinWindowHeight, remembered.height)));
   if (remembered.has_position) {
-    place = FitRememberedRect(place.x(), place.y(), place.width(), place.height());
+    place = FitRememberedRect(place.x(), place.y(), place.width(), place.height(),
+                              MinimumWindowWidth());
   }
   resize(place.size());
   last_valid_size_ = size();
@@ -491,7 +539,7 @@ void PopupWindow::paintEvent(QPaintEvent* event) {
 void PopupWindow::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
   if (isMinimized() || (top_level_hwnd_ && ::IsIconic(top_level_hwnd_))) return;
-  if (width() >= kMinWindowWidth && height() >= kMinWindowHeight) {
+  if (width() >= MinimumWindowWidth() && height() >= kMinWindowHeight) {
     if (!closing_requested_) {
       last_valid_size_ = size();
       ScheduleGeometrySave();
@@ -506,12 +554,12 @@ void PopupWindow::resizeEvent(QResizeEvent* event) {
   size_restore_pending_ = true;
   const QSize target = last_valid_size_.isValid()
                            ? last_valid_size_
-                           : QSize(kMinWindowWidth, kMinWindowHeight);
+                           : QSize(MinimumWindowWidth(), kMinWindowHeight);
   ++resize_clamp_logs_;
   if (resize_clamp_logs_ <= 5) {
     LogApp("网页弹窗：窗口塌到 " + std::to_string(width()) + "x" +
            std::to_string(height()) + "（低于最小 " +
-           std::to_string(kMinWindowWidth) + "x" +
+           std::to_string(MinimumWindowWidth()) + "x" +
            std::to_string(kMinWindowHeight) + "），恢复到 " +
            std::to_string(target.width()) + "x" + std::to_string(target.height()) +
            "（第 " + std::to_string(resize_clamp_logs_) + " 次）");
@@ -526,7 +574,7 @@ void PopupWindow::resizeEvent(QResizeEvent* event) {
         (self->top_level_hwnd_ && ::IsIconic(self->top_level_hwnd_))) return;
     // Construction may already have assigned the requested/remembered size
     // since this recovery was queued. Do not overwrite it with an old minimum.
-    if (self->width() >= kMinWindowWidth && self->height() >= kMinWindowHeight) return;
+    if (self->width() >= self->MinimumWindowWidth() && self->height() >= kMinWindowHeight) return;
     self->resize(self->last_valid_size_.isValid() ? self->last_valid_size_ : target);
   });
 }
@@ -630,7 +678,7 @@ void PopupWindow::SaveGeometryNow() {
       rect = QHighDpi::fromNativePixels(QRect(native.left, native.top,
           native.right - native.left, native.bottom - native.top), windowHandle());
   }
-  if (rect.width() < kMinWindowWidth || rect.height() < kMinWindowHeight) {
+  if (rect.width() < MinimumWindowWidth() || rect.height() < kMinWindowHeight) {
     return;  // 塌成一丁点的那一帧不记
   }
   PopupWindowGeometry geometry;
@@ -718,7 +766,7 @@ void PopupWindow::ClampResizeBelowMinimum(HWND window, WINDOWPOS* position) {
     dpi = 96;
   }
   const LONG minimum_width =
-      static_cast<LONG>(std::lround(static_cast<double>(kMinWindowWidth) * dpi / 96.0));
+      static_cast<LONG>(std::lround(static_cast<double>(MinimumWindowWidth()) * dpi / 96.0));
   const LONG minimum_height =
       static_cast<LONG>(std::lround(static_cast<double>(kMinWindowHeight) * dpi / 96.0));
   const LONG requested_width = position->cx;

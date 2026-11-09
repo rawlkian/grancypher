@@ -253,7 +253,7 @@ void ApplyGameFit(HWND window, ShellState* state, bool force) {
   if (state == nullptr || window == nullptr) {
     return;
   }
-  if (!force && !state->settings.auto_crop_game_content_on_page_load) {
+  if (!force) {
     return;
   }
   if (state->game_content_width <= 0.0 || state->game_viewport_width <= 0.0) {
@@ -339,9 +339,7 @@ void ShellState::OnGameLayoutChanged(int pane, bool force_fit) {
   if (pane != 0) {
     return;
   }
-  // 点 Size 档位本身是一次显式的适配请求，不受「页面加载自动裁切」开关
-  // 限制；页面自己改布局则要看开关。
-  if (!force_fit && !settings.auto_crop_game_content_on_page_load) {
+  if (!force_fit) {
     return;
   }
   fit_pending = true;
@@ -1223,8 +1221,6 @@ int WINAPI WinMain(HINSTANCE instance,
   config.home_url =
       state->settings.home_url.empty() ? kHomeUrl : state->settings.home_url;
   // 注入脚本要读的配置。渲染进程拿不到 AppSettings，只能从这里过去。
-  config.auto_crop_game_content =
-      state->settings.auto_crop_game_content_on_page_load;
   config.element_dragging_enabled = state->settings.element_dragging_enabled;
   config.context_menus_disabled = state->settings.context_menus_disabled;
   config.hide_page_scrollbars = state->settings.hide_page_scrollbars;

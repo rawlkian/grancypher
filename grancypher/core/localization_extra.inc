@@ -247,6 +247,8 @@
 {"缓存位置：%1（默认）", "快取位置：%1（預設）", "Cache location: %1 (default)", "キャッシュの場所：%1（既定）"},
 {"缓存位置：%1\n重启后切换到该目录；旧缓存会在关闭程序后复制过来。", "快取位置：%1\n重新啟動後切換到該目錄；舊快取會在關閉程式後複製過來。", "Cache location: %1\nSwitches to this folder after a restart; the old cache is copied when the app closes.", "キャッシュの場所：%1\n再起動後にこのフォルダーへ切り替わります。古いキャッシュはアプリ終了時にコピーされます。"},
 {"缓存位置：%1（默认）\n重启后切换到该目录；旧缓存会在关闭程序后复制过来。", "快取位置：%1（預設）\n重新啟動後切換到該目錄；舊快取會在關閉程式後複製過來。", "Cache location: %1 (default)\nSwitches to this folder after a restart; the old cache is copied when the app closes.", "キャッシュの場所：%1（既定）\n再起動後にこのフォルダーへ切り替わります。古いキャッシュはアプリ終了時にコピーされます。"},
+{"新视图从左侧打开", "新視圖從左側開啟", "Open new views on the left", "新しいビューを左側に開く"},
+{"下次开启双视图时，把新视图放在现有视图左边。", "下次開啟雙視圖時，把新視圖放在現有視圖左邊。", "Place the new view to the left of the current view the next time split view opens.", "次回デュアルビューを開くときに、新しいビューを現在のビューの左側に配置します。"},
 {"双视图", "雙視圖", "Split view", "デュアルビュー"},
 {"立即隐藏网页滚动条，滚轮、触控板和键盘滚动不受影响。", "立即隱藏網頁捲軸，滾輪、觸控板和鍵盤捲動不受影響。", "Hides page scrollbars immediately; wheel, touchpad and keyboard scrolling still work.", "Web ページのスクロールバーをすぐに非表示にします。ホイール、タッチパッド、キーボードでのスクロールには影響しません。"},
 {"应用后同步到主窗口的标题栏、边缘和侧栏。不支持系统材质时使用纯色背景。", "套用後同步到主視窗的標題列、邊緣和側欄。不支援系統材質時使用純色背景。", "Applies to the main window's title bar, edges and sidebar. Falls back to a solid background when system materials are unavailable.", "適用後、メインウィンドウのタイトルバー、縁、サイドバーに同期されます。システムマテリアルが使えない場合は単色背景になります。"},

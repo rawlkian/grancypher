@@ -71,6 +71,14 @@ class PageMessageObserver {
   // ——这时候即使「自动裁切」是关的也要适配，因为点档位本身就是一次显式的
   // 适配请求。
   virtual void OnGameLayoutChanged(int pane, bool force_fit) {}
+  virtual void OnPopupLayoutChanged(int pane) {
+    OnGameLayoutChanged(pane, true);
+  }
+
+  virtual void OnPopupGameMeasured(int pane, double width, double viewport,
+                                   double initial_height) {
+    OnGameMeasured(pane, width, viewport, true);
+  }
 };
 
 // 进程内消息通道。生命周期由 cef_host 管，调用方只借指针用，不要存。
@@ -101,7 +109,7 @@ class PageBridge : public CefMessageRouterBrowserSide::Handler,
   //
   // |force| = true 走 `game-fit-now`（强制适配），false 走 `game-refit`。
   // 页面没装脚本 / 不是游戏页时什么也不发生。
-  void RequestFit(bool force);
+  void RequestFit(bool force, bool from_window_drag = false);
 
   CefRefPtr<CefMessageRouterBrowserSide> router() const { return router_; }
 

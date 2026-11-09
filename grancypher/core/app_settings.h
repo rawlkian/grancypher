@@ -186,6 +186,7 @@ struct BrowserExtensionEntry {
     std::string())                                                    \
   F(String, BookmarkKey, bookmark_key, std::string())                 \
   F(String, ShortcutBookmarkId, shortcut_bookmark_id, std::string())  \
+  F(Bool, SplitViewNewPaneOnLeft, split_view_new_pane_on_left, false) \
   F(Bool, StartInSplitView, start_in_split_view, false)               \
   F(Bool, LocalCacheEnabled, local_cache_enabled, true)               \
   F(Bool, MemoryCacheEnabled, memory_cache_enabled, false)            \

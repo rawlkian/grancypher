@@ -68,7 +68,7 @@ def main():
                 post_close(target)
             else:
                 listing = ui()
-                assert '自动裁切游戏画面' in listing
+                assert '自动裁切游戏画面' not in listing
                 assert '适用于进程加速模式的加速器，重启后生效。' in listing
                 assert '页面加载后自动裁切' not in listing
                 capture_composed(target).save(run / 'game.png')

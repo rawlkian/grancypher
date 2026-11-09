@@ -296,7 +296,7 @@ bool ExtensionView::Open(const QString& url, const QString& title) {
   // 已经开着同一个地址就只是重新显示，不重建浏览器——扩展 popup 里可能有
   // 用户正在填的表单，重建等于清空。
   if (browser_ != 0 && url_ == url) {
-    if (kind_ != Kind::kPopup || popup_ready_) { show(); raise(); }
+    if (popup_ready_) { show(); raise(); }
     SyncBounds();
     return true;
   }
@@ -405,17 +405,21 @@ void ExtensionView::CloseView() {
   if (browser_ == 0 && !isVisible()) {
     return;
   }
-  if (browser_ != 0) {
+  const bool notify_side_panel_closed =
+      kind_ == Kind::kSidePanel && !isHidden();
+  const auto closing_browser = browser_;
+  const int closing_generation = generation_++;
+  browser_ = 0;
+  if (closing_browser != 0) {
     LogApp(std::string("ExtensionView::CloseView browser=") +
-           std::to_string(browser_));
-    closing_generations_.insert(generation_);
-    CloseAuxBrowser(browser_);
-    browser_ = 0;
+           std::to_string(closing_browser));
+    closing_generations_.insert(closing_generation);
+    CloseAuxBrowser(closing_browser);
   }
-  ++generation_;
   popup_ready_ = false;
   url_.clear();
   hide();
+  if (notify_side_panel_closed && on_closed_) on_closed_();
 }
 
 void ExtensionView::SetClosedHandler(std::function<void()> handler) {

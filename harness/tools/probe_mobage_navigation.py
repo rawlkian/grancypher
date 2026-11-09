@@ -20,6 +20,8 @@ from probe_popup_window import wait_for, top_level_windows, post_close
 ROOT = Path(__file__).resolve().parents[2]
 QUERY = '?id_token=synthetic%2Btoken%2F%3D&state=a+b'
 ORIGIN = 'https://www.mbga.jp/'
+GAME = 'https://game.granbluefantasy.jp/'
+DOCUMENT = b"<title>fixture</title><script>window.fedCmAtStartup = typeof window.IdentityCredential === 'function'</script>"
 
 
 class Fixture(CDP):
@@ -49,7 +51,7 @@ class Fixture(CDP):
                         'requestId': args['requestId'],
                         'responseCode': 307 if gateway else 200,
                         'responseHeaders': headers,
-                        'body': base64.b64encode(b'<title>fixture</title>OK').decode()}}))
+                        'body': base64.b64encode(DOCUMENT).decode()}}))
             if message.get('id') == wanted:
                 if 'error' in message:
                     raise RuntimeError(message['error'])
@@ -64,7 +66,8 @@ class Fixture(CDP):
 
     def enable(self):
         self.send('Fetch.enable', {'patterns': [
-            {'urlPattern': ORIGIN + '*', 'resourceType': 'Document'}]})
+            {'urlPattern': origin + '*', 'resourceType': 'Document'}
+            for origin in (ORIGIN, GAME)]})
 
     def landed(self, path):
         return self.evaluate('location.href') == ORIGIN + path + QUERY
@@ -72,7 +75,7 @@ class Fixture(CDP):
 
 def main():
     binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
-        ROOT / 'harness/out/grancypher_qt_fixed.exe')
+        ROOT / 'harness/out/grancypher_qt.exe')
     run = Path(tempfile.mkdtemp(prefix='grancypher_mobage_'))
     profile = run / 'Grancypher/Profiles/MobageProbe'
     profile.mkdir(parents=True)
@@ -82,7 +85,7 @@ def main():
         'AutoCropGameContentOnPageLoad': False}), encoding='utf-8')
     with (run / 'stderr.log').open('w') as output:
         process = subprocess.Popen([str(binary), '--profile', 'MobageProbe',
-            '--host-resolver-rules=MAP www.mbga.jp ~NOTFOUND'], cwd=run,
+            '--host-resolver-rules=MAP www.mbga.jp ~NOTFOUND, MAP game.granbluefantasy.jp ~NOTFOUND'], cwd=run,
             env=dict(os.environ, LOCALAPPDATA=str(run)), stdout=output,
             stderr=output, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
@@ -95,16 +98,46 @@ def main():
             pages = lambda: [p for p in _http_get('/json/list', port) if p['type'] == 'page']
             home = pages()[0]
             with Fixture(home['webSocketDebuggerUrl']) as channel:
-                channel.evaluate("String(window.open('about:blank','mobage-probe','width=520,height=420'))")
+                channel.enable()
+                channel.send('Page.navigate', {'url': GAME})
+                wait_for(lambda: channel.evaluate("document.title === 'fixture' && location.href === " + repr(GAME)))
+                assert channel.evaluate('window.fedCmAtStartup') is False, 'GBF still sees FedCM'
+                channel.evaluate("""
+                    window.addEventListener('message', event => {
+                        if (event.origin === 'https://www.mbga.jp' && event.source === window.loginPopup)
+                            window.loginResult = event.data;
+                    });
+                    window.loginPopup = window.open('about:blank', 'authorize_consent_window',
+                                                    'width=520,height=420');
+                    void 0;
+                """)
                 popup = wait_for(lambda: next((p for p in pages() if p['id'] != home['id']), None))
                 with Fixture(popup['webSocketDebuggerUrl']) as child:
                     assert child.evaluate('!!window.opener'), 'opener lost'
                     for target in (child, channel):
-                        target.enable()
+                        if target is child:
+                            target.enable()
+                        else:
+                            assert child.evaluate('window.fedCmAtStartup') is True, 'FedCM changed outside GBF'
+                            # The provider's confirmation page sends its result and closes itself.
+                            child.evaluate("""
+                                const button = document.createElement('button');
+                                button.addEventListener('click', () => {
+                                    window.opener.postMessage('synthetic-login-complete',
+                                                              'https://game.granbluefantasy.jp');
+                                    window.close();
+                                });
+                                document.body.append(button);
+                            """)
+                            # Evaluate asynchronously so the CDP call can return before the target closes.
+                            child.evaluate("setTimeout(() => document.querySelector('button').click(), 0)")
+                            wait_for(lambda: channel.evaluate(
+                                "window.loginPopup.closed && window.loginResult === 'synthetic-login-complete'"))
                         target.send('Page.navigate', {'url': 'http://www.mbga.jp/_connect_session_gateway' + QUERY})
                         wait_for(lambda: target.landed('_coin_buy'))
                         wait_for(lambda: target.evaluate("document.readyState === 'complete'"))
-                        assert target.requests[0]['url'] == ORIGIN + '_connect_session_gateway' + QUERY
+                        assert any(request['url'] == ORIGIN + '_connect_session_gateway' + QUERY
+                                   for request in target.requests)
                         # Start the POST from a neutral fixture. Chromium's
                         # mixed-form warning precedes network interception for
                         # HTTPS forms explicitly targeting an HTTP action.
@@ -121,7 +154,7 @@ def main():
                         request = target.requests[-1]
                         assert request['method'] == 'POST', request
                         assert request.get('postData') == 'probe=synthetic', request
-            print('PASS: main/popup HTTP upgrade, signed query, redirect chain, POST body and initial opener')
+            print('PASS: main/popup HTTP upgrade, signed query, redirect chain, POST body and cross-origin login callback on close')
         finally:
             for window in top_level_windows(process.pid):
                 post_close(window['hwnd'])

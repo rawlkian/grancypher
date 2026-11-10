@@ -117,7 +117,10 @@ std::vector<std::wstring> HardLinkNames(const std::wstring& path) {
     return names;
   }
   for (;;) {
-    names.emplace_back(buffer.data(), length);
+    // Win32 reports a length that includes the terminating NUL. Keeping it
+    // would hide chrome.exe from the name comparison and truncate the relaunch
+    // command line before its profile and restart arguments.
+    names.emplace_back(buffer.data());
     length = static_cast<DWORD>(buffer.size());
     if (!::FindNextFileNameW(find, &length, buffer.data())) {
       break;
@@ -136,7 +139,7 @@ std::wstring FindOriginalExecutable(const std::wstring& disguised) {
       continue;
     }
     const std::wstring candidate = JoinPath(directory, name);
-    if (FileExists(candidate)) {
+    if (SameFile(candidate, disguised)) {
       return candidate;
     }
   }

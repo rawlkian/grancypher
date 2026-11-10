@@ -74,13 +74,16 @@
 #include <string>
 #include <vector>
 
+#include <QtCore/QBuffer>
 #include <QtCore/QByteArray>
+#include <QtCore/QDateTime>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QDir>
 #include <QtCore/QEvent>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPainter>
 #include <QtGui/QImage>
+#include <QtGui/QImageReader>
 #include "grancypher/core/url_check.h"
 #include <QtGui/QRegion>
 #include <QtCore/QFile>
@@ -146,6 +149,7 @@
 #include "grancypher/core/profile_manager.h"
 #include "grancypher/host/browser_cdp.h"
 #include "grancypher/host/about_window.h"
+#include "grancypher/host/changelog_window.h"
 #include "grancypher/host/bookmark_actions.h"
 #include "grancypher/host/bookmark_add_dialog.h"
 #include "grancypher/host/bookmark_bar.h"
@@ -432,6 +436,64 @@ class GamePaneHandle : public QSplitterHandle {
   }
  private:
   bool pressed_ = false;
+};
+
+class TarouSidebarHandle : public QWidget {
+ public:
+  TarouSidebarHandle(QWidget* parent, QWidget* panel, std::function<void(int)> resize_panel)
+      : QWidget(parent), panel_(panel), resize_panel_(std::move(resize_panel)) {
+    setObjectName(QStringLiteral("TarouSidebarHandle"));
+    setAttribute(Qt::WA_NativeWindow);
+    setFixedWidth(8);
+    setCursor(Qt::SizeHorCursor);
+  }
+
+  void SetPanelOnLeft(bool left) {
+    panel_on_left_ = left;
+    update();
+  }
+
+ protected:
+  void mousePressEvent(QMouseEvent* event) override {
+    if (event->button() != Qt::LeftButton) return;
+    press_x_ = event->globalPosition().x();
+    press_width_ = panel_->width();
+  }
+
+  void mouseMoveEvent(QMouseEvent* event) override {
+    if (!(event->buttons() & Qt::LeftButton)) return;
+    const int offset = qRound(event->globalPosition().x() - press_x_);
+    resize_panel_(press_width_ + (panel_on_left_ ? offset : -offset));
+  }
+
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.fillRect(rect(), grancypher::ui::Role(ElaThemeType::WindowBase));
+    QColor ink = grancypher::ui::Role(ElaThemeType::BasicText);
+    ink.setAlphaF(0.30);
+    const qreal length = std::min(32, height());
+    const QMargins margins = panel_->layout()->contentsMargins();
+    // The visible gap includes the sidebar inset next to the handle.
+    const int inset = panel_on_left_ ? -margins.right() : margins.left();
+    const qreal ratio = devicePixelRatioF();
+    const auto transform = painter.deviceTransform();
+    RECT client = {};
+    const qreal device_width = ::GetClientRect(reinterpret_cast<HWND>(winId()), &client)
+        ? client.right : width() * ratio;
+    const qreal center = (std::round(transform.dx()) - transform.dx() +
+                          (device_width + inset * ratio) / 2) / ratio;
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ink);
+    painter.drawRect(QRectF(center - 1, (height() - length) / 2, 2, length));
+  }
+
+ private:
+  QWidget* panel_;
+  std::function<void(int)> resize_panel_;
+  bool panel_on_left_ = false;
+  qreal press_x_ = 0;
+  int press_width_ = 0;
 };
 
 class PaneSplitter : public grancypher::SystemCursorSplitter {
@@ -803,7 +865,8 @@ void ResizeGameWindowWidth(QWidget* window, int target, bool keep_right_edge,
 
 class GameFitController : public grancypher::PageMessageObserver {
  public:
-  GameFitController() {
+  explicit GameFitController(const grancypher::AppSettings& settings)
+      : settings_(settings) {
     // 同一个定时器重复 start() 会重置计时，正好当防抖用。
     debounce_.setSingleShot(true);
     debounce_.setInterval(kFitDebounceMs);
@@ -870,7 +933,9 @@ class GameFitController : public grancypher::PageMessageObserver {
     pane_loading_[pane] = loading;
     if (loading) {
       const auto split_close_anchor = split_close_anchor_right_;
+      const auto trigger = auto_fit_trigger_;
       CancelRound();
+      auto_fit_trigger_ = split_close_anchor ? trigger : nullptr;
       split_close_anchor_right_ = split_close_anchor;
       retry_after_load_ = split_close_anchor.has_value();
       shrink_probe_.pending = false;
@@ -881,17 +946,21 @@ class GameFitController : public grancypher::PageMessageObserver {
 
   void OnWindowDragStarted() {
     window_drag_active_ = true;
-    retry_after_drag_ = debounce_.isActive() || phase_ != Phase::kIdle;
+    const auto trigger = auto_fit_trigger_;
     CancelRound();
+    auto_fit_trigger_ = trigger;
   }
 
   void OnWindowDragFinished(bool width_changed) {
     window_drag_active_ = false;
-    if (width_changed || retry_after_drag_) {
-      from_window_drag_ = width_changed;
+    const auto resize_trigger = &grancypher::AppSettings::auto_fit_after_window_resize;
+    if (width_changed && AutoFitEnabled(resize_trigger)) {
+      auto_fit_trigger_ = resize_trigger;
+      from_window_drag_ = true;
+    }
+    if (AutoFitEnabled(auto_fit_trigger_)) {
       debounce_.start();
     }
-    retry_after_drag_ = false;
   }
 
   // A12：主窗格关闭、副窗格提升之后，自适应要改盯新的主视口。
@@ -1000,27 +1069,13 @@ class GameFitController : public grancypher::PageMessageObserver {
     // 测量——才对得出来。对账结果是「画面」就别再缩了。
     VerifyPendingShrink(pane, content);
 
-    // Passive measurements update the cache and check the last shrink only.
-    if (!force_fit || window_drag_active_) return;
-    // POPUP replies belong to a host-requested round. Discard a late reply
-    // from a round canceled when the user began dragging the window.
-    if (popup_layout && phase_ == Phase::kIdle) return;
+    // Passive and late measurements update the cache only.
+    if (!force_fit || window_drag_active_ || phase_ == Phase::kIdle) return;
     state.content_css = content;
     state.viewport_css = viewport;
     state.popup_layout = popup_layout;
     state.initial_height_css = initial_height;
     state.fresh = true;
-    if (phase_ == Phase::kIdle) {
-      // 强制测量没赶上轮次要照样落地：手动适配注入的重量、以及上一轮超时
-      // 之后才回来的回包都属于这一类。单窗格当场应用；双窗格一栏的结果
-      // 不够，走一次完整轮次把两栏量齐。
-      if (panes_[1].viewport == nullptr) {
-        Apply(/*explicit_request=*/false, /*forced=*/true);
-      } else {
-        debounce_.start();
-      }
-      return;
-    }
     switch (phase_) {
       case Phase::kIdle:
         return;
@@ -1048,8 +1103,7 @@ class GameFitController : public grancypher::PageMessageObserver {
   }
 
   void RequestFitAfterSplit(bool sidebar_on_left) {
-    OnGameLayoutChanged(/*pane=*/0, /*force_fit=*/true);
-    if (debounce_.isActive() || retry_after_drag_) {
+    if (ScheduleAutoFit(0, &grancypher::AppSettings::auto_fit_after_split_close)) {
       split_close_anchor_right_ = !sidebar_on_left;
     }
   }
@@ -1058,28 +1112,42 @@ class GameFitController : public grancypher::PageMessageObserver {
     // Split opening reserves space explicitly. A page load in either
     // pane should only grow the window when restoring saved geometry.
     if (panes_[1].viewport == nullptr || restore_split_fit_) {
-      OnGameLayoutChanged(pane, true);
+      ScheduleAutoFit(pane, &grancypher::AppSettings::auto_fit_popup_layout);
     }
   }
 
   void OnGameLayoutChanged(int pane, bool force_fit) override {
-    if (!force_fit || identity_dialog_visible_ || pane < 0 || pane > 1 ||
-        panes_[pane].viewport == nullptr) {
-      return;
+    if (force_fit) {
+      ScheduleAutoFit(pane, &grancypher::AppSettings::auto_fit_size_preset);
+    }
+  }
+
+ private:
+  using AutoFitTrigger = bool grancypher::AppSettings::*;
+
+  bool AutoFitEnabled(AutoFitTrigger trigger) const {
+    return trigger && settings_.auto_fit_game && settings_.*trigger;
+  }
+
+  bool ScheduleAutoFit(int pane, AutoFitTrigger trigger) {
+    if (!AutoFitEnabled(trigger) || identity_dialog_visible_ ||
+        pane < 0 || pane > 1 || panes_[pane].viewport == nullptr) {
+      return false;
     }
     if (window_drag_active_) {
-      retry_after_drag_ = true;
-      return;
+      auto_fit_trigger_ = trigger;
+      return true;
     }
     const bool from_window_drag = from_window_drag_;
     const auto split_close_anchor = split_close_anchor_right_;
     CancelRound();
+    auto_fit_trigger_ = trigger;
     from_window_drag_ = from_window_drag;
     split_close_anchor_right_ = split_close_anchor;
     debounce_.start();
+    return true;
   }
 
- private:
   enum class Phase {
     kIdle,
     kFirstPass,
@@ -1160,6 +1228,10 @@ class GameFitController : public grancypher::PageMessageObserver {
 
   // 防抖结束：让所有可见窗格在**同一个宿主尺寸**下重新测量。
   void BeginMeasureRound() {
+    if (!AutoFitEnabled(auto_fit_trigger_)) {
+      CancelRound();
+      return;
+    }
     if (identity_dialog_visible_) {
       return;
     }
@@ -1182,6 +1254,10 @@ class GameFitController : public grancypher::PageMessageObserver {
   }
 
   void BeginPass(Phase phase) {
+    if (phase != Phase::kManualPass && !AutoFitEnabled(auto_fit_trigger_)) {
+      CancelRound();
+      return;
+    }
     phase_ = phase;
     for (PaneState& pane : panes_) {
       pane.fresh = false;
@@ -1226,6 +1302,7 @@ class GameFitController : public grancypher::PageMessageObserver {
   }
 
   void EndRound() {
+    auto_fit_trigger_ = nullptr;
     split_close_anchor_right_.reset();
     phase_ = Phase::kIdle;
     response_.stop();
@@ -1233,6 +1310,7 @@ class GameFitController : public grancypher::PageMessageObserver {
   }
 
   void CancelRound() {
+    auto_fit_trigger_ = nullptr;
     split_close_anchor_right_.reset();
     retry_after_load_ = false;
     from_window_drag_ = false;
@@ -1242,8 +1320,9 @@ class GameFitController : public grancypher::PageMessageObserver {
     phase_ = Phase::kIdle;
   }
 
-  void Apply(bool explicit_request, bool forced = false) {
-    if (identity_dialog_visible_) {
+  void Apply(bool explicit_request) {
+    if (identity_dialog_visible_ ||
+        (!explicit_request && !AutoFitEnabled(auto_fit_trigger_))) {
       return;
     }
     if (window_ == nullptr || window_->isMinimized()) {
@@ -1347,7 +1426,7 @@ class GameFitController : public grancypher::PageMessageObserver {
                 std::to_string(static_cast<int>(inputs[1].viewport_css));
     }
     const char* suffix = explicit_request ? "，手动）" :
-        popup_layout ? "，POPUP 档位）" : forced ? "，强制）" : "，Size）";
+        popup_layout ? "，POPUP 档位）" : "，Size）";
 
     // 推迟到事件循环里再 resize。
     //
@@ -1369,22 +1448,24 @@ class GameFitController : public grancypher::PageMessageObserver {
     const bool record_shrink =
         resize && !popup_layout && !explicit_request && target < current_dip &&
         panes_[1].viewport == nullptr;
-    if (record_shrink) {
-      shrink_probe_.pending = true;
-      shrink_probe_.before_width_dip = current_dip;
-      shrink_probe_.after_width_dip = target;
-      shrink_probe_.content_css_before = inputs[0].content_css;
-    }
     QTimer::singleShot(0, window_,
                        [this, current_dip, target, height, resize,
-                        record_shrink, restoring_split,
+                        record_shrink, restoring_split, explicit_request,
+                        trigger = auto_fit_trigger_, content_css = inputs[0].content_css,
                         have_split, split_left, split_right, detail, suffix,
                         split_close_anchor = split_close_anchor_right_,
                         primary = panes_[0].viewport, secondary = panes_[1].viewport] {
       if (window_ == nullptr || window_drag_active_ ||
+          (!explicit_request && !AutoFitEnabled(trigger)) ||
           window_->width() != current_dip ||
           panes_[0].viewport != primary || panes_[1].viewport != secondary) {
         return;
+      }
+      if (record_shrink) {
+        shrink_probe_.pending = true;
+        shrink_probe_.before_width_dip = current_dip;
+        shrink_probe_.after_width_dip = target;
+        shrink_probe_.content_css_before = content_css;
       }
       if (resize && split_close_anchor) {
         // Preserve the actual outer edge. Qt's client geometry can differ
@@ -1426,10 +1507,11 @@ class GameFitController : public grancypher::PageMessageObserver {
   // 对账对出了「画布跟着视口走」：这次运行里自动路径不再缩窗口，
   // 只有用户手动适配能重新打开。
   bool crop_untrusted_ = false;
+  const grancypher::AppSettings& settings_;
+  AutoFitTrigger auto_fit_trigger_ = nullptr;
   bool retry_after_load_ = false;
   bool from_window_drag_ = false;
   bool window_drag_active_ = false;
-  bool retry_after_drag_ = false;
   bool restore_split_fit_ = false;
   std::optional<bool> split_close_anchor_right_;
   Phase phase_ = Phase::kIdle;
@@ -1821,6 +1903,151 @@ struct ShellWindow {
     return false;
   }
 
+  QByteArray tarou_background_css() {
+    if (settings.tarou_background_path.empty()) return {};
+    const QFileInfo file(QString::fromStdString(settings.tarou_background_path));
+    const auto modified = file.lastModified();
+    const auto file_size = file.size();
+    if (tarou_background_file != file.filePath() ||
+        tarou_background_modified != modified || tarou_background_file_size != file_size) {
+      tarou_background_data.clear();
+      tarou_background_file = file.filePath();
+      tarou_background_modified = modified;
+      tarou_background_file_size = file_size;
+
+      QImageReader reader(file.filePath());
+      reader.setAutoTransform(true);
+      const QSize size = reader.size();
+      if (!size.isValid()) return {};
+      if (size.width() > 1920 || size.height() > 1920)
+        reader.setScaledSize(size.scaled(1920, 1920, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+      const QImage image = reader.read();
+      QByteArray bytes;
+      QBuffer buffer(&bytes);
+      const bool alpha = image.hasAlphaChannel();
+      if (image.isNull() || !buffer.open(QIODevice::WriteOnly) ||
+          !image.save(&buffer, alpha ? "PNG" : "JPEG", alpha ? -1 : 94)) return {};
+      tarou_background_data = alpha ? "data:image/png;base64," : "data:image/jpeg;base64,";
+      tarou_background_data += bytes.toBase64();
+    }
+    if (tarou_background_data.isEmpty()) return {};
+
+    const int opacity = settings.tarou_background_overlay
+        ? qRound(std::clamp(settings.tarou_background_opacity, 0.0, 1.0) * 100)
+        : 100;
+    const int brightness = std::clamp(settings.tarou_background_brightness, 0, 100);
+    return R"CSS(
+      html { isolation: isolate; background: #000 !important; }
+      body, #app { background: transparent !important; }
+      html::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: center / cover no-repeat url(")CSS" +
+        tarou_background_data + "\"); opacity:" + QByteArray::number(opacity) +
+        "%; filter: brightness(" + QByteArray::number(brightness) + "%); }";
+  }
+
+  std::string tarou_panel_style_script(const QUrl& url) {
+    QByteArray css = tarou_background_css();
+    const int opacity = qRound(std::clamp(settings.tarou_card_opacity, 0.0, 1.0) * 100);
+    if (opacity < 100) {
+      css += "html { --grancypher-tarou-card-opacity: " + QByteArray::number(opacity) +
+             "%; }";
+      // Tarou's dashboard renders cards and the status table as siblings.
+      // Move the table fill to its individual cells so the two fills never stack.
+      css += R"CSS(
+        #app [grid][gap-10px] > .el-card {
+          background-color: color-mix(in srgb, var(--el-card-bg-color)
+              var(--grancypher-tarou-card-opacity), transparent);
+        }
+        #app [grid][gap-10px] > .el-descriptions .el-descriptions__body {
+          background-color: transparent;
+        }
+        #app [grid][gap-10px] > .el-descriptions .el-descriptions__cell {
+          background-color: color-mix(in srgb, var(--el-fill-color-blank)
+              var(--grancypher-tarou-card-opacity), transparent);
+        }
+        #app [grid][gap-10px] > .el-descriptions .el-descriptions__label.is-bordered-label {
+          background-color: color-mix(in srgb, var(--el-descriptions-item-bordered-label-background)
+              var(--grancypher-tarou-card-opacity), transparent);
+        }
+      )CSS";
+    }
+    if (css.isEmpty()) return {};
+
+    const QByteArray args = QJsonDocument(QJsonArray{
+        url.host(), url.path(), QString::fromLatin1(css)}).toJson(QJsonDocument::Compact);
+    return (QByteArray(R"JS((([host, path, css]) => {
+      if (location.protocol !== 'chrome-extension:' ||
+          location.host !== host || location.pathname !== path) return;
+      const style = document.createElement('style');
+      style.id = 'grancypher-tarou-background';
+      style.textContent = css;
+      document.getElementById(style.id)?.remove();
+      document.head.appendChild(style);
+    })()JS") + args + ");").toStdString();
+  }
+
+  void place_extension_sidebar(bool tarou) {
+    const bool left = tarou &&
+        settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
+    body->removeWidget(ext_side);
+    body->removeWidget(tarou_sidebar_handle);
+    const int split_index = body->indexOf(split);
+    body->insertWidget(left ? split_index : split_index + 1, ext_side);
+    body->insertWidget(body->indexOf(split) + (left ? 0 : 1), tarou_sidebar_handle);
+    tarou_sidebar_handle->SetPanelOnLeft(left);
+  }
+
+  QRect without_tarou_sidebar(QRect bounds) const {
+    const QRect& before = tarou_sidebar_before_expand;
+    const QRect& after = tarou_sidebar_after_expand;
+    if (!before.isValid()) return bounds;
+    bounds.setWidth(std::max(window.minimumWidth(),
+                             bounds.width() - (after.width() - before.width())));
+    if (bounds.x() == after.x()) bounds.moveLeft(before.x());
+    return bounds;
+  }
+
+  void resize_tarou_sidebar(int requested_width) {
+    const bool fixed_frame = window.isMaximized() || window.isFullScreen();
+    const int old_width = ext_side->width();
+    const int room = fixed_frame
+        ? std::max(0, split->width() - std::max(kMinGameWidth, split->minimumSizeHint().width()))
+        : window.maximumWidth() - window.width();
+    const int limit = std::min(1000, old_width + room);
+    const int width = std::clamp(requested_width, std::min(180, limit), limit);
+    const int delta = width - old_width;
+    if (delta == 0) return;
+
+    tarou_sidebar_width = width;
+    if (fixed_frame) {
+      ext_side->setFixedWidth(width);
+      body->activate();
+      return;
+    }
+
+    const QRect before(window.pos(), window.size());
+    const auto pane_widths = split->sizes();
+    const bool left = settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
+    ext_side->setFixedWidth(width);
+    window.resize(before.width() + delta, before.height());
+    if (!left) window.move(before.x() - delta, before.y());
+    body->activate();
+    split->setSizes(pane_widths);
+
+    if (!tarou_sidebar_before_expand.isValid()) {
+      tarou_sidebar_before_expand = before;
+      tarou_sidebar_after_expand = before;
+    }
+    tarou_sidebar_after_expand.translate(window.x() - before.x(), 0);
+    tarou_sidebar_after_expand.setWidth(tarou_sidebar_after_expand.width() +
+                                      window.width() - before.width());
+  }
+
   void open_side_panel(const QString& folder, bool toggle = true,
                                    const QString& requested_url = QString()) {
     const QList<SidePanelTabInfo> tabs = collect_side_panel_tabs();
@@ -1896,8 +2123,11 @@ struct ShellWindow {
     if (ext_side->is_open()) {
       ext_side->CloseView();
     }
-    ext_side->setFixedWidth(kSidePanelWidth);
-    ext_side->Open(url, title);
+    const bool tarou = is_tarou_panel(url);
+    place_extension_sidebar(tarou);
+    ext_side->SetHeaderVisible(!tarou);
+    ext_side->setFixedWidth(tarou ? tarou_sidebar_width : kSidePanelWidth);
+    ext_side->Open(url, title, tarou ? tarou_panel_style_script(QUrl(url)) : std::string());
     LogApp("扩展侧边栏已展开: " + url.toStdString() + "（" +
            std::to_string(tabs.size()) + " 个可用 tab）");
   }
@@ -1948,7 +2178,7 @@ struct ShellWindow {
   std::function<void(const ShellUiState&)> save_shell_ui;
   int active_pane = 0;
   grancypher::BrowserState pane_state[2];
-  GameFitController game_fit;
+  GameFitController game_fit{settings};
   grancypher::BookmarkBar* top_bar = nullptr;
   grancypher::BookmarkBar* bottom_bar = nullptr;
   PaneSplitter* split = nullptr;
@@ -1956,6 +2186,12 @@ struct ShellWindow {
   BrowserViewport* secondary_viewport = nullptr;
   grancypher::ExtensionView* ext_popup = nullptr;
   grancypher::ExtensionView* ext_side = nullptr;
+  TarouSidebarHandle* tarou_sidebar_handle = nullptr;
+  int tarou_sidebar_width = kSidePanelWidth;
+  QString tarou_background_file;
+  QDateTime tarou_background_modified;
+  qint64 tarou_background_file_size = -1;
+  QByteArray tarou_background_data;
   QRect tarou_sidebar_before_expand;
   QRect tarou_sidebar_after_expand;
   grancypher::NavRail* rail = nullptr;
@@ -2008,6 +2244,7 @@ struct ShellWindow {
   std::function<void()> open_settings;
   std::function<void()> apply_sidebar;
   std::function<void()> apply_always_on_top;
+  std::function<void(bool)> set_always_on_top;
   std::function<void()> apply_boss_key;
   std::function<void()> apply_bookmark_bar;
   std::function<void()> rebuild_shortcuts;
@@ -2400,6 +2637,10 @@ void ShellWindow::Build() {
   ext_side->setObjectName(QStringLiteral("ExtensionSidePanel"));
   ext_side->setFixedWidth(320);
   body->addWidget(ext_side);
+  tarou_sidebar_handle = new TarouSidebarHandle(center, ext_side,
+      [this](int width) { resize_tarou_sidebar(width); });
+  body->addWidget(tarou_sidebar_handle);
+  tarou_sidebar_handle->hide();
   ext_popup->hide();
   ext_side->hide();
 
@@ -2515,6 +2756,13 @@ void ShellWindow::Build() {
     // 没有 default_popup 的扩展：点图标在 Chrome 里等于触发
     // `chrome.action.onClicked`。Tarou 就是靠这个开侧边栏，所以这里跟着
     // 开侧栏，而不是弹一个「这个扩展没有 popup」的信息菜单。
+    if (grancypher::IsTarouExtensionFolder(folder)) {
+      const bool had_popup = grancypher::CloseTarouPopup(&window);
+      const bool had_sidebar = ext_side->is_open() && is_tarou_panel(ext_side->url());
+      if (had_sidebar) ext_side->CloseView();
+      if (!had_popup && !had_sidebar) open_side_panel(folder);
+      return;
+    }
     if (popup_path.isEmpty()) {
       open_side_panel(folder);
       return;
@@ -3149,7 +3397,7 @@ void ShellWindow::Build() {
 
   // ---- 重新适配游戏画面（A10）----
   //
-  // 旧版竖栏第 4 项。自动裁切只在页面加载和 Size 档位变化时跑，手动改过
+  // 旧版竖栏第 4 项。用户可以随时手动适配窗口，手动改过
   // 窗口、或者量错了的时候，需要有一个当场重量的入口。
   add_rail_button(grancypher::SidebarSection::kTools, "fit",
                   ElaIconType::Crop, "重新适配游戏画面", [this] {
@@ -3186,28 +3434,31 @@ void ShellWindow::Build() {
     always_on_top_button->setIsSelected(settings.window_always_on_top);
   };
   update_pin_state();
+  set_always_on_top = [this](bool enabled) {
+    settings.window_always_on_top = enabled;
+    if (apply_always_on_top) {
+      apply_always_on_top();
+    }
+    std::string save_error;
+    if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
+                                  &save_error)) {
+      LogApp("保存置顶设置失败: " + save_error);
+    }
+    LogApp(std::string("窗口置顶: ") +
+           (settings.window_always_on_top ? "开" : "关"));
+  };
   QObject::connect(
       always_on_top_button, &QAbstractButton::clicked, always_on_top_button,
-      [&] {
-        settings.window_always_on_top = !settings.window_always_on_top;
-        if (apply_always_on_top) {
-          apply_always_on_top();
-        }
-        std::string save_error;
-        if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
-                                      &save_error)) {
-          LogApp("保存置顶设置失败: " + save_error);
-        }
-        LogApp(std::string("窗口置顶: ") +
-               (settings.window_always_on_top ? "开" : "关"));
-      });
+      [this] { set_always_on_top(!settings.window_always_on_top); });
   apply_always_on_top = [&] {
     const HWND hwnd = reinterpret_cast<HWND>(window.winId());
     const bool topmost = (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     if (topmost != settings.window_always_on_top)
       ::SetWindowPos(hwnd, settings.window_always_on_top ? HWND_TOPMOST : HWND_NOTOPMOST,
-                     0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                     0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                                     SWP_NOOWNERZORDER);
     update_pin_state();
+    grancypher::SetTarouPopupAlwaysOnTop(&window, settings.window_always_on_top);
     // 设置窗口开着时也一起跟着切（非模态，两个窗口可以同时操作）。
     if (settings_dialog != nullptr) {
       settings_dialog->SetAlwaysOnTop(settings.window_always_on_top);
@@ -3241,6 +3492,7 @@ void ShellWindow::Build() {
     auto* button = new grancypher::ExtensionActionButton(
         rail->ButtonPixelSize(), rail->IconPixelSize());
     button->setProperty("grancypherExtensionButton", true);
+    if (grancypher::IsTarouExtensionFolder(folder)) button->setAccessibleName(name);
     button->setToolTip(version.isEmpty()
                            ? name
                            : name + QStringLiteral("  ·  ") + version);
@@ -3272,7 +3524,7 @@ void ShellWindow::Build() {
     button->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(
         button, &QWidget::customContextMenuRequested, button,
-        [&, folder, name, version, button](const QPoint&) {
+        [&, folder, name, version, button](const QPoint& pos) {
           auto* menu = new QMenu(button);
           grancypher::ui::PolishPopupMenu(menu);
           QObject::connect(menu, &QMenu::aboutToHide, menu,
@@ -3300,8 +3552,9 @@ void ShellWindow::Build() {
                                open_extension_manager(folder);
                              }
                            });
-          menu->popup(button->mapToGlobal(
-              QPoint(0, button->height())));
+          // 从扩展列表的「…」触发时，pos 是反算回来的局部点，
+          // 两种入口都落在实际点击处，而不是竖栏按钮的空槽位。
+          menu->popup(button->mapToGlobal(pos));
         });
   };
 
@@ -3601,9 +3854,13 @@ void ShellWindow::Build() {
       more->setBorderRadius(4);
       more->setToolTip(QString::fromUtf8("更多操作"));
       layout->addWidget(more);
-      QObject::connect(more, &QAbstractButton::clicked, menu, [button] {
+      QObject::connect(more, &QAbstractButton::clicked, menu, [button, more] {
+        // The rail button may be hidden for an unpinned extension; pass the
+        // click position through its coordinate space so the menu opens next
+        // to this row instead of at the hidden button's layout slot.
+        const QPoint anchor = more->mapToGlobal(QPoint(0, more->height()));
         QMetaObject::invokeMethod(button, "customContextMenuRequested",
-            Qt::DirectConnection, Q_ARG(QPoint, QPoint()));
+            Qt::DirectConnection, Q_ARG(QPoint, button->mapFromGlobal(anchor)));
       });
       QObject::connect(launch, &QPushButton::clicked, menu,
           [&, menu, folder, name, popup_path] {
@@ -3643,6 +3900,12 @@ void ShellWindow::Build() {
   // 下限取「侧栏 + 一点游戏画面」，再小游戏区就开始被挤。
 
   apply_sidebar = [&] {
+    if (rail_bookmarks) {
+      rail_bookmarks->ApplyIconSettings(settings);
+      rail_bookmarks->setVisible(
+          settings.bookmark_bar_mode == grancypher::BookmarkBarMode::kIntegrated &&
+          rail_bookmarks->HasContent());
+    }
     rail->ApplySettings(settings);
     split->SetSidebarOnLeft(settings.sidebar_on_left);
     // 左右切换：QBoxLayout 里换一下插入位置就行，不用重建控件。
@@ -3651,6 +3914,8 @@ void ShellWindow::Build() {
     // extension panel are on the right: game panes, extension panel, rail.
     body->removeWidget(rail);
     body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
+    if (ext_side->is_open() && is_tarou_panel(ext_side->url()))
+      place_extension_sidebar(true);
     window.setMinimumWidth(settings.sidebar_width + kMinGameWidth + 2);
   };
 
@@ -3677,9 +3942,10 @@ void ShellWindow::Build() {
                 : settings.tool_order;
         // settings 里可能还有旧版才认识的 id（accounts / split / …）：
         // 在原始列表上做同样的移动，不拿竖栏顺序整个覆盖。
-        if (std::find(order.begin(), order.end(), source) == order.end() ||
-            std::find(order.begin(), order.end(), target) == order.end()) {
-          order = visible;
+        for (const auto& id : visible) {
+          if (std::find(order.begin(), order.end(), id) == order.end()) {
+            order.push_back(id);
+          }
         }
         auto source_it = std::find(order.begin(), order.end(), source);
         auto target_it = std::find(order.begin(), order.end(), target);
@@ -3836,6 +4102,7 @@ void ShellWindow::Build() {
   // 自己的书签入口，整段隐藏（不是只留一颗星标），否则同一批书签会出现
   // 两次，而且侧栏会多出一段格格不入的「空书签区」。
   rail_bookmarks = new grancypher::SidebarBookmarks(rail);
+  rail_bookmarks->ApplyIconSettings(settings);
   rail_bookmarks->SetStore(&store);
   rail_bookmarks->SetIconCache(&icon_cache);
   rail_bookmarks->SetNavigateCallback(navigate);
@@ -3963,7 +4230,7 @@ void ShellWindow::Build() {
     rail_bookmarks->Reload();
     // 非聚合模式整段消失：书签栏 / 悬浮栏已经显示同一批书签，侧栏再留
     // 一颗星标（或一条空段）只会让人以为布局错了。
-    rail_bookmarks->setVisible(integrated);
+    rail_bookmarks->setVisible(integrated && rail_bookmarks->HasContent());
     rail->RefreshSections();
     LogApp(std::string("书签段: ") +
            (integrated ? "显示（聚合模式）" : "隐藏（书签栏有自己的入口）"));
@@ -4019,6 +4286,29 @@ void ShellWindow::Build() {
       [this](bool width_changed) { game_fit.OnWindowDragFinished(width_changed); });
   ext_side->SetBeforeRevealHandler([&] {
     body->activate();
+    if (is_tarou_panel(ext_side->url())) {
+      const QRect before(window.pos(), window.size());
+      const auto pane_widths = split->sizes();
+      if (!window.isMaximized() && !window.isFullScreen()) {
+        const int added = ext_side->width() + tarou_sidebar_handle->width();
+        window.resize(before.width() + added, before.height());
+        int x = before.x();
+        if (settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft)
+          x -= added;
+        if (const QScreen* screen = window.screen()) {
+          const QRect available = screen->availableGeometry();
+          x = std::max(available.left(), std::min(x, available.right() - window.width() + 1));
+        }
+        window.move(x, before.y());
+        tarou_sidebar_before_expand = before;
+        tarou_sidebar_after_expand = QRect(window.pos(), window.size());
+      }
+      tarou_sidebar_handle->show();
+      ext_side->show();
+      body->activate();
+      split->setSizes(pane_widths);
+      return;
+    }
     QList<int> required;
     int games_width = 0;
     for (int i = 0; i < split->count(); ++i) {
@@ -4030,17 +4320,12 @@ void ShellWindow::Build() {
     const int chrome_width = window.width() - split->width();
     const int needed = chrome_width + games_width + ext_side->width();
     if (!window.isMaximized() && !window.isFullScreen() && needed > window.width()) {
-      const QRect before_expand(window.pos(), window.size());
       window.resize(needed, window.height());
       const QScreen* screen = window.screen();
       if (screen) {
         const QRect available = screen->availableGeometry();
         const int rightmost = available.right() - window.width() + 1;
         window.move(std::max(available.left(), std::min(window.x(), rightmost)), window.y());
-      }
-      if (is_tarou_panel(ext_side->url())) {
-        tarou_sidebar_before_expand = before_expand;
-        tarou_sidebar_after_expand = QRect(window.pos(), window.size());
       }
     }
     // Commit the right-hand slot before restoring each pane's own allocation.
@@ -4052,19 +4337,16 @@ void ShellWindow::Build() {
   });
 
   ext_side->SetClosedHandler([&] {
-    const QRect before = tarou_sidebar_before_expand;
-    const QRect after = tarou_sidebar_after_expand;
+    tarou_sidebar_handle->hide();
+    const bool expanded = tarou_sidebar_before_expand.isValid();
+    const QRect restore = without_tarou_sidebar(QRect(window.pos(), window.size()));
     tarou_sidebar_before_expand = {};
     tarou_sidebar_after_expand = {};
-    if (!closing && before.isValid() && !window.isMinimized() &&
+    if (!closing && expanded && !window.isMinimized() &&
         !window.isMaximized() && !window.isFullScreen()) {
-      // Undo only the width added for Tarou. Keep any resize or move made
-      // while the panel was open.
       body->activate();
-      const int width = window.width() - (after.width() - before.width());
-      const bool restore_x = window.x() == after.x();
-      window.resize(std::max(window.minimumWidth(), width), window.height());
-      if (restore_x && before.x() != after.x()) window.move(before.x(), window.y());
+      window.resize(restore.size());
+      if (window.pos() != restore.topLeft()) window.move(restore.topLeft());
     }
     LogApp("扩展侧边栏已关闭");
   });
@@ -4551,6 +4833,30 @@ void ShellWindow::Build() {
       run_update_check(update_test_mode == "manual");
     });
   }
+  // 更新日志：版本更新后的第一次打开弹出。勾了「下次更新前不再弹出」才记下
+  // 当前版本，否则每次启动都弹。探针用的临时配置目录不弹——那里每次都是全
+  // 新配置，弹窗会挡住所有探测流程；验证时显式设 GRANCYPHER_SHOW_CHANGELOG=1。
+  {
+    const QString profile_path =
+        QDir::cleanPath(QString::fromStdWString(profile_directory));
+    const bool throwaway_profile = profile_path.startsWith(
+        QDir::cleanPath(QDir::tempPath()) + QLatin1Char('/'),
+        Qt::CaseInsensitive);
+    if (!qEnvironmentVariableIsSet("GRANCYPHER_NO_CHANGELOG") &&
+        (qEnvironmentVariableIsSet("GRANCYPHER_SHOW_CHANGELOG") ||
+         (!throwaway_profile &&
+          settings.changelog_seen_version != grancypher::kAppVersion))) {
+      QTimer::singleShot(1200, &window, [&] {
+        if (!grancypher::ShowChangelogWindow(&window, true)) return;
+        settings.changelog_seen_version = grancypher::kAppVersion;
+        std::string error;
+        if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
+                                      &error)) {
+          LogApp("保存更新日志已读版本失败: " + error);
+        }
+      });
+    }
+  }
   // 无鼠标环境下验证「跳过此版本」落盘。
   if (update_test_mode == "skip") {
     QTimer::singleShot(6000, &window, [&] {
@@ -4746,6 +5052,13 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
             instance->ext_side->CloseView();
         }
         const auto owner_id = owner->window_id;
+        options.set_tarou_always_on_top = [owner_id](bool enabled) {
+          for (ShellWindow* instance : s_instances) {
+            if (instance->window_id != owner_id) continue;
+            instance->set_always_on_top(enabled);
+            break;
+          }
+        };
         options.tarou_docking = [owner_id] {
           grancypher::TarouPopupDockState state;
           for (ShellWindow* instance : s_instances) {
@@ -4780,6 +5093,12 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     };
     popup_host.destroy = [](HWND host_window) {
       grancypher::DestroyPopupWindow(host_window);
+    };
+    popup_host.extension_style_script = [](const std::string& address) -> std::string {
+      const QString url = QString::fromStdString(address);
+      auto* owner = ActiveInstance();
+      if (!owner || !owner->is_tarou_panel(url)) return {};
+      return owner->tarou_panel_style_script(QUrl(url));
     };
     popup_host.loaded = [](HWND host_window) { grancypher::FinishPopupWindowLoading(host_window); };
     // 弹窗几何记忆（settings.json 里旧版就有的 TarouWindowSizes）。
@@ -4863,8 +5182,20 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   // 页面切两半：各自导航、各自登录流程，共享同一个 profile。
 
   const auto remove_closed_pane = [this](BrowserViewport* old) {
-    old->hide();
     QTimer::singleShot(0, old, [this, old] {
+      // Reserve the surviving pane's current width before QSplitter gives it
+      // the whole slot. The asynchronous page fit can refine the result later.
+      if (!closing && !secondary_viewport && split->count() == 2 &&
+          settings.auto_fit_game && settings.auto_fit_after_split_close &&
+          !window.isMinimized() && !window.isMaximized() && !window.isFullScreen()) {
+        const int chrome_width = window.width() - split->width();
+        const int target = std::max(window.minimumWidth(), chrome_width + viewport->width());
+        ResizeGameWindowWidth(&window, target, !settings.sidebar_on_left);
+        // The native frame has resized, but Qt can defer the child layout.
+        // Apply the new slot width before hiding the old pane.
+        split->resize(target - chrome_width, split->height());
+      }
+      old->hide();
       old->setParent(nullptr);
       old->deleteLater();
       split->UpdatePaneMinimums();
@@ -4938,7 +5269,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     if (secondary_viewport != nullptr) {
       return true;
     }
-    if (grancypher::ShellWindowHasSecondary(window_id)) {
+    if (split->count() > 1 || grancypher::ShellWindowHasSecondary(window_id)) {
       LogApp("副窗格还在关闭中，稍后再试");
       return false;
     }
@@ -5758,6 +6089,7 @@ void ShellWindow::TrackNormalGeometry() {
   } else {
     last_normal_geometry = window.geometry();
   }
+  last_normal_geometry = without_tarou_sidebar(last_normal_geometry);
 }
 
 void ShellWindow::RefreshAfterExtensionLoad() {
@@ -6202,6 +6534,13 @@ int WINAPI WinMain(HINSTANCE instance,
       return 0;
     }
     qApp->setProperty("GrancypherHighDpiOptimization", settings.high_dpi_optimization_enabled);
+    // 新装用户刚走完引导：这一版的更新日志不再弹，后续版本更新才弹。
+    settings.changelog_seen_version = grancypher::kAppVersion;
+    std::string changelog_error;
+    if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
+                                  &changelog_error)) {
+      LogApp("记录更新日志已读版本失败: " + changelog_error);
+    }
   }
 
   // E5：缓存目录。旧版 CurrentCacheDirectory = CacheDirectory 设置，留空时
@@ -6343,8 +6682,10 @@ int WINAPI WinMain(HINSTANCE instance,
   config.context_menus_disabled = settings.context_menus_disabled;
   config.hide_page_scrollbars = settings.hide_page_scrollbars;
   config.no_sandbox = true;
+#if !defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
   if (settings.hardware_acceleration_enabled)
     config.graphics_adapter_id = settings.graphics_adapter_id;
+#endif
   // 消息泵交给 Qt 的定时器（见文件头）。这个开关必须保持关闭：打开后
   // CEF 换掉的泵不跑 idle work，自动填充弹层点了不生效。
   config.external_message_pump = false;
@@ -6365,6 +6706,11 @@ int WINAPI WinMain(HINSTANCE instance,
   // CefSettings.cache_path 指向 profile 目录，命令行再传一份会打架。
   // --disk-cache-dir 则必须传：旧版把它指向独立的缓存目录，和配置目录分开，
   // 这样「改缓存位置」不会搬走登录状态。CefSettings.cache_path 保持 profile。
+#if defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
+  // 对照版标记：这个构建不注入任何图形开关，后端/适配器交给内核自己挑。
+  // grep WEBVIEW2_GPU_PARITY 可以确认用户跑的是不是这一版。
+  LogApp("图形路径: WebView2 对照版 (WEBVIEW2_GPU_PARITY)");
+#endif
   {
     grancypher::KernelPaths paths;
     paths.cache_dir = base::FilePath(cache_directory);

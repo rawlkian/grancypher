@@ -18,6 +18,7 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QStyleOptionMenuItem>
 #include <QtWidgets/QVBoxLayout>
 
 #include <ElaLineEdit.h>
@@ -33,6 +34,23 @@
 namespace grancypher {
 namespace {
 BookmarkIconCache* g_menu_icon_cache = nullptr;
+
+class BookmarkListMenu : public QMenu {
+ public:
+  using QMenu::QMenu;
+
+ protected:
+  void initStyleOption(QStyleOptionMenuItem* option,
+                       const QAction* action) const override {
+    QMenu::initStyleOption(option, action);
+    constexpr int kIconGap = 6;
+    const int icon_size = style()->pixelMetric(QStyle::PM_SmallIconSize,
+                                               option, this);
+    option->maxIconWidth = option->icon.isNull()
+        ? 0
+        : option->icon.actualSize(QSize(icon_size, icon_size)).width() + kIconGap;
+  }
+};
 
 // One observer per menu tree. Bookmark copies remain valid after store edits.
 class BookmarkMenuIcons : public QObject {
@@ -90,8 +108,8 @@ void FillFolderMenu(QMenu* menu, BookmarkStore* store,
       continue;
     }
     if (child->is_folder) {
-      auto* submenu = new QMenu(LabelOf(*child), menu);
-      ui::PolishPopupMenu(submenu);
+      auto* submenu = new BookmarkListMenu(LabelOf(*child), menu);
+      ui::PolishPopupMenu(submenu, true);
       FillFolderMenu(submenu, store, child->id, navigate, icons);
       if (submenu->isEmpty()) {
         submenu->addAction(QString::fromUtf8("（空）"))->setEnabled(false);
@@ -113,9 +131,10 @@ void FillFolderMenu(QMenu* menu, BookmarkStore* store,
 
 // 菜单必须活过函数返回：popup() 是异步的，栈上的 QMenu 一出作用域就没了。
 // 所以一律堆分配，收起时自己 deleteLater。
-QMenu* CreateMenu(QWidget* anchor, const std::function<void()>& on_closed) {
-  auto* menu = new QMenu(anchor);
-  ui::PolishPopupMenu(menu);
+QMenu* CreateMenu(QWidget* anchor, const std::function<void()>& on_closed,
+                  bool bookmark_list = false) {
+  QMenu* menu = bookmark_list ? new BookmarkListMenu(anchor) : new QMenu(anchor);
+  ui::PolishPopupMenu(menu, bookmark_list);
   QObject::connect(menu, &QMenu::aboutToHide, menu, [menu, on_closed] {
     if (on_closed) {
       on_closed();
@@ -410,7 +429,7 @@ void ShowBookmarkFolderMenu(
   if (store == nullptr) {
     return;
   }
-  QMenu* menu = CreateMenu(anchor, on_closed);
+  QMenu* menu = CreateMenu(anchor, on_closed, true);
   auto* icons = new BookmarkMenuIcons(menu);
   FillFolderMenu(menu, store, folder_id, navigate, icons);
   if (menu->isEmpty()) {
@@ -440,7 +459,7 @@ void ShowBookmarkOverflowMenu(
   if (store == nullptr) {
     return;
   }
-  QMenu* menu = CreateMenu(anchor, on_closed);
+  QMenu* menu = CreateMenu(anchor, on_closed, true);
   // 星标菜单既是「没铺下的书签」入口，也是新建书签的入口；旧版这里
   // 有「收藏当前页面」，漏掉的话侧栏模式只能靠快捷键加书签。
   if (g_add_handler) {
@@ -463,8 +482,8 @@ void ShowBookmarkOverflowMenu(
       continue;
     }
     if (bookmark->is_folder) {
-      auto* submenu = new QMenu(LabelOf(*bookmark), menu);
-      ui::PolishPopupMenu(submenu);
+      auto* submenu = new BookmarkListMenu(LabelOf(*bookmark), menu);
+      ui::PolishPopupMenu(submenu, true);
       FillFolderMenu(submenu, store, bookmark->id, navigate, icons);
       if (submenu->isEmpty()) {
         submenu->addAction(QString::fromUtf8("（空）"))->setEnabled(false);

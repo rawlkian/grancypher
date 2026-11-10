@@ -77,6 +77,7 @@ class IconManagerWindow : public ElaDialog {
   AppSettings draft_;
   IconManagerCallbacks callbacks_;
   QVBoxLayout* navigation_rows_ = nullptr;
+  QVBoxLayout* bookmark_rows_ = nullptr;
   QVBoxLayout* tool_rows_ = nullptr;
   std::vector<Row> rows_;
 };

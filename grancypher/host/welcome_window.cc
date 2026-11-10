@@ -4,7 +4,7 @@
 #include "grancypher/host/host_log.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
-#include "grancypher/host/popup_combo_box.h"
+#include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaToggleSwitch.h>
@@ -139,7 +139,7 @@ class WelcomeWindow : public ShellDialog {
     art_=new VoyageArt(this);body->addWidget(art_);
     auto* right=new QWidget(this);auto* column=new QVBoxLayout(right);column->setContentsMargins(30,22,30,22);column->setSpacing(10);body->addWidget(right,1);
     auto* top=new QHBoxLayout;step_label_=new QLabel(right);step_label_->setObjectName("welcomeStep");top->addWidget(step_label_);top->addStretch();
-    language_=new PopupComboBox(right);language_->setObjectName("welcomeLanguage");language_->setAccessibleName(Tr("界面语言"));language_->addItems({"简体中文","繁體中文","English","日本語"});language_->setCurrentIndex(static_cast<int>(settings.language));top->addWidget(language_);column->addLayout(top);
+    language_=new ElaComboBox(right);language_->setObjectName("welcomeLanguage");language_->setAccessibleName(Tr("界面语言"));language_->addItems({"简体中文","繁體中文","English","日本語"});language_->setCurrentIndex(static_cast<int>(settings.language));top->addWidget(language_);column->addLayout(top);
     language_->setFont(body_font);language_->setFixedHeight(32);language_->setFixedWidth(124);
     step_label_->setStyleSheet(QString("color:%1;").arg(ui::Role(ElaThemeType::BasicTextNoFocus).name()));
     title_=new QLabel(right);QFont heading=body_font;heading.setPixelSize(22);heading.setWeight(QFont::DemiBold);title_->setFont(heading);title_->setWordWrap(true);column->addWidget(title_);
@@ -236,7 +236,7 @@ class WelcomeWindow : public ShellDialog {
     Label(intro,"独立配置与共享缓存",true);
     Label(intro,"各账户的设置和登录数据独立保存。多个账户可共用游戏静态资源缓存，减少重复下载。");
     auto* choices=Card(page);Label(choices,"选择游戏服务器",true);
-    server_=new PopupComboBox(this);server_->setObjectName("welcomeServer");server_->addItems({Tr("官服"),Tr("Steam服"),Tr("保留当前主页")});
+    server_=new ElaComboBox(this);server_->setObjectName("welcomeServer");server_->addItems({Tr("官服"),Tr("Steam服"),Tr("保留当前主页")});
     server_->setProperty("_grancypher_i18n_items",QStringList{QString::fromUtf8("官服"),QString::fromUtf8("Steam服"),QString::fromUtf8("保留当前主页")});
     server_->setCurrentIndex(settings_.home_url=="https://steam.granbluefantasy.com/#mypage"?1:settings_.home_url==kDefaultHomeUrl?0:2);choices->addWidget(server_);
     server_->setFont(font());server_->setFixedHeight(36);

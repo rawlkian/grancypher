@@ -34,11 +34,13 @@ struct TarouPopupDockState {
 };
 struct PopupWindowOptions {
   bool tarou_panel = false;
+  std::function<void(bool)> set_tarou_always_on_top;
   std::function<TarouPopupDockState()> tarou_docking;
 };
 bool ActivateTarouPopup(QWidget* owner);
 bool CloseTarouPopup(QWidget* owner);
 void RefreshTarouPopupDocking(QWidget* owner);
+void SetTarouPopupAlwaysOnTop(QWidget* owner, bool enabled);
 
 // 建窗口并登记。返回承载 CEF browser 的原生窗口句柄；owner 为空时返回
 // nullptr（cef_host 会回落到游戏区子窗口）。

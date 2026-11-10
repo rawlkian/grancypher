@@ -298,6 +298,7 @@ def main() -> int:
 
     env = dict(os.environ)
     env["GRANCYPHER_DISABLE_GPU"] = "1"
+    env["GRANCYPHER_NO_CHANGELOG"] = "1"
     # 日志跟进程工作目录走，先清掉上一轮的，否则「主框架加载完成」会被旧内容秒命中。
     for stale in (host_log_path(), os.path.join(PROFILE_DIR, "cef_internal.log")):
         if os.path.exists(stale):

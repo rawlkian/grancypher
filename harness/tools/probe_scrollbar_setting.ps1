@@ -16,6 +16,11 @@ public static class ScrollbarProbeClick {
       SendMessage(new IntPtr(h),0x201,new IntPtr(1),pos); SendMessage(new IntPtr(h),0x202,IntPtr.Zero,pos);
     } finally {SetThreadDpiAwarenessContext(old);}
   }
+  public static void Wheel(long h,int screenX,int screenY,int delta) {
+    IntPtr pos=new IntPtr((screenX&65535)|((screenY&65535)<<16));
+    IntPtr w=new IntPtr((long)((delta&65535)<<16));
+    SendMessage(new IntPtr(h),0x020A,w,pos);
+  }
 }
 '@
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
@@ -23,17 +28,36 @@ if ($root.Current.ProcessId -ne $AppPid) { throw 'Wrong settings process' }
 $name = switch ($Action) { 'toggle' {'隐藏页面滚动条'} 'apply' {'应用'} 'cancel' {'取消'} }
 $condition = [System.Windows.Automation.PropertyCondition]::new(
     [System.Windows.Automation.AutomationElement]::NameProperty, $name)
-$items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
-foreach ($item in $items) {
-    if ($item.Current.IsOffscreen) { continue }
-    if ($Action -eq 'toggle') {
-        $bounds = $item.Current.BoundingRectangle
-        if ($bounds.Width -gt 100 -or $bounds.Height -gt 60) { continue }
-        [ScrollbarProbeClick]::Click($SettingsHwnd, [int]($bounds.X+$bounds.Width/2), [int]($bounds.Y+$bounds.Height/2))
-    } else {
-        $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+function Get-Target {
+    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    foreach ($item in $items) {
+        if ($item.Current.IsOffscreen) { continue }
+        if ($Action -eq 'toggle') {
+            $bounds = $item.Current.BoundingRectangle
+            if ($bounds.Width -gt 100 -or $bounds.Height -gt 60) { continue }
+        }
+        return $item
     }
-    Write-Output "Own settings action: $Action"
-    exit 0
+    return $null
 }
-throw "Setting control unavailable: $name"
+$target = Get-Target
+if (-not $target -and $Action -eq 'toggle') {
+    # The setting lives below the fold on the Appearance page; wheel the
+    # content area until the row is on screen.
+    $frame = $root.Current.BoundingRectangle
+    $cx = [int]($frame.X + $frame.Width * 0.65)
+    $cy = [int]($frame.Y + $frame.Height * 0.55)
+    for ($i = 0; $i -lt 12 -and -not $target; $i++) {
+        [ScrollbarProbeClick]::Wheel($SettingsHwnd, $cx, $cy, -120)
+        Start-Sleep -Milliseconds 300
+        $target = Get-Target
+    }
+}
+if (-not $target) { throw "Setting control unavailable: $name" }
+if ($Action -eq 'toggle') {
+    $bounds = $target.Current.BoundingRectangle
+    [ScrollbarProbeClick]::Click($SettingsHwnd, [int]($bounds.X+$bounds.Width/2), [int]($bounds.Y+$bounds.Height/2))
+} else {
+    $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+Write-Output "Own settings action: $Action"

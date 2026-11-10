@@ -32,22 +32,17 @@
 #include "grancypher/core/bookmark_store.h"
 #include "grancypher/host/bookmark_actions.h"
 #include "grancypher/host/bookmark_visuals.h"
+#include "grancypher/host/nav_rail.h"
 #include "grancypher/host/host_log.h"
 
 namespace grancypher {
 namespace {
 
-// 与 nav_rail.cc 的基准一致：竖栏 34 宽时按钮 28、图标 15、间距 2、圆角 4。
+// 与 nav_rail.cc 的基准一致：竖栏 34 宽时按钮 28、图标 16、间距 2、圆角 4。
 constexpr double kBaseCell = 28;
 constexpr double kBaseIcon = 16;
 constexpr double kBaseSpacing = 2;
 constexpr double kBaseRadius = 4;
-
-// 固定行：第 0 格是书签菜单（星标），第 1 格是「收藏当前页面」（加号）。
-// 书签条目从第 2 格开始，拖动排序也只作用于这些条目。
-constexpr int kMenuRow = 0;
-constexpr int kAddRow = 1;
-constexpr int kFixedRows = 2;
 
 bool DarkMode() { return eTheme->getThemeMode() == ElaThemeType::Dark; }
 
@@ -148,6 +143,40 @@ void SidebarBookmarks::SetShowItems(bool show) {
   update();
 }
 
+void SidebarBookmarks::ApplyIconSettings(const AppSettings& settings) {
+  const auto order = NormalizeItemOrder(
+      settings.tool_order, {kBookmarkMenuIconId, kAddBookmarkIconId});
+  int next_menu = -1;
+  int next_add = -1;
+  int row = 0;
+  for (const auto& id : order) {
+    if (std::find(settings.hidden_tools.begin(), settings.hidden_tools.end(),
+                  id) != settings.hidden_tools.end()) {
+      continue;
+    }
+    (id == kBookmarkMenuIconId ? next_menu : next_add) = row++;
+  }
+  if (menu_row_ == next_menu && add_row_ == next_add) {
+    return;
+  }
+  menu_row_ = next_menu;
+  add_row_ = next_add;
+  SetHover(-1);
+  if (hover_animation_) hover_animation_->stop();
+  hover_opacities_.clear();
+  pressed_ = tooltip_ = drag_row_ = drag_gap_ = -1;
+  dragging_ = false;
+  QToolTip::hideText();
+  UpdateVisibleCount();
+  updateGeometry();
+  update();
+  if (LogEnabled()) LogGeometry();
+}
+
+bool SidebarBookmarks::HasContent() const {
+  return ActionRowCount() > 0 || (show_items_ && !items_.empty());
+}
+
 int SidebarBookmarks::Cell() const { return std::max(1, width()); }
 
 int SidebarBookmarks::IconSide() const {
@@ -174,8 +203,11 @@ int SidebarBookmarks::Capacity() const {
 }
 
 int SidebarBookmarks::RowCount() const {
-  // 星标（书签菜单）和加号（收藏当前页）固定在前两格，书签条目跟在后面。
-  return visible_ + kFixedRows;
+  return visible_ + ActionRowCount();
+}
+
+int SidebarBookmarks::ActionRowCount() const {
+  return (menu_row_ >= 0) + (add_row_ >= 0);
 }
 
 QRect SidebarBookmarks::RowRect(int index) const {
@@ -205,7 +237,7 @@ int SidebarBookmarks::IndexAt(const QPoint& point) const {
 }
 
 void SidebarBookmarks::UpdateVisibleCount() {
-  const int room = std::max(0, Capacity() - kFixedRows);
+  const int room = std::max(0, Capacity() - ActionRowCount());
   visible_ = show_items_
                  ? std::min(static_cast<int>(items_.size()), room)
                  : 0;
@@ -240,8 +272,9 @@ QSize SidebarBookmarks::sizeHint() const {
 }
 
 QSize SidebarBookmarks::minimumSizeHint() const {
-  // 最小留固定两行（菜单 + 收藏）；书签本身按段高收进菜单，不撑大最小高度。
-  return QSize(0, Cell() * kFixedRows + Spacing() * (kFixedRows - 1));
+  // 书签条目按剩余高度显示，最小高度只保留可见操作或首条书签。
+  const int rows = std::max(ActionRowCount(), HasContent() ? 1 : 0);
+  return QSize(0, rows * Cell() + std::max(0, rows - 1) * Spacing());
 }
 
 void SidebarBookmarks::SetHover(int index) {
@@ -293,14 +326,14 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
     }
 
     const QPointF center = QRectF(box).center();
-    QRectF icon_box(center.x() - icon / 2.0,
-                    center.y() - icon / 2.0, icon, icon);
-    if (index == kMenuRow) {
+    const QRectF icon_box(center.x() - icon / 2.0,
+                          center.y() - icon / 2.0, icon, icon);
+    if (index == menu_row_) {
       // 星标：完整书签菜单（未显示的书签 + 管理书签…）。
       PaintGlyph(painter, icon_box, ElaIconType::BookBookmark, accent, icon);
       continue;
     }
-    if (index == kAddRow) {
+    if (index == add_row_) {
       // 加号：收藏当前页面。
       PaintGlyph(painter, icon_box, ElaIconType::Star, accent, icon);
       continue;
@@ -308,14 +341,14 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
 
     if (icons_ != nullptr) {
       icons_->Paint(&painter, icon_box,
-                    items_[static_cast<size_t>(index - kFixedRows)].bookmark,
+                    items_[static_cast<size_t>(index - ActionRowCount())].bookmark,
                     dark);
     }
   }
 
   // 拖动排序：在插入缝上画一条强调色横线。
   if (dragging_ && drag_gap_ >= 0 && visible_ > 0) {
-    const int row = kFixedRows + drag_gap_;
+    const int row = ActionRowCount() + drag_gap_;
     const int y = drag_gap_ < visible_ ? RowRect(row).top()
                                        : RowRect(row - 1).bottom();
     QColor line = accent;
@@ -341,7 +374,7 @@ void SidebarBookmarks::resizeEvent(QResizeEvent* event) {
 void SidebarBookmarks::mousePressEvent(QMouseEvent* event) {
   const int index = IndexAt(event->position().toPoint());
   if (event->button() == Qt::RightButton) {
-    if (index >= kFixedRows && index < RowCount()) {
+    if (index >= ActionRowCount() && index < RowCount()) {
       ShowContextMenu(index, event->globalPosition().toPoint());
       event->accept();
       return;
@@ -355,7 +388,7 @@ void SidebarBookmarks::mousePressEvent(QMouseEvent* event) {
   }
   pressed_ = index;
   SetHover(index);
-  if (index >= kFixedRows) {
+  if (index >= ActionRowCount()) {
     drag_row_ = index;
     drag_start_ = event->position().toPoint();
     dragging_ = false;
@@ -374,9 +407,9 @@ void SidebarBookmarks::mouseMoveEvent(QMouseEvent* event) {
     SetHover(index);
     update();
   }
-  // 按住书签条目并拖过阈值 → 进入排序拖动。固定两行不参与。
+  // 按住书签条目并拖过阈值进入排序。书签操作在图标管理里排序。
   if (drag_reorder_enabled_ && !dragging_ && (event->buttons() & Qt::LeftButton) &&
-      pressed_ >= kFixedRows && drag_row_ >= 0 &&
+      pressed_ >= ActionRowCount() && drag_row_ >= 0 &&
       (point - drag_start_).manhattanLength() >=
           QApplication::startDragDistance()) {
     dragging_ = true;
@@ -384,8 +417,8 @@ void SidebarBookmarks::mouseMoveEvent(QMouseEvent* event) {
     tooltip_ = -1;
   }
   if (dragging_) {
-    if (!rect().adjusted(-8, -8, 8, 8).contains(point) && drag_row_ >= kFixedRows) {
-      const auto id = items_[static_cast<size_t>(drag_row_ - kFixedRows)].bookmark.id;
+    if (!rect().adjusted(-8, -8, 8, 8).contains(point) && drag_row_ >= ActionRowCount()) {
+      const auto id = items_[static_cast<size_t>(drag_row_ - ActionRowCount())].bookmark.id;
       dragging_ = false; drag_row_ = -1; drag_gap_ = -1; pressed_ = -1;
       auto* data = new QMimeData(); data->setText(QString::fromStdString(id));
       QDrag drag(this); drag.setMimeData(data); drag.exec(Qt::MoveAction);
@@ -401,14 +434,14 @@ void SidebarBookmarks::mouseMoveEvent(QMouseEvent* event) {
     tooltip_ = index;
     if (index >= 0) {
       QString text;
-      if (index == kMenuRow) {
+      if (index == menu_row_) {
         const int hidden = static_cast<int>(items_.size()) - visible_;
         text = hidden > 0 ? QString::fromUtf8("书签菜单（另有 %1 条）").arg(hidden)
                           : QString::fromUtf8("书签菜单");
-      } else if (index == kAddRow) {
+      } else if (index == add_row_) {
         text = QString::fromUtf8("收藏当前页面");
       } else {
-        text = items_[static_cast<size_t>(index - kFixedRows)].label;
+        text = items_[static_cast<size_t>(index - ActionRowCount())].label;
       }
       QToolTip::showText(event->globalPosition().toPoint(), text, this,
                          RowRect(index));
@@ -425,7 +458,7 @@ void SidebarBookmarks::mouseReleaseEvent(QMouseEvent* event) {
     return;
   }
   if (dragging_) {
-    const int source = pressed_ - kFixedRows;
+    const int source = pressed_ - ActionRowCount();
     const int gap = drag_gap_;
     dragging_ = false;
     drag_gap_ = -1;
@@ -519,11 +552,11 @@ void SidebarBookmarks::Activate(int index) {
   if (index < 0) {
     return;
   }
-  if (index == kMenuRow) {
+  if (index == menu_row_) {
     ShowMoreMenu(index);
     return;
   }
-  if (index == kAddRow) {
+  if (index == add_row_) {
     if (add_) {
       add_();
     }
@@ -532,7 +565,7 @@ void SidebarBookmarks::Activate(int index) {
   if (store_ == nullptr) {
     return;
   }
-  const Item& item = items_[static_cast<size_t>(index - kFixedRows)];
+  const Item& item = items_[static_cast<size_t>(index - ActionRowCount())];
   if (item.bookmark.is_folder) {
     ShowBookmarkFolderMenu(
         this,
@@ -552,7 +585,7 @@ int SidebarBookmarks::DragGapAt(int y) const {
     return -1;
   }
   for (int index = 0; index < visible_; ++index) {
-    if (y < RowRect(kFixedRows + index).center().y()) {
+    if (y < RowRect(ActionRowCount() + index).center().y()) {
       return index;
     }
   }
@@ -572,7 +605,7 @@ void SidebarBookmarks::ShowMoreMenu(int index) {
 }
 
 void SidebarBookmarks::ShowContextMenu(int index, const QPoint& global) {
-  const int item = index - kFixedRows;
+  const int item = index - ActionRowCount();
   if (store_ == nullptr || item < 0 ||
       item >= static_cast<int>(items_.size())) {
     return;
@@ -605,19 +638,19 @@ void SidebarBookmarks::LogGeometry() const {
   for (int index = 0; index < RowCount(); ++index) {
     const QRect box = RowRect(index);
     const QPoint origin = mapTo(top, box.topLeft());
-    if (index == kMenuRow) {
+    if (index == menu_row_) {
       LogApp("侧栏书签菜单 @ " + std::to_string(origin.x()) + "," +
              std::to_string(origin.y()) + " " + std::to_string(box.width()) +
              "x" + std::to_string(box.height()));
       continue;
     }
-    if (index == kAddRow) {
+    if (index == add_row_) {
       LogApp("侧栏书签加号 @ " + std::to_string(origin.x()) + "," +
              std::to_string(origin.y()) + " " + std::to_string(box.width()) +
              "x" + std::to_string(box.height()));
       continue;
     }
-    LogApp("侧栏书签项 " + std::to_string(index - kFixedRows) + " @ " +
+    LogApp("侧栏书签项 " + std::to_string(index - ActionRowCount()) + " @ " +
            std::to_string(origin.x()) + "," + std::to_string(origin.y()) + " " +
            std::to_string(box.width()) + "x" + std::to_string(box.height()));
   }

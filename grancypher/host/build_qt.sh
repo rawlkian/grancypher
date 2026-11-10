@@ -189,6 +189,16 @@ HOST_FLAGS=(
   -DQT_NO_DEBUG
 )
 
+# 额外宏：给外壳编诊断/对照版本用，按空格拆开后并入 HOST_FLAGS。
+#   EXTRA_HOST_DEFINES="-DGRANCYPHER_WEBVIEW2_GPU_PARITY" \
+#     GRANCYPHER_BINARY_NAME=grancypher_qt_webview2_gpu.exe \
+#     bash grancypher/host/build_qt.sh
+# 改这个变量不会让 make 重编已有的 .o，换宏前要先删掉对应的目标文件。
+if [ -n "${EXTRA_HOST_DEFINES:-}" ]; then
+  # shellcheck disable=SC2206
+  HOST_FLAGS+=(${EXTRA_HOST_DEFINES})
+fi
+
 # moc 生成的代码只有元对象表和信号槽转发，没有热路径，-O0 编得最快。
 MOC_FLAGS=(
   -std=c++17
@@ -322,6 +332,7 @@ HOST_SOURCES=(
   "${CORE_DIR}/update_check.cc"
   "${CORE_DIR}/update_package.cc"
   "${HOST_DIR}/about_window.cc"
+  "${HOST_DIR}/changelog_window.cc"
   "${HOST_DIR}/welcome_window.cc"
   "${HOST_DIR}/address_bar.cc"
   "${HOST_DIR}/browser_cdp.cc"

@@ -70,7 +70,9 @@ void ElaComboBoxStyle::drawControl(ControlElement element, const QStyleOption* o
             QRect viewRect = option->rect;
             painter->save();
             painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-            eTheme->drawEffectShadow(painter, viewRect, _shadowBorderWidth, 6);
+            // 默认 alphaRatio=1 时最外圈接近实心描边，弹层看起来又黑又硬；
+            // 降到 0.4 只留一层淡影，边界仍然清楚但不抢视线。
+            eTheme->drawEffectShadow(painter, viewRect, _shadowBorderWidth, 6, 0.4);
             QRect foregroundRect(viewRect.x() + _shadowBorderWidth, viewRect.y(), viewRect.width() - 2 * _shadowBorderWidth, viewRect.height() - _shadowBorderWidth);
             painter->setPen(ElaThemeColor(_themeMode, PopupBorder));
             painter->setBrush(ElaThemeColor(_themeMode, PopupBase));

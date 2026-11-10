@@ -76,6 +76,9 @@ struct SidebarItemInfo {
   ElaIconType::IconName icon;
 };
 
+inline constexpr char kBookmarkMenuIconId[] = "bookmarks:menu";
+inline constexpr char kAddBookmarkIconId[] = "bookmarks:add";
+
 const std::vector<SidebarItemInfo>& SidebarItemCatalog();
 
 // 注意：这个类**故意没有 Q_OBJECT**。它不用信号槽，也不需要 tr()，
@@ -192,7 +195,7 @@ class NavRail : public QWidget {
   std::vector<std::string> KnownIds(SidebarSection which) const;
   RailButton* FindButton(const std::string& id) const;
   void ApplyButtonOrder();
-  bool ApplyOverflow(int capacity);
+  void ApplyOverflow(int capacity);
   void Relayout();
   void ApplyButtonMetrics();
   // 图标颜色跟随强调色：ElaIconButton 的图标色是缓存的属性，不能靠 update()

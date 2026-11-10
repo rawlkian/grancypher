@@ -37,6 +37,7 @@ constexpr const char* kSurfaceModeNames[] = {"Solid", "Mica", "Acrylic",
                                              "MicaAlt"};
 constexpr const char* kTarouDockModeNames[] = {"None", "Left", "Right"};
 constexpr const char* kTarouOpenModeNames[] = {"Sidebar", "Popup"};
+constexpr const char* kTarouSidebarSideNames[] = {"Left", "Right"};
 constexpr const char* kBrowserGraphicsBackendNames[] = {"Default",
                                                         "Direct3D11",
                                                         "OpenGL"};

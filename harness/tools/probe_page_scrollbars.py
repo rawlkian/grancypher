@@ -41,7 +41,7 @@ def main():
     url=f'http://127.0.0.1:{server.server_port}/'
     (profile/'settings.json').write_text(json.dumps({'HomeUrl':url,'CheckForUpdatesOnStartup':False,
         'AutoCropGameContentOnPageLoad':False,'HidePageScrollbars':False,'RuntimeLogEnabled':True}),encoding='utf-8')
-    env=dict(os.environ,LOCALAPPDATA=str(run),GRANCYPHER_SETTINGS_PAGE='游戏')
+    env=dict(os.environ,LOCALAPPDATA=str(run),GRANCYPHER_SETTINGS_PAGE='外观')
     env.pop('GRANCYPHER_BACKDROP_PROBE',None);env.pop('CEF_CRASH_REPORTER_SERVER_URL',None)
     u=c.WinDLL('user32');u.GetWindowTextW.argtypes=[w.HWND,w.LPWSTR,c.c_int];u.IsWindowVisible.argtypes=[w.HWND]
     with (run/'stderr.log').open('w') as output:

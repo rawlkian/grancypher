@@ -62,8 +62,10 @@ class ExtensionView : public QWidget {
 
   // 打开一个扩展页面。已经开着就只换地址（复用同一个 browser 不划算，
   // 直接关掉重建：扩展 popup 页面很轻）。
-  bool Open(const QString& url, const QString& title);
+  bool Open(const QString& url, const QString& title,
+            const std::string& style_script = {});
   void CloseView();
+  void SetHeaderVisible(bool visible);
   bool is_open() const { return browser_ != 0; }
   bool has_pending_close() const { return !closing_generations_.empty(); }
   // 当前页面的标题，用来更新标题栏。
@@ -114,6 +116,7 @@ class ExtensionView : public QWidget {
   QHBoxLayout* tabs_row_ = nullptr;
   QList<TabItem> tabs_;
   QString active_url_;
+  QWidget* header_ = nullptr;
   QLabel* title_label_ = nullptr;
   ElaIconButton* close_ = nullptr;
   AuxBrowserId browser_ = 0;

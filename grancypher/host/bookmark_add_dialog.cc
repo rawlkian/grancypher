@@ -12,7 +12,7 @@
 #include <QtWidgets/QVBoxLayout>
 
 #include <ElaCheckBox.h>
-#include "grancypher/host/popup_combo_box.h"
+#include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaText.h>
@@ -76,7 +76,7 @@ bool ShowAddBookmarkDialog(QWidget* parent,
   if (!options.folder) form->addRow(label("网址"), url_edit);
   else url_edit->hide();
 
-  auto* folder_combo = new PopupComboBox(&dialog);
+  auto* folder_combo = new ElaComboBox(&dialog);
   folder_combo->addItem(QString::fromUtf8("顶层"), QString());
   for (const BookmarkStore::Row& row : store->FlattenFolders()) {
     if (row.bookmark == nullptr) {

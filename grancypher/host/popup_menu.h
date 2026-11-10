@@ -20,12 +20,12 @@
 namespace grancypher {
 namespace ui {
 
-inline void PolishPopupMenu(QMenu* popup) {
+inline void PolishPopupMenu(QMenu* popup, bool compact_bookmarks = false) {
   popup->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint |
                         Qt::NoDropShadowWindowHint);
   popup->setAttribute(Qt::WA_TranslucentBackground);
   popup->setMinimumWidth(180);
-  const auto colors = [popup] {
+  const auto colors = [popup, compact_bookmarks] {
     // 选中色从当前强调色派生；以前写死一对浅蓝 / 深蓝，换成别的强调色
     // 后菜单还是蓝的。
     QColor selected = Role(ElaThemeType::PrimaryNormal);
@@ -35,7 +35,7 @@ inline void PolishPopupMenu(QMenu* popup) {
             "QMenu { background: %1; color: %2; border: 1px solid %3; "
             "border-radius: 8px; padding: 5px; "
             "font-family: 'Microsoft YaHei UI'; font-size: 13px; }"
-            "QMenu::item { padding: 7px 16px; margin: 1px 2px; "
+            "QMenu::item { padding: 7px 16px 7px %6px; margin: 1px 2px; "
             "border-radius: 4px; }"
             "QMenu::item:selected { background: %4; }"
             "QMenu::item:disabled { color: %5; }"
@@ -45,7 +45,12 @@ inline void PolishPopupMenu(QMenu* popup) {
                  Role(ElaThemeType::BasicText).name(),
                  Role(ElaThemeType::PopupBorder).name(),
                  selected.name(QColor::HexArgb),
-                 Role(ElaThemeType::BasicTextDisable).name()));
+                 Role(ElaThemeType::BasicTextDisable).name(),
+                 compact_bookmarks ? QStringLiteral("8") : QStringLiteral("16"))
+        + (compact_bookmarks
+               ? QStringLiteral("QMenu::icon { subcontrol-origin: content; "
+                                "subcontrol-position: center left; }")
+               : QString()));
   };
   colors();
   AttachAccentChangedHook(popup, colors);

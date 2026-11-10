@@ -41,6 +41,7 @@ enum class AppLanguage {
 enum class SurfaceMode { kSolid, kMica, kAcrylic, kMicaAlt };
 enum class TarouDockMode { kNone, kLeft, kRight };
 enum class TarouOpenMode { kSidebar, kPopup };
+enum class TarouSidebarSide { kLeft, kRight };
 enum class ProxyMode { kSystem, kManual, kPac };
 enum class BrowserUserAgentMode { kDefault, kAndroidChrome, kIosSafari };
 enum class ExtensionSiteAccess {
@@ -133,6 +134,8 @@ struct BrowserExtensionEntry {
     true)                                                             \
   F(String, SkippedStartupUpdateVersion,                              \
     skipped_startup_update_version, std::string())                    \
+  F(String, ChangelogSeenVersion, changelog_seen_version,             \
+    std::string())                                                    \
   F(String, HomeUrl, home_url, kDefaultHomeUrl)                       \
   F(String, QuickAccessUrl, quick_access_url, std::string())          \
   F(Double, PrimaryBrowserZoom, primary_browser_zoom, 1.0)            \
@@ -143,6 +146,11 @@ struct BrowserExtensionEntry {
   F(Double, LastTransparentOpacity, last_transparent_opacity, 0.8)    \
   F(Bool, AutoCropGameContentOnPageLoad,                              \
     auto_crop_game_content_on_page_load, true)                        \
+  F(Bool, AutoFitGame, auto_fit_game, true)                           \
+  F(Bool, AutoFitPopupLayout, auto_fit_popup_layout, true)            \
+  F(Bool, AutoFitSizePreset, auto_fit_size_preset, true)              \
+  F(Bool, AutoFitAfterWindowResize, auto_fit_after_window_resize, true)\
+  F(Bool, AutoFitAfterSplitClose, auto_fit_after_split_close, true)   \
   F(Bool, AutoFlipDockedPanels, auto_flip_docked_panels, true)        \
   F(Bool, HidePageScrollbars, hide_page_scrollbars, false)            \
   F(Bool, ElementDraggingEnabled, element_dragging_enabled, false)    \
@@ -174,6 +182,11 @@ struct BrowserExtensionEntry {
   F(Int, WindowWidth, window_width, 850)                              \
   F(Int, WindowHeight, window_height, 1100)                           \
   F(Bool, WindowAlwaysOnTop, window_always_on_top, false)             \
+  F(String, TarouBackgroundPath, tarou_background_path, std::string())\
+  F(Bool, TarouBackgroundOverlay, tarou_background_overlay, false)    \
+  F(Double, TarouBackgroundOpacity, tarou_background_opacity, 0.5)    \
+  F(Int, TarouBackgroundBrightness, tarou_background_brightness, 100) \
+  F(Double, TarouCardOpacity, tarou_card_opacity, 1.0)                \
   F(Bool, TarouFollowAlwaysOnTop, tarou_follow_always_on_top, true)   \
   F(String, BossKey, boss_key, std::string())                         \
   F(String, BackKey, back_key, std::string())                         \
@@ -237,6 +250,8 @@ struct BrowserExtensionEntry {
     TarouDockMode::kNone, kTarouDockModeNames)                        \
   F(TarouOpenMode, TarouOpenMode, tarou_open_mode,                    \
     TarouOpenMode::kSidebar, kTarouOpenModeNames)                      \
+  F(TarouSidebarSide, TarouSidebarSide, tarou_sidebar_side,            \
+    TarouSidebarSide::kRight, kTarouSidebarSideNames)                  \
   F(BrowserGraphicsBackend, GraphicsBackend, graphics_backend,        \
     BrowserGraphicsBackend::kDefault, kBrowserGraphicsBackendNames)
 

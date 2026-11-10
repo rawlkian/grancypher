@@ -21,7 +21,8 @@ def main():
     run = Path(tempfile.mkdtemp(prefix='grancypher_managers_layout_'))
     driver = run / 'driver.ps1'
     driver.write_text(DRIVER, encoding='utf-8-sig')
-    for mode in ('icons', 'game'):
+    pages = {'game': '游戏', 'general': '常规'}
+    for mode in (sys.argv[2:] or ('icons', 'game', 'general')):
         folder = run / mode / 'Grancypher/Profiles/Layout'
         folder.mkdir(parents=True)
         settings_file = folder / 'settings.json'
@@ -33,7 +34,7 @@ def main():
         }), encoding='utf-8')
         env = {k: v for k, v in os.environ.items() if not k.startswith('GRANCYPHER_')}
         env['LOCALAPPDATA'] = str(run / mode)
-        env['GRANCYPHER_OPEN_ICON_MANAGER' if mode == 'icons' else 'GRANCYPHER_SETTINGS_PAGE'] = '1' if mode == 'icons' else '游戏'
+        env['GRANCYPHER_OPEN_ICON_MANAGER' if mode == 'icons' else 'GRANCYPHER_SETTINGS_PAGE'] = '1' if mode == 'icons' else pages[mode]
         process = subprocess.Popen([str(binary), '--profile', 'Layout'], cwd=run,
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW)
@@ -66,10 +67,24 @@ def main():
                 time.sleep(.3)
                 capture_composed(target).save(run / 'icons-small.png')
                 post_close(target)
+            elif mode == 'general':
+                listing = ui()
+                assert '伪装进程名为 chrome.exe' in listing
+                assert '适用于进程加速模式的加速器，重启后生效。' in listing
+                for label in ('禁用元素拖动', '禁用网页右键菜单'):
+                    assert label in listing
+                assert '自动裁切游戏画面' not in listing
+                capture_composed(target).save(run / 'general.png')
+                ui('invoke', '取消')
             else:
                 listing = ui()
-                assert '自动裁切游戏画面' not in listing
-                assert '适用于进程加速模式的加速器，重启后生效。' in listing
+                assert '自动裁切游戏画面' in listing
+                for label in ('启用自动裁切', '布局初始化或变化', '切换游戏 Size 档位',
+                              '拖动调整窗口宽度后', '关闭分屏的一侧后'):
+                    assert label in listing
+                for label in ('伪装进程名为 chrome.exe', '禁用元素拖动', '隐藏页面滚动条',
+                              '高分辨率优化'):
+                    assert label not in listing
                 assert '页面加载后自动裁切' not in listing
                 capture_composed(target).save(run / 'game.png')
                 ui('invoke', '取消')
@@ -78,7 +93,7 @@ def main():
         finally:
             if process.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
-    print('PASS: icon visibility/order persisted, compact layout and game text verified')
+    print('PASS: icon visibility/order persisted, compact layout and page grouping verified')
     print('Artifacts:', run)
 
 

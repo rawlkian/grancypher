@@ -538,6 +538,7 @@ struct PopupWindowHost {
   std::function<void(HWND, int browser_id)> show;
   std::function<void(HWND, const std::string& title)> set_title;
   std::function<void(HWND)> destroy;
+  std::function<std::string(const std::string& url)> extension_style_script;
   std::function<void(HWND)> loaded;
   // 几何记忆的读写。|key| 是弹窗身份（见 popup_window.cc 的 PopupGeometryKey），
   // 为空表示这一类窗口不记（非扩展页面）。restore 没命中时原样返回 |requested|。

@@ -34,6 +34,7 @@
 #include <ElaToggleSwitch.h>
 
 #include "grancypher/core/update_check.h"
+#include "grancypher/host/changelog_window.h"
 #include "grancypher/host/host_log.h"
 #include "grancypher/host/native_backdrop_probe.h"
 #include "grancypher/host/ui_localization.h"
@@ -395,11 +396,13 @@ void AboutWindow::BuildUi() {
   check_button_ = new AutoWidthButton(Utf8("检查更新"), update_row);
   install_button_ = new AutoWidthButton(Utf8("下载并更新"), update_row);
   cancel_button_ = new AutoWidthButton(Utf8("取消"), update_row);
+  changelog_button_ = new AutoWidthButton(Tr("更新日志"), update_row);
   // ElaPushButton 的默认最小宽度按四个字算，「下载并更新」会被截掉最后一字。
   install_button_->setMinimumWidth(96);
   cancel_button_->setMinimumWidth(64);
   install_button_->hide();
   cancel_button_->hide();
+  button_row->addWidget(changelog_button_);
   button_row->addStretch(1);
   button_row->addWidget(check_button_);
   button_row->addWidget(install_button_);
@@ -436,6 +439,8 @@ void AboutWindow::BuildUi() {
 
   QObject::connect(check_button_, &QAbstractButton::clicked, this,
                    [this] { CheckForUpdates(); });
+  QObject::connect(changelog_button_, &QAbstractButton::clicked, this,
+                   [this] { ShowChangelogWindow(this, false); });
   QObject::connect(install_button_, &QAbstractButton::clicked, this,
                    [this] { BeginDownload(); });
   QObject::connect(cancel_button_, &QAbstractButton::clicked, this,

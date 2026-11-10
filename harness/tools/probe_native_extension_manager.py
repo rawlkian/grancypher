@@ -48,7 +48,7 @@ def main():
                 extension_id = item['id']
                 evaluate(cdp, session, "location.href='chrome://extensions/?id=" + extension_id + "'")
                 wait_for(lambda: evaluate(cdp, session,
-                    "!!document.querySelector('extensions-manager')?.shadowRoot?.querySelector('extensions-toolbar')?.shadowRoot?.querySelector('#grancypherEdgeStore')"))
+                    "!!document.querySelector('extensions-manager')?.shadowRoot?.querySelector('extensions-toolbar')?.shadowRoot?.querySelector('#grancypherChromeStore')"))
                 toolbar = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot"
                 assert evaluate(cdp, session, toolbar + ".querySelector('#grancypherChromeStore').getBoundingClientRect().height > 0"), 'store toolbar hidden'
                 assert evaluate(cdp, session, toolbar + ".querySelector('cr-toolbar').querySelector('[data-grancypher-logo]').naturalWidth > 0"), 'brand logo missing'

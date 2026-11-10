@@ -142,6 +142,12 @@ inline void RebuildDwmBackdrop(HWND hwnd) {
 
 // 参与统一表面模型的外壳窗口：主窗口、设置、书签管理器、关于。
 // 悬浮书签栏 / 地址栏 / 菜单是独立形状的轻量弹层，不挂系统材质。
+inline bool HasShellChromeWindowType(QWidget* window) {
+  const auto type = window->windowType();
+  return type == Qt::Window || type == Qt::Dialog ||
+         (type == Qt::Tool && window->property("GrancypherShellWindow").toBool());
+}
+
 inline bool IsShellWindow(QWidget* window) {
   if (window == nullptr || !window->isWindow()) {
     return false;
@@ -149,8 +155,7 @@ inline bool IsShellWindow(QWidget* window) {
   if (!window->property("GrancypherShellWindow").toBool()) {
     return false;
   }
-  const auto type = window->windowType();
-  if (type != Qt::Window && type != Qt::Dialog) {
+  if (!HasShellChromeWindowType(window)) {
     return false;
   }
   return !window->windowFlags().testFlag(Qt::FramelessWindowHint);
@@ -178,8 +183,7 @@ class WindowChromeObserver : public QObject {
  private:
   void Queue(QWidget* widget) {
     if (!widget || !widget->isWindow() || !widget->isVisible()) return;
-    const auto type = widget->windowType();
-    if (type != Qt::Window && type != Qt::Dialog) return;
+    if (!HasShellChromeWindowType(widget)) return;
     QTimer::singleShot(0, widget, [widget] {
       if (!widget->isVisible()) return;
       ApplyWindowChrome(widget);

@@ -94,6 +94,11 @@ std::vector<std::string> BuildKernelSwitches(const AppSettings& settings,
     list.Add("--silent-debugger-extension-api");
   }
 
+#if defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
+  // 对照版：回退到 WebView2 的图形路径——外壳一条图形开关都不加，后端、
+  // 适配器、高性能偏好全部交给内核自己判断。旧版 WebView2 从不要求用户
+  // 选显卡，A 卡上的卡顿正是因为外壳替内核做了本来不该做的选择。
+#else
   // Disabling acceleration takes precedence over the saved GPU backend.
   // Keep that preference so re-enabling acceleration restores the selection.
   if (!settings.hardware_acceleration_enabled) {
@@ -109,6 +114,7 @@ std::vector<std::string> BuildKernelSwitches(const AppSettings& settings,
       settings.prefer_high_performance_gpu) {
     list.Add("--force-high-performance-gpu");
   }
+#endif
 
   // 代理三模式。系统模式不加任何开关，交给内核读系统代理设置；
   // 手动/PAC 的地址不合法时同样不传开关，而不是传一个 Chromium 会报错的值。

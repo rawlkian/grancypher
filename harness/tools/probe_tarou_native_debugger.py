@@ -385,6 +385,7 @@ def main() -> int:
 
     env = dict(os.environ)
     env["GRANCYPHER_DISABLE_GPU"] = "1"
+    env["GRANCYPHER_NO_CHANGELOG"] = "1"
     for stale in (host_log_path(), os.path.join(PROFILE_DIR, "cef_internal.log")):
         if os.path.exists(stale):
             os.remove(stale)

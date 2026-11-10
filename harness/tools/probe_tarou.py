@@ -266,6 +266,7 @@ def main() -> int:
 
     env = dict(os.environ)
     env["GRANCYPHER_DISABLE_GPU"] = "1"
+    env["GRANCYPHER_NO_CHANGELOG"] = "1"
     log("启动外壳（--profile {}）".format(PROFILE))
     proc = subprocess.Popen([EXE, "--profile", PROFILE], cwd=ROOT, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

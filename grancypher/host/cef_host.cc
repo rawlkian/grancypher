@@ -944,6 +944,11 @@ class PopupClient : public CefClient,
       g_popup_window_host.loaded(host_window_);
     if (!frame || !frame->IsMain() ||
         frame->GetURL().ToString().rfind("chrome-extension://", 0) != 0) return;
+    if (host_window_ && g_popup_window_host.extension_style_script) {
+      const std::string script =
+          g_popup_window_host.extension_style_script(frame->GetURL().ToString());
+      if (!script.empty()) frame->ExecuteJavaScript(script, frame->GetURL(), 0);
+    }
     // Match the extension's declared color scheme when its canvas is transparent.
     // Low specificity lets authored root/body backgrounds take precedence.
     frame->ExecuteJavaScript(R"js((() => {
@@ -1343,7 +1348,7 @@ class HostClient : public CefClient,
       }
       const CefWindowHandle handle = browser->GetHost()->GetWindowHandle();
       g_secondary_window = handle;
-      // 静音和主窗格同一份设置；导航不丢，但 browser 重建会回到默认值。
+      // 新建的副窗格继承游戏窗口的静音设置。
       browser->GetHost()->SetAudioMuted(g_audio_muted);
       // 副窗格也要 window.cefQuery，页面输入框焦点等消息靠它传递；尺寸
       // 上报同样转给观察者，由观察者按窗格号配对（A12）。
@@ -1370,9 +1375,7 @@ class HostClient : public CefClient,
 
     g_browser = browser;
 
-    // 静音是 browser 级状态，导航不会丢；但 browser 重建（例如换 process）
-    // 会回到默认值，所以每次创建都按宿主期望补一次。只作用于主 browser，
-    // 扩展 popup 是工具界面，跟着静音没有意义。
+    // 新建的游戏窗格继承静音设置，扩展弹窗保留自己的音频。
     if (!browser->IsPopup()) {
       browser->GetHost()->SetAudioMuted(g_audio_muted);
       LogLine(std::string("游戏窗口静音已应用：") +
@@ -1724,6 +1727,16 @@ class HostClient : public CefClient,
           browser, frame, source_process, message);
     }
     return false;
+  }
+
+  void OnLoadStart(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefFrame> frame,
+                   TransitionType /*transition_type*/) override {
+    if (g_audio_muted && frame && frame->IsMain() && !browser->IsPopup()) {
+      // Chrome reapplies the site's sound setting when the primary page
+      // changes. Restore the shell's mute after the new document commits.
+      browser->GetHost()->SetAudioMuted(true);
+    }
   }
 
   void OnLoadEnd(CefRefPtr<CefBrowser> browser,
@@ -2118,6 +2131,7 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       command_line->AppendSwitchWithValue(CefString(body.substr(0, equals)),
                                           CefString(body.substr(equals + 1)));
     }
+#if !defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
     if (!config_.disable_gpu && !config_.graphics_adapter_id.empty()) {
       bool found = false;
       for (const auto& adapter : EnumerateGpuAdapters()) {
@@ -2129,6 +2143,7 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       }
       if (!found) LogLine("指定显卡已不可用，CEF 回退到自动选择");
     }
+#endif
     // Match the legacy WebView2 FluentOverlay setting with Chromium's native
     // overlay path. Keep other requested features when adding this feature.
     std::string features = command_line->GetSwitchValue("enable-features").ToString();

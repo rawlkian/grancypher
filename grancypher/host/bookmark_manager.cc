@@ -40,7 +40,7 @@
 #include <QtWidgets/QVBoxLayout>
 
 #include <ElaCheckBox.h>
-#include "grancypher/host/popup_combo_box.h"
+#include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaScrollArea.h>
@@ -566,7 +566,7 @@ void BookmarkManagerWindow::BuildUi() {
   auto* folder_layout = new QHBoxLayout(folder_row);
   folder_layout->setContentsMargins(0, 0, 0, 0);
   folder_layout->setSpacing(10);
-  folder_combo_ = new PopupComboBox(folder_row);
+  folder_combo_ = new ElaComboBox(folder_row);
   sidebar_check_ = new ElaCheckBox(QString::fromUtf8("显示在侧边栏"), folder_row);
   folder_layout->addWidget(folder_combo_, 1);
   form->addRow(label("文件夹"), folder_row);

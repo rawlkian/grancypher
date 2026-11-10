@@ -15,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmapCache>
 #include <QUrl>
 
 #include <ElaTheme.h>
@@ -117,6 +118,31 @@ QRectF SquareIn(const QRectF& rect) {
   const double side = std::min(rect.width(), rect.height());
   return QRectF(rect.center().x() - side / 2.0,
                 rect.center().y() - side / 2.0, side, side);
+}
+
+QPixmap TrimTransparentPadding(const QPixmap& pixmap) {
+  if (!pixmap.hasAlphaChannel()) {
+    return pixmap;
+  }
+  const QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
+  int left = image.width();
+  int top = image.height();
+  int right = -1;
+  int bottom = -1;
+  for (int y = 0; y < image.height(); ++y) {
+    const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+    for (int x = 0; x < image.width(); ++x) {
+      if (qAlpha(row[x]) != 0) {
+        left = std::min(left, x);
+        top = std::min(top, y);
+        right = std::max(right, x);
+        bottom = y;
+      }
+    }
+  }
+  const QRect bounds(QPoint(left, top), QPoint(right, bottom));
+  return bounds.isValid() && bounds != pixmap.rect() ? pixmap.copy(bounds)
+                                                     : pixmap;
 }
 
 QFont IconFont(double pixel_size) {
@@ -275,7 +301,7 @@ BookmarkIconCache::BookmarkIconCache()
         if (reply->error() == QNetworkReply::NoError) {
           QPixmap pixmap;
           if (pixmap.loadFromData(reply->readAll())) {
-            images_[key] = pixmap;
+            images_[key] = TrimTransparentPadding(pixmap);
             NotifyObservers();
           } else {
             failed_.insert(key);
@@ -349,6 +375,7 @@ QPixmap BookmarkIconCache::SourcePixmap(const std::string& source) {
     LogApp("书签图标读取失败: " + path.toStdString());
     return QPixmap();
   }
+  pixmap = TrimTransparentPadding(pixmap);
   images_[source] = pixmap;
   return pixmap;
 }
@@ -381,12 +408,30 @@ void BookmarkIconCache::Paint(QPainter* painter, const QRectF& rect,
     const QPixmap pixmap = SourcePixmap(bookmark.icon_source);
     if (!pixmap.isNull()) {
       const QRectF box = SquareIn(rect);
-      const QSizeF size = QSizeF(pixmap.size()).scaled(box.size(), Qt::KeepAspectRatio);
-      QRectF target(QPointF(), size);
-      target.moveCenter(box.center());
+      const QTransform transform = painter->deviceTransform();
+      const QRectF device_box = transform.mapRect(box);
+      const QSizeF fitted = QSizeF(pixmap.size()).scaled(
+          device_box.size(), Qt::KeepAspectRatio);
+      const QSize size(std::max(1, qRound(fitted.width())),
+                       std::max(1, qRound(fitted.height())));
+      const QString key = QStringLiteral("grancypher.bookmark.%1.%2x%3")
+                              .arg(pixmap.cacheKey())
+                              .arg(size.width())
+                              .arg(size.height());
+      QPixmap scaled;
+      if (!QPixmapCache::find(key, &scaled)) {
+        scaled = pixmap.scaled(size, Qt::IgnoreAspectRatio,
+                               Qt::SmoothTransformation);
+        QPixmapCache::insert(key, scaled);
+      }
+      const QPointF center = device_box.center();
+      const QRectF device_target(qRound(center.x() - size.width() / 2.0),
+                                 qRound(center.y() - size.height() / 2.0),
+                                 size.width(), size.height());
+      const QRectF target = transform.inverted().mapRect(device_target);
       painter->save();
       painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-      painter->drawPixmap(target, pixmap, QRectF(pixmap.rect()));
+      painter->drawPixmap(target, scaled, QRectF(scaled.rect()));
       painter->restore();
       return;
     }

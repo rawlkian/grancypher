@@ -236,6 +236,10 @@ std::string JoinIds(const std::vector<std::string>& ids) {
 // 适配的 id 沿用旧版的 `fit`，导入旧配置时才能对上同一个按钮。
 const std::vector<SidebarItemInfo>& SidebarItemCatalog() {
   static const std::vector<SidebarItemInfo> catalog = {
+      {kBookmarkMenuIconId, "书签菜单", SidebarSection::kBookmarks,
+       ElaIconType::BookBookmark},
+      {kAddBookmarkIconId, "收藏当前页面", SidebarSection::kBookmarks,
+       ElaIconType::Star},
       {"navigation:back", "后退", SidebarSection::kNavigation,
        ElaIconType::ArrowLeft},
       {"navigation:forward", "前进", SidebarSection::kNavigation,
@@ -477,7 +481,7 @@ class NavRail::Divider : public QWidget {
              " global_y=" +
              std::to_string(event->globalPosition().toPoint().y()));
     }
-    if (locked_ || event->button() != Qt::LeftButton) {
+    if (locked_ || owner_->drag_button_ || event->button() != Qt::LeftButton) {
       event->ignore();
       return;
     }
@@ -489,7 +493,7 @@ class NavRail::Divider : public QWidget {
   }
 
   void mouseMoveEvent(QMouseEvent* event) override {
-    if (!dragging_) {
+    if (!dragging_ || !(event->buttons() & Qt::LeftButton)) {
       event->ignore();
       return;
     }
@@ -775,8 +779,8 @@ void NavRail::ApplyButtonOrder() {
 // 工具段高度装不下这么多按钮时，把靠后的收进「更多」菜单。
 //
 // 容量公式与旧版一致：可用高度除以「按钮 + 间距」，并给「更多」按钮
-// 预留一个位置。返回是否改变了可见性，Relayout 据此决定要不要重算。
-bool NavRail::ApplyOverflow(int capacity) {
+// 预留一个位置。分区高度在收纳完成后按实际可见的按钮计算。
+void NavRail::ApplyOverflow(int capacity) {
   // 不能叫 slots —— Qt 的 Q_SLOTS 宏会把 `int slots = ...` 展开坏掉。
   const int room = std::max(0, capacity - 1);  // 1 个位置留给「更多」
   std::vector<std::string> next_overflow;
@@ -799,12 +803,11 @@ bool NavRail::ApplyOverflow(int capacity) {
     }
   }
   if (next_overflow == overflow_tools_) {
-    return false;
+    return;
   }
   overflow_tools_ = std::move(next_overflow);
   LogApp("侧栏工具溢出（容量 " + std::to_string(capacity) + "）: " +
          JoinIds(overflow_tools_));
-  return true;
 }
 
 std::vector<std::string> NavRail::OverflowToolIds() const {
@@ -933,33 +936,45 @@ bool NavRail::eventFilter(QObject* watched, QEvent* event) {
       drag_button_active_ = true;
     }
     const QPoint global = mouse->globalPosition().toPoint();
-    RailButton* target = ButtonAtGlobal(global);
-    bool after = false;
-    if (target != nullptr && target != drag_button_ &&
-        target->section == drag_button_->section) {
-      const QPoint local = mapFromGlobal(global);
-      const QRect rect(target->button->mapTo(this, QPoint(0, 0)),
-                       target->button->size());
-      // 和旧版 SidebarLayoutPolicy.InsertAfter 一致：只有拖到**第一个**
-      // 可见按钮上时才分上下半区，其余按钮一律插到它后面。这不是随手
-      // 写的近似——旧版 XAML 的 DragOver 就是这么算的。
-      bool first_visible = true;
-      const std::vector<std::string>& visible_order =
-          target->section == SidebarSection::kNavigation ? navigation_order_
-                                                         : tool_order_;
-      for (const std::string& id : visible_order) {
-        RailButton* candidate = FindButton(id);
-        if (candidate == nullptr || candidate->section != target->section ||
-            candidate->button == nullptr || !candidate->button->isVisible()) {
-          continue;
-        }
-        first_visible = candidate == target;
+    const SidebarSection section = drag_button_->section;
+    const auto& order = section == SidebarSection::kNavigation
+                            ? navigation_order_ : tool_order_;
+    RailButton* first = nullptr;
+    for (const auto& id : order) {
+      auto* candidate = FindButton(id);
+      if (candidate && candidate->section == section && candidate->button &&
+          candidate->button->isVisible()) {
+        first = candidate;
         break;
       }
-      after = !first_visible || local.y() >= rect.height() / 2;
+    }
+
+    RailButton* target = ButtonAtGlobal(global);
+    bool after = false;
+    if (target && target->section == section) {
+      after = target != first ||
+              target->button->mapFromGlobal(global).y() >= target->button->height() / 2;
     } else {
       target = nullptr;
+      if (first) {
+        // The gap and divider directly above this section are also a drop
+        // target. A drag starting on the divider still resizes the sections.
+        const QPoint local = mapFromGlobal(global);
+        const int first_y = first->button->mapTo(this, QPoint()).y();
+        int top = SectionFor(section)->y();
+        for (const auto* divider : dividers_) {
+          if (divider && divider->isVisible() && divider->lower_key() == section) {
+            top = divider->y();
+            break;
+          }
+        }
+        if (local.x() >= 0 && local.x() < width() &&
+            local.y() >= top && local.y() < first_y) {
+          target = first;
+        }
+      }
     }
+    if (target == drag_button_) target = nullptr;
     if (target != drop_target_ || after != drop_after_) {
       drop_target_ = target;
       drop_after_ = after;
@@ -982,8 +997,8 @@ bool NavRail::eventFilter(QObject* watched, QEvent* event) {
     drop_target_ = nullptr;
     drop_after_ = false;
     update();
-    if (active && target != nullptr) {
-      MoveItem(source->section, source->id, target->id, after);
+    if (active) {
+      if (target) MoveItem(source->section, source->id, target->id, after);
       // 这次松开是「放下」而不是「点击」：吞掉事件，并手动清掉 QPushButton
       // 的按压态（正常复位走的就是松开事件，这里不让它走）。
       button->setDown(false);
@@ -1100,20 +1115,15 @@ void NavRail::Relayout() {
   const int available =
       std::max(0, height() - margin * 2 - divider_height * gaps);
 
-  auto measure = [&]() {
-    std::vector<double> weights;
-    std::vector<int> minimums;
-    weights.reserve(visible.size());
-    minimums.reserve(visible.size());
-    for (const Section* section : visible) {
-      const auto found = weights_.find(section->which());
-      weights.push_back(found == weights_.end() ? 1.0 : found->second);
-      minimums.push_back(section->ContentHeight());
-    }
-    return Distribute(weights, minimums, available);
-  };
-
-  std::vector<int> heights = measure();
+  std::vector<double> weights;
+  weights.reserve(visible.size());
+  double total_weight = 0.0;
+  for (const auto* section : visible) {
+    const auto found = weights_.find(section->which());
+    const double weight = found == weights_.end() ? 1.0 : found->second;
+    weights.push_back(weight);
+    total_weight += weight;
+  }
 
   // 工具段装不下时收进「更多」。容量按**权重分到的理想高度**算，不按
   // Distribute 之后的高度：后者保证每段不小于内容高度，按钮越多段越高，
@@ -1123,29 +1133,24 @@ void NavRail::Relayout() {
     if (visible[index]->which() != SidebarSection::kTools) {
       continue;
     }
-    double total_weight = 0.0;
-    double tools_weight = 0.0;
-    for (const Section* section : visible) {
-      const auto found = weights_.find(section->which());
-      const double weight = found == weights_.end() ? 1.0 : found->second;
-      total_weight += weight;
-      if (section->which() == SidebarSection::kTools) {
-        tools_weight = weight;
-      }
-    }
     const double ideal = total_weight > 0.0
-                             ? available * tools_weight / total_weight
-                             : heights[index];
+                             ? available * weights[index] / total_weight
+                             : available / static_cast<int>(visible.size());
     const int button = Scaled(kBaseButton);
     const int spacing = Scaled(kBaseSpacing);
     const int capacity =
         std::max(1, (static_cast<int>(ideal) - margin * 2 + spacing) /
                         (button + spacing));
-    if (ApplyOverflow(capacity)) {
-      heights = measure();
-    }
+    ApplyOverflow(capacity);
     break;
   }
+
+  // Reordering temporarily exposes overflow buttons. Even when the overflow
+  // list itself is unchanged, use the visibility after ApplyOverflow.
+  std::vector<int> minimums;
+  minimums.reserve(visible.size());
+  for (const auto* section : visible) minimums.push_back(section->ContentHeight());
+  const std::vector<int> heights = Distribute(weights, minimums, available);
 
   // 排查用：GRANCYPHER_LOG_SIDEBAR=1 时把每段和分隔条的实际位置打进日志。
   // 位置换算成**窗口客户区坐标**，因为模拟拖动时 PostMessage 的 lParam 就是
@@ -1274,9 +1279,9 @@ void NavRail::Relayout() {
   if (!drag_test.empty() && !drag_test_done && isVisible()) {
     drag_test_done = true;
     QTimer::singleShot(0, this, [this] {
-      const size_t split = drag_test.find_first_of("<>");
+      const size_t split = drag_test.find_first_of("<>^");
       if (split == std::string::npos) {
-        LogApp("侧栏拖动自检 参数应为 source>target 或 source<target");
+        LogApp("侧栏拖动自检 参数应为 source>target、source<target 或 source^target");
         return;
       }
       const std::string source_id = drag_test.substr(0, split);
@@ -1290,9 +1295,18 @@ void NavRail::Relayout() {
       }
       const QPoint from =
           source->button->mapToGlobal(source->button->rect().center());
-      const QPoint to = target->button->mapToGlobal(QPoint(
+      QPoint to = target->button->mapToGlobal(QPoint(
           target->button->width() / 2,
           after ? target->button->height() - 2 : 2));
+      if (drag_test[split] == '^') {
+        for (const auto* divider : dividers_) {
+          if (divider && divider->isVisible() &&
+              divider->lower_key() == target->section) {
+            to = divider->mapToGlobal(divider->rect().center());
+            break;
+          }
+        }
+      }
       QMouseEvent press(QEvent::MouseButtonPress,
                         source->button->mapFromGlobal(from), from,
                         Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);

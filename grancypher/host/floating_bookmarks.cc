@@ -53,7 +53,7 @@ namespace {
 // 旧版 FloatingBookmarkWindow 的基准尺寸（scale = 1）。
 constexpr double kRowHeight = 28;
 constexpr double kHandleHeight = 12;
-constexpr double kIconSize = 16;
+constexpr double kIconSize = 20;
 constexpr double kCorner = 4;
 constexpr double kSurfaceRadius = 8;
 constexpr double kResizeGrip = 10;

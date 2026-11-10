@@ -80,12 +80,8 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
   const toolbar = manager.shadowRoot.querySelector('extensions-toolbar')?.shadowRoot;
   const strip = toolbar?.querySelector('#buttonStrip');
   if(strip && !strip.querySelector('#grancypherChromeStore')) {
-   for (const [id,title,url] of [
-    ['grancypherChromeStore','打开 Chrome 应用商店','https://chromewebstore.google.com/'],
-    ['grancypherEdgeStore','打开 Edge 应用商店','https://microsoftedge.microsoft.com/addons/']]) {
-    const button=document.createElement('cr-button');button.id=id;button.textContent=title;
-    button.addEventListener('click',()=>window.open(url,'_blank'));strip.append(button);
-   }
+   const button=document.createElement('cr-button');button.id='grancypherChromeStore';button.textContent='打开 Chrome 应用商店';
+   button.addEventListener('click',()=>window.open('https://chromewebstore.google.com/','_blank'));strip.append(button);
   }
   const chromeToolbar=toolbar?.querySelector('cr-toolbar');
   if(chromeToolbar && !chromeToolbar.querySelector('[data-grancypher-logo]')) {

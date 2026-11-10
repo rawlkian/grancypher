@@ -37,10 +37,13 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPaintEvent>
 #include <QtWidgets/QAbstractButton>
+#include <QtCore/QPropertyAnimation>
+#include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtGui/QConicalGradient>
 #include <QtWidgets/QCheckBox>
+#include <QtGui/QImageReader>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QFrame>
 #include <QtWidgets/QGridLayout>
@@ -64,8 +67,8 @@
 // 变成宏。这里只用 SetWindowPos 切 z-order。
 #include <windows.h>
 
-#include "grancypher/host/popup_combo_box.h"
 #include <ElaCheckBox.h>
+#include <ElaComboBox.h>
 #include <ElaFluentIcon.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
@@ -258,16 +261,75 @@ QString WrapFriendlyPath(const QString& path) {
   return out;
 }
 
-// 设置项卡片。比 ElaScrollPageArea 薄——那个固定 75 高，一行一个卡片，
-// 十来个设置就像铺了一地扑克牌。这里一张卡片装一节，行间只画发丝线。
-//
-// 卡片本身带一层渐变和内高光（见 ui_surface.h），再挂一条很淡的投影，
-// 让它从窗口底色上「浮」起来一点。纯色卡片在大片同色背景上会糊成一块。
+class SettingsScrollArea : public ElaScrollArea {
+ public:
+  explicit SettingsScrollArea(QWidget* parent)
+      : ElaScrollArea(parent), wheel_scroll_(verticalScrollBar(), "value") {
+    wheel_scroll_.setDuration(140);
+    wheel_scroll_.setEasingCurve(QEasingCurve::OutCubic);
+    auto* bar = verticalScrollBar();
+    connect(bar, &QScrollBar::sliderPressed, &wheel_scroll_, &QPropertyAnimation::stop);
+    connect(bar, &QScrollBar::actionTriggered, &wheel_scroll_, &QPropertyAnimation::stop);
+    connect(bar, &QScrollBar::rangeChanged, &wheel_scroll_, &QPropertyAnimation::stop);
+    bar->installEventFilter(this);
+  }
+
+ protected:
+  void wheelEvent(QWheelEvent* event) override {
+    if (!ScrollVertically(event)) ElaScrollArea::wheelEvent(event);
+  }
+
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (watched == verticalScrollBar() && event->type() == QEvent::Wheel &&
+        ScrollVertically(static_cast<QWheelEvent*>(event))) {
+      return true;
+    }
+    return ElaScrollArea::eventFilter(watched, event);
+  }
+
+ private:
+  bool ScrollVertically(QWheelEvent* event) {
+    auto* bar = verticalScrollBar();
+    const int pixels = event->pixelDelta().y();
+    const int angle = event->angleDelta().y();
+    if ((pixels == 0 && angle == 0) ||
+        event->modifiers().testFlag(Qt::ShiftModifier) ||
+        event->modifiers().testFlag(Qt::ControlModifier)) {
+      wheel_scroll_.stop();
+      return false;
+    }
+    if (pixels != 0) {
+      wheel_scroll_.stop();
+      bar->setValue(bar->value() - pixels);
+    } else {
+      const int distance = qRound(angle / 120.0 * QApplication::wheelScrollLines() *
+                                 bar->singleStep());
+      int origin = bar->value();
+      if (wheel_scroll_.state() == QAbstractAnimation::Running) {
+        const int pending = wheel_scroll_.endValue().toInt();
+        if ((pending - origin) * static_cast<double>(distance) < 0) origin = pending;
+      }
+      const int target = std::clamp(origin - distance, bar->minimum(), bar->maximum());
+      wheel_scroll_.stop();
+      if (target != bar->value()) {
+        wheel_scroll_.setStartValue(bar->value());
+        wheel_scroll_.setEndValue(target);
+        wheel_scroll_.start();
+      }
+    }
+    event->accept();
+    return true;
+  }
+
+  QPropertyAnimation wheel_scroll_;
+};
+
+// Settings cards use a gradient and outline. Avoid a graphics effect on the
+// whole subtree: scrolling would repaint its controls into a blurred pixmap.
 class SettingsCard : public QWidget {
  public:
   explicit SettingsCard(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_StyledBackground, false);
-    ui::AttachCardShadow(this);
     QObject::connect(eTheme, &ElaTheme::themeModeChanged, this,
                      [this](ElaThemeType::ThemeMode) { update(); });
   }
@@ -276,9 +338,6 @@ class SettingsCard : public QWidget {
   void paintEvent(QPaintEvent*) override {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    // 底部多留 2px 给投影，右侧同理，避免圆角贴边被裁掉。
-    // 第三参传 this：挂了投影后 painter 画的是中间 pixmap，材质状态
-    // 只能从控件本身查。
     ui::PaintCard(painter, QRectF(rect()).adjusted(1, 1, -1, -2), 10, this);
   }
 };
@@ -613,7 +672,7 @@ SettingsDialog::SettingsDialog(AppSettings* settings,
     page_built_.push_back(false);
 
     // 外层再套一层滚动区：设置项比对话框高的时候要能滚。
-    auto* scroll = new ElaScrollArea(pages_);
+    auto* scroll = new SettingsScrollArea(pages_);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(parts.page);
@@ -1085,7 +1144,7 @@ ElaComboBox* SettingsDialog::AddCombo(QVBoxLayout* column,
   // 必须一开始就挂到对话框上。ElaComboBox 内部会造一个 Qt::Popup
   // 容器，无父构造时它是**顶层窗口**——对话框还没 exec() 就会先闪出
   // 几个小弹窗。给父控件之后容器从属在对话框下，不再独立出现。
-  auto* combo = new PopupComboBox(this);
+  auto* combo = new ElaComboBox(this);
   // 读屏软件要能说出这个控件是哪一项；和 AddToggle 一样用本地化后的标题。
   combo->setAccessibleName(grancypher::Tr(title.toUtf8().constData()));
   combo->addItems(names);
@@ -1310,6 +1369,19 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("启动时检查更新"),
             QString::fromUtf8("有新版本时在菜单里提示，不自动下载。"),
             &settings_->check_for_updates_on_startup);
+
+  AddSection(column, QString::fromUtf8("交互"));
+  AddToggle(column, QString::fromUtf8("禁用元素拖动"), QString(),
+            &settings_->element_dragging_enabled, /*restart=*/false, {},
+            /*inverted=*/true);
+  AddToggle(column, QString::fromUtf8("禁用网页右键菜单"), QString(),
+            &settings_->context_menus_disabled);
+
+  AddSection(column, QString::fromUtf8("兼容"));
+  AddToggle(column, QString::fromUtf8("伪装进程名为 chrome.exe"),
+            QString::fromUtf8("适用于进程加速模式的加速器，重启后生效。"),
+            &settings_->disguise_process_name, /*restart=*/true);
+
   AddSection(column, Tr("欢迎引导"));
   auto* welcome = new ElaPushButton(Tr("重新打开欢迎引导"), this);
   welcome->setObjectName("reopenWelcomeButton");
@@ -1332,6 +1404,12 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
              Tr("弹窗会记住上次的大小和位置；更改默认打开方式后，下次打开太郎时生效。"));
   auto* tarou_open = AddCombo(column, Tr("默认打开方式"), QString(),
       {Tr("侧边栏"), Tr("弹出窗口")}, reinterpret_cast<int*>(&settings_->tarou_open_mode));
+  auto* tarou_side = AddCombo(column, Tr("太郎侧边栏位置"), QString(),
+      {Tr("主窗口左侧"), Tr("主窗口右侧")},
+      reinterpret_cast<int*>(&settings_->tarou_sidebar_side));
+  tarou_side->setEnabled(settings_->tarou_open_mode == TarouOpenMode::kSidebar);
+  QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged), tarou_side,
+                   [tarou_side](int mode) { tarou_side->setEnabled(mode == static_cast<int>(TarouOpenMode::kSidebar)); });
   auto* tarou_dock = AddCombo(column, Tr("太郎弹窗吸附"),
       Tr("与吸附的书签悬浮窗在同一侧时，太郎贴在书签悬浮窗外侧；分处两侧时各自贴着主窗口。"),
       {Tr("不吸附"), Tr("主窗口左侧"), Tr("主窗口右侧")},
@@ -1339,21 +1417,82 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   tarou_dock->setEnabled(settings_->tarou_open_mode == TarouOpenMode::kPopup);
   QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged), tarou_dock,
                    [tarou_dock](int mode) { tarou_dock->setEnabled(mode == static_cast<int>(TarouOpenMode::kPopup)); });
-  AddSection(column, QString::fromUtf8("画面"));
-  AddToggle(column, Tr("高分辨率优化"),
-            Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),
-            &settings_->high_dpi_optimization_enabled, true);
-  AddToggle(column, QString::fromUtf8("隐藏页面滚动条"),
-            QString(),
-            &settings_->hide_page_scrollbars, /*restart=*/false,
-            [this] { grancypher::SetScrollbarsHidden(settings_->hide_page_scrollbars); });
-
-  AddSection(column, QString::fromUtf8("交互"));
-  AddToggle(column, QString::fromUtf8("禁用元素拖动"), QString(),
-            &settings_->element_dragging_enabled, /*restart=*/false, {},
-            /*inverted=*/true);
-  AddToggle(column, QString::fromUtf8("禁用网页右键菜单"), QString(),
-            &settings_->context_menus_disabled);
+  auto* background = new QWidget(this);
+  auto* background_layout = new QHBoxLayout(background);
+  background_layout->setContentsMargins(0, 0, 0, 0);
+  auto* choose_background = new ElaPushButton(Tr("选择图片…"), background);
+  auto* clear_background = new ElaPushButton(Tr("清除"), background);
+  background_layout->addWidget(choose_background);
+  background_layout->addWidget(clear_background);
+  const auto refresh_background = [this, choose_background, clear_background] {
+    const QString path = QString::fromStdString(settings_->tarou_background_path);
+    choose_background->setText(path.isEmpty() ? Tr("选择图片…") :
+        choose_background->fontMetrics().elidedText(QFileInfo(path).fileName(),
+                                                   Qt::ElideMiddle, 140));
+    choose_background->setAccessibleName(Tr("选择图片…"));
+    choose_background->setToolTip(path);
+    clear_background->setEnabled(!path.isEmpty());
+  };
+  refresh_background();
+  QObject::connect(choose_background, &ElaPushButton::clicked, this,
+                   [this, refresh_background] {
+    const QString path = QFileDialog::getOpenFileName(
+        this, Tr("选择太郎背景图"), QString::fromStdString(settings_->tarou_background_path),
+        Tr("图片 (*.png *.jpg *.jpeg *.webp *.bmp)"));
+    if (path.isEmpty()) return;
+    if (!QImageReader(path).canRead()) {
+      QMessageBox::warning(this, Tr("选择太郎背景图"), Tr("无法读取所选图片。"));
+      return;
+    }
+    settings_->tarou_background_path = path.toStdString();
+    changed_ = true;
+    refresh_background();
+  });
+  QObject::connect(clear_background, &ElaPushButton::clicked, this,
+                   [this, refresh_background] {
+    settings_->tarou_background_path.clear();
+    changed_ = true;
+    refresh_background();
+  });
+  AddRow(column, Tr("太郎面板背景图"),
+         Tr("适用于侧边栏和弹窗。保存后重新打开太郎面板生效。"), background);
+  auto* background_mode = new ElaComboBox(this);
+  background_mode->addItems({Tr("直接替换"), Tr("叠加在黑色背景上")});
+  background_mode->setAccessibleName(Tr("太郎背景模式"));
+  background_mode->setCurrentIndex(settings_->tarou_background_overlay ? 1 : 0);
+  AddRow(column, Tr("太郎背景模式"), QString(), background_mode);
+  auto* background_opacity = AddPercent(column, Tr("太郎背景图不透明度"),
+      Tr("0% 仅显示黑色背景，100% 完全显示图片。"),
+      &settings_->tarou_background_opacity);
+  background_opacity->setEnabled(settings_->tarou_background_overlay);
+  QObject::connect(background_mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                   this, [this, background_opacity](int mode) {
+    settings_->tarou_background_overlay = mode == 1;
+    background_opacity->setEnabled(settings_->tarou_background_overlay);
+    changed_ = true;
+  });
+  AddSpin(column, Tr("太郎背景图亮度"), Tr("100% 为原图亮度。"),
+          0, 100, 5, &settings_->tarou_background_brightness);
+  AddPercent(column, Tr("太郎内容面板不透明度"),
+      Tr("调节太郎主页内容面板的底色。保存后重新打开太郎面板生效。"),
+      &settings_->tarou_card_opacity);
+  AddSection(column, Tr("自动裁切游戏画面"));
+  auto* auto_fit = AddToggle(column, Tr("启用自动裁切"), QString(),
+                             &settings_->auto_fit_game);
+  for (auto* scene : {
+           AddToggle(column, Tr("布局初始化或变化"), QString(),
+                     &settings_->auto_fit_popup_layout),
+           AddToggle(column, Tr("切换游戏 Size 档位"), QString(),
+                     &settings_->auto_fit_size_preset),
+           AddToggle(column, Tr("拖动调整窗口宽度后"), QString(),
+                     &settings_->auto_fit_after_window_resize),
+           AddToggle(column, Tr("关闭分屏的一侧后"), QString(),
+                     &settings_->auto_fit_after_split_close),
+       }) {
+    scene->setEnabled(settings_->auto_fit_game);
+    QObject::connect(auto_fit, &ElaToggleSwitch::toggled,
+                     scene, &QWidget::setEnabled);
+  }
 
   AddSection(column, QString::fromUtf8("音频"));
   // 静音是 browser 级状态，改完当场应用。设置窗口开着时游戏仍在后台跑，
@@ -1365,11 +1504,6 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
                   settings_->mute_game_windows);
               settings_->mute_game_windows = actual;
             });
-
-  AddSection(column, QString::fromUtf8("兼容"));
-  AddToggle(column, QString::fromUtf8("伪装进程名为 chrome.exe"),
-            QString::fromUtf8("适用于进程加速模式的加速器，重启后生效。"),
-            &settings_->disguise_process_name, /*restart=*/true);
 }
 
 // ===========================================================================
@@ -1458,6 +1592,15 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
       column, QString::fromUtf8("窗口不透明度"),
       QString::fromUtf8("35%–100%；低于 100% 时 Mica 与亚克力退回不透明表面。"),
       &settings_->window_opacity, {}, 35);
+
+  AddSection(column, QString::fromUtf8("画面"));
+  AddToggle(column, Tr("高分辨率优化"),
+            Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),
+            &settings_->high_dpi_optimization_enabled, true);
+  AddToggle(column, QString::fromUtf8("隐藏页面滚动条"),
+            QString(),
+            &settings_->hide_page_scrollbars, /*restart=*/false,
+            [this] { grancypher::SetScrollbarsHidden(settings_->hide_page_scrollbars); });
 
   AddSection(column, Tr("双视图"));
   AddToggle(column, Tr("新视图从左侧打开"),
@@ -1594,7 +1737,7 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
   graphics_backend->setEnabled(settings_->hardware_acceleration_enabled);
   QObject::connect(acceleration, &ElaToggleSwitch::toggled,
                    graphics_backend, &QWidget::setEnabled);
-  auto* preferred_gpu = new PopupComboBox(this);
+  auto* preferred_gpu = new ElaComboBox(this);
   preferred_gpu->setObjectName(QStringLiteral("graphicsAdapterCombo"));
   preferred_gpu->setAccessibleName(Tr("渲染显卡"));
   preferred_gpu->addItem(Tr("自动选择"), QString());
@@ -1646,7 +1789,7 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
             &settings_->memory_cache_enabled);
   {
     // AddCombo 只会把下标直接写进 int，而这里要写 32/64/128，所以自己接线。
-    auto* limit_combo = new PopupComboBox(this);
+    auto* limit_combo = new ElaComboBox(this);
     limit_combo->addItems({QString::fromUtf8("32 MiB"),
                            QString::fromUtf8("64 MiB"),
                            QString::fromUtf8("128 MiB")});
@@ -1766,7 +1909,7 @@ void SettingsDialog::ReloadShortcutRows() {
     });
 
     // 动作下拉。选项顺序与 shortcut_actions 的名称表一致，靠下标对应。
-    auto* action_combo = new PopupComboBox(row);
+    auto* action_combo = new ElaComboBox(row);
     for (const ShortcutActionOption& option : ShortcutActionOptions()) {
       action_combo->addItem(QString::fromUtf8(option.label));
     }
@@ -1786,7 +1929,7 @@ void SettingsDialog::ReloadShortcutRows() {
     layout->addWidget(binder);
 
     // 书签下拉。只在动作为 Bookmark 时显示；第 0 项是占位。
-    auto* bookmark_combo = new PopupComboBox(row);
+    auto* bookmark_combo = new ElaComboBox(row);
     bookmark_combo->addItem(QString::fromUtf8("选择书签"), QString());
     int bookmark_index = 0;
     if (store_ != nullptr) {

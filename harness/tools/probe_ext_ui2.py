@@ -125,6 +125,7 @@ def main():
     offset = len(read_log())
     env = dict(os.environ)
     env["GRANCYPHER_DISABLE_GPU"] = "1"
+    env["GRANCYPHER_NO_CHANGELOG"] = "1"
     proc = subprocess.Popen([EXE, "--profile", PROFILE], cwd=ROOT, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

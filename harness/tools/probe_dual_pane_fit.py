@@ -12,7 +12,7 @@ per-pane deficits.
 
 The host no longer fits when the page finishes loading, so the fit is kicked
 off from the page side with the same forced re-measure the host injects for a
-manual fit (__grancypherRefit(true)); it must go through the full dual-pane
+Size preset notification; it must go through the full dual-pane
 round.
 
 Uses isolated LOCALAPPDATA and working directory; never edits real profiles.
@@ -257,16 +257,17 @@ def window_tree(pid):
 
 def main():
     enable_dpi_awareness()
-    binary = ROOT / "harness/out/grancypher_qt.exe"
+    binary = Path(os.environ.get("GRANCYPHER_TEST_BINARY", str(ROOT / "harness/out/grancypher_qt.exe")))
     assert binary.exists(), "Build the Qt host first"
     run = Path(tempfile.mkdtemp(prefix="grancypher_dual_fit_"))
     server, port = start_server(run)
     profile = run / "Grancypher/Profiles/ParitySmoke"
     profile.mkdir(parents=True)
+    disabled_setting = os.environ.get("GRANCYPHER_TEST_DISABLED_FIT_SETTING")
     (profile / "settings.json").write_text(json.dumps({
         "HomeUrl": f"https://game.granbluefantasy.jp:{port}/",
         "CheckForUpdatesOnStartup": False,
-        "AutoCropGameContentOnPageLoad": True,
+        **({disabled_setting: False} if disabled_setting else {}),
         "StartInSplitView": True,
         "HidePageScrollbars": True,
         "RuntimeLogEnabled": True,
@@ -314,8 +315,17 @@ def main():
                           if "game.granbluefantasy.jp" in t.get("url", ""))
             with CDP(target["webSocketDebuggerUrl"]) as cdp:
                 result = cdp.send("Runtime.evaluate", {
-                    "expression": "window.__grancypherRefit(true)"})
+                    "expression": "window.cefQuery({request:'grancypher:game-size-changed'})"})
                 assert "exceptionDetails" not in result, result
+            if disabled_setting:
+                wait_for(lambda: "页面报告 Size 档位变化" in text())
+                time.sleep(1)
+                assert not fit_pattern.search(text()), text()
+                assert game_pane_widths(main_window(process.pid)) == pre_widths
+                close_window(process.pid)
+                assert process.wait(timeout=20) == 0
+                print(f"PASS: {disabled_setting} blocks Size preset fitting")
+                return
             match = wait_for(lambda: fit_pattern.search(text()) or None, timeout=60)
             start, end, content1, viewport1, content2, viewport2, left, right = (
                 int(group) for group in match.groups())
@@ -331,7 +341,8 @@ def main():
             assert viewport1 < content1 and viewport2 < content2, detail
             expected_growth = ((content1 - viewport1) +
                                (content2 - viewport2))
-            assert abs((end - start) - expected_growth) <= 10, detail
+            actual_growth = (sum(now_widths) - sum(pre_widths)) / window_scale(top_now)
+            assert abs(actual_growth - expected_growth) <= 10, detail
 
             # Per-pane split widths end up at the game width, not half of the
             # window delta.

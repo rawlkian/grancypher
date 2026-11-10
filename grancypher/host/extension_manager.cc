@@ -1,8 +1,10 @@
 // Copyright 2026 Grancypher. All rights reserved.
 #include "grancypher/host/extension_manager.h"
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <windows.h>
+#include <commctrl.h>
 #include <QtCore/QTimer>
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonDocument>
@@ -10,32 +12,94 @@
 #include "grancypher/host/extension_manager_skin.h"
 #include <QtCore/QEvent>
 #include <QtCore/QPointer>
+#include <QtCore/QPoint>
+#include <QtCore/QRect>
+#include <QtGui/QCloseEvent>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QMoveEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QResizeEvent>
+#include <QtGui/QScreen>
 #include <QtGui/QShowEvent>
 #include <QtWidgets/QVBoxLayout>
 #include "grancypher/core/app_settings.h"
 #include "grancypher/host/cef_host.h"
+#include "grancypher/host/host_log.h"
 #include "grancypher/host/native_backdrop_probe.h"
 #include "grancypher/host/ui_surface.h"
 #include "grancypher/host/window_opacity.h"
 
 namespace grancypher {
+namespace {
+
+constexpr int kManagerWidth = 1040;
+constexpr int kManagerHeight = 700;
+constexpr int kManagerMinWidth = 760;
+constexpr int kManagerMinHeight = 520;
+// 和网页弹窗共用 settings.json 的 TarouWindowSizes 映射：键就是这扇窗的身份。
+constexpr char kManagerGeometryKey[] = "extensions/manager";
+
+// CEF 的 browser 子窗口盖在内容区上，鼠标命中到最里面的子窗口就停了，
+// 顶层窗口收不到 WM_NCHITTEST，标题栏那边的边框判定永远走不到。离边框
+// 几像素时答 HTTRANSPARENT，让系统继续问父窗口，最终落到 ElaAppBar 的
+// HTLEFT/HTRIGHT/HTBOTTOM。网页弹窗用的是同一套办法。
+constexpr UINT_PTR kManagerEdgeSubclass = 0x47434D45;
+
+LRESULT CALLBACK ManagerEdgeHitTest(HWND window, UINT message, WPARAM wp,
+                                    LPARAM lp, UINT_PTR id, DWORD_PTR root_data);
+BOOL CALLBACK InstallManagerEdgeHitTest(HWND child, LPARAM root) {
+  SetWindowSubclass(child, ManagerEdgeHitTest, kManagerEdgeSubclass,
+                    static_cast<DWORD_PTR>(root));
+  return TRUE;
+}
+LRESULT CALLBACK ManagerEdgeHitTest(HWND window, UINT message, WPARAM wp,
+                                    LPARAM lp, UINT_PTR id, DWORD_PTR root_data) {
+  const HWND root = reinterpret_cast<HWND>(root_data);
+  if (message == WM_NCHITTEST && IsWindow(root) && !IsZoomed(root)) {
+    RECT bounds{};
+    GetWindowRect(root, &bounds);
+    const int px = static_cast<short>(LOWORD(lp));
+    const int py = static_cast<short>(HIWORD(lp));
+    const int margin = std::max(1, MulDiv(8, GetDpiForWindow(root), 96));
+    if (px >= bounds.left && px < bounds.right && py >= bounds.top &&
+        py < bounds.bottom &&
+        (px < bounds.left + margin || px >= bounds.right - margin ||
+         py >= bounds.bottom - margin))
+      return HTTRANSPARENT;
+  }
+  if (message == WM_PARENTNOTIFY && LOWORD(wp) == WM_CREATE) {
+    InstallManagerEdgeHitTest(reinterpret_cast<HWND>(lp),
+                              reinterpret_cast<LPARAM>(root));
+    EnumChildWindows(reinterpret_cast<HWND>(lp), InstallManagerEdgeHitTest,
+                     reinterpret_cast<LPARAM>(root));
+  }
+  if (message == WM_NCDESTROY) RemoveWindowSubclass(window, ManagerEdgeHitTest, id);
+  return DefSubclassProc(window, message, wp, lp);
+}
+
+}  // namespace
+
 ExtensionManagerWindow::ExtensionManagerWindow(
     AppSettings* settings, ExtensionManagerCallbacks callbacks, QWidget* parent)
     : ElaDialog(parent), settings_(settings), resolver_(std::move(callbacks.extension_id)),
-      pin_changed_(std::move(callbacks.pin_changed)) {
+      pin_changed_(std::move(callbacks.pin_changed)),
+      save_settings_(std::move(callbacks.save_settings)) {
   setWindowTitle(QString::fromUtf8("Grancypher · 扩展程序"));
   if (parent) setWindowIcon(parent->windowIcon());
   setAppBarHeight(30);
-  setWindowButtonFlags(ElaAppBarType::CloseButtonHint);
+  // 和设置窗口一样可缩放：扩展页自己会随宽度重排。
+  setWindowButtonFlags(ElaAppBarType::MinimizeButtonHint |
+                       ElaAppBarType::MaximizeButtonHint |
+                       ElaAppBarType::CloseButtonHint);
   setProperty("GrancypherCustomFrame", true);
   setProperty("GrancypherShellWindow", true);
   EnsureShellBackdrop(this);
   TrackWindowOpacity(this);
   ApplyWindowOpacity(this, settings ? settings->window_opacity : LastWindowOpacity());
-  setIsFixedSize(true);
-  setFixedSize(1040, 700);
-  if (parent) move(parent->frameGeometry().center() - rect().center());
+  setIsFixedSize(false);
+  setMinimumSize(kManagerMinWidth, kManagerMinHeight);
+  RestoreGeometry();
+  geometry_ready_ = true;
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(1, 0, 1, 1);
   viewport_ = new QWidget(this);
@@ -53,6 +117,7 @@ ExtensionManagerWindow::ExtensionManagerWindow(
 
 }
 ExtensionManagerWindow::~ExtensionManagerWindow() {
+  SaveGeometry();
   if (browser_) {
     SetAuxBrowserConsoleHandler(browser_, {});
     CloseAuxBrowser(browser_);
@@ -83,6 +148,101 @@ void ExtensionManagerWindow::showEvent(QShowEvent* event) {
   ElaDialog::showEvent(event);
   EnsureBrowser();
   SyncBrowserBounds();
+  InstallEdgeHitTest();
+  // CEF 的页面窗口可能比宿主晚一步建出来。
+  QTimer::singleShot(100, this, [this] { InstallEdgeHitTest(); });
+}
+void ExtensionManagerWindow::closeEvent(QCloseEvent* event) {
+  SaveGeometry();
+  ElaDialog::closeEvent(event);
+}
+void ExtensionManagerWindow::resizeEvent(QResizeEvent* event) {
+  ElaDialog::resizeEvent(event);
+  if (geometry_ready_) geometry_dirty_ = true;
+}
+void ExtensionManagerWindow::moveEvent(QMoveEvent* event) {
+  ElaDialog::moveEvent(event);
+  if (geometry_ready_) geometry_dirty_ = true;
+}
+void ExtensionManagerWindow::InstallEdgeHitTest() {
+  if (viewport_ == nullptr) return;
+  const HWND host = reinterpret_cast<HWND>(viewport_->winId());
+  const HWND root = reinterpret_cast<HWND>(winId());
+  SetWindowSubclass(host, ManagerEdgeHitTest, kManagerEdgeSubclass,
+                    reinterpret_cast<DWORD_PTR>(root));
+  EnumChildWindows(host, InstallManagerEdgeHitTest,
+                   reinterpret_cast<LPARAM>(root));
+}
+void ExtensionManagerWindow::RestoreGeometry() {
+  int width = kManagerWidth;
+  int height = kManagerHeight;
+  bool has_position = false;
+  QPoint position;
+  if (settings_ != nullptr) {
+    const auto found = settings_->tarou_window_sizes.find(kManagerGeometryKey);
+    if (found != settings_->tarou_window_sizes.end() &&
+        found->second.width > 0 && found->second.height > 0) {
+      width = found->second.width;
+      height = found->second.height;
+      if (found->second.x.has_value() && found->second.y.has_value()) {
+        has_position = true;
+        position = QPoint(*found->second.x, *found->second.y);
+      }
+    }
+  }
+  // 记下的位置必须还抓得住（副屏拔掉、分辨率改了）：标题栏那条带子
+  // 落在某块屏的可用区里才认，否则回到父窗口居中。
+  QScreen* screen = nullptr;
+  if (has_position) {
+    const QRect grab(position, QSize(width, 40));
+    for (QScreen* candidate : QGuiApplication::screens()) {
+      if (candidate->availableGeometry().intersects(grab)) {
+        screen = candidate;
+        break;
+      }
+    }
+    if (screen == nullptr) has_position = false;
+  }
+  if (screen == nullptr) {
+    screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+  }
+  if (screen == nullptr) screen = QGuiApplication::primaryScreen();
+  const QRect area = screen != nullptr ? screen->availableGeometry()
+                                       : QRect(0, 0, width, height);
+  width = std::clamp(width, kManagerMinWidth, std::max(kManagerMinWidth, area.width()));
+  height = std::clamp(height, kManagerMinHeight,
+                      std::max(kManagerMinHeight, area.height()));
+  resize(width, height);
+  QPoint target;
+  if (has_position) {
+    target = position;
+  } else if (parentWidget() != nullptr) {
+    target = parentWidget()->frameGeometry().center() - rect().center();
+  } else {
+    target = area.center() - rect().center();
+  }
+  target.setX(std::clamp(target.x(), area.left(),
+                         std::max(area.left(), area.right() - width + 1)));
+  target.setY(std::clamp(target.y(), area.top(),
+                         std::max(area.top(), area.bottom() - height + 1)));
+  move(target);
+}
+void ExtensionManagerWindow::SaveGeometry() {
+  if (!geometry_dirty_ || settings_ == nullptr) return;
+  // 最大化/最小化时的 pos()/size() 不是用户摆的那个矩形。
+  const QRect rect = (isMaximized() || isMinimized()) ? normalGeometry()
+                                                      : QRect(pos(), size());
+  if (rect.width() < kManagerMinWidth || rect.height() < kManagerMinHeight) return;
+  PopupWindowSize size;
+  size.width = rect.width();
+  size.height = rect.height();
+  size.x = rect.x();
+  size.y = rect.y();
+  settings_->tarou_window_sizes[kManagerGeometryKey] = size;
+  geometry_dirty_ = false;
+  if (save_settings_ && !save_settings_(nullptr)) {
+    LogApp("扩展管理窗口：几何写入配置失败");
+  }
 }
 void ExtensionManagerWindow::EnsureBrowser() {
   if (browser_) return;

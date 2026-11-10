@@ -41,7 +41,7 @@ namespace {
 // 旧版 MainWindow 里的那一套基准尺寸（scale = 1）。
 constexpr double kRowHeight = 24;
 constexpr double kCell = 22;
-constexpr double kIcon = 16;
+constexpr double kIcon = 20;
 constexpr double kCorner = 5;
 constexpr double kIconMarginX = 1;
 constexpr double kFullMarginX = 2;

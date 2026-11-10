@@ -13,9 +13,7 @@
 // 图标、文件夹、右键菜单全部复用 bookmark_visuals / bookmark_actions，
 // 不另写一套：右键菜单项、文件夹层级和书签栏必须完全一致。
 //
-// 条目按「段高 / 行高」算容量：星标固定占第一格，书签图标从第二格往下
-// 铺；装不下的书签收进星标菜单（skip = 已显示条数）。这样书签再多也不会
-// 把书签段的最小高度顶出去，分隔条仍可拖拽。
+// 可见的书签操作排在条目前面，书签条目按剩余高度显示。
 
 #ifndef GRANCYPHER_HOST_SIDEBAR_BOOKMARKS_H_
 #define GRANCYPHER_HOST_SIDEBAR_BOOKMARKS_H_
@@ -62,6 +60,8 @@ class SidebarBookmarks : public QWidget {
   // Integrated 模式显示条目；其它模式只保留星标菜单，避免和顶部 / 底部 /
   // 悬浮书签栏重复占位。
   void SetShowItems(bool show);
+  void ApplyIconSettings(const AppSettings& settings);
+  bool HasContent() const;
   void SetDragReorderEnabled(bool enabled) { drag_reorder_enabled_ = enabled; }
 
   // 重新读 BookmarkStore。书签被改动后由 qt_main 调。
@@ -94,6 +94,7 @@ class SidebarBookmarks : public QWidget {
   int Spacing() const;
   int Radius() const;
   int RowCount() const;
+  int ActionRowCount() const;
   QRect RowRect(int index) const;
   int IndexAt(const QPoint& point) const;
   int Capacity() const;
@@ -119,6 +120,8 @@ class SidebarBookmarks : public QWidget {
   std::function<QPoint(const QRect&, int, int)> popup_anchor_;
 
   std::vector<Item> items_;
+  int menu_row_ = 0;
+  int add_row_ = 1;
   int visible_ = 0;
   int logged_visible_ = -1;
   bool show_items_ = true;

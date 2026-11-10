@@ -89,6 +89,7 @@ class AboutWindow : public QWidget {
   ElaPushButton* check_button_ = nullptr;
   ElaPushButton* install_button_ = nullptr;
   ElaPushButton* cancel_button_ = nullptr;
+  ElaPushButton* changelog_button_ = nullptr;
   ElaProgressBar* progress_ = nullptr;
   ElaText* status_ = nullptr;
   QLabel* release_link_ = nullptr;

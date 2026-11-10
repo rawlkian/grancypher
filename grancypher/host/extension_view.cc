@@ -124,7 +124,8 @@ void ExtensionView::BuildUi() {
   column->setSpacing(0);
 
   // ---- 标题栏（Qt 绘制，CEF 盖不到这里）----
-  auto* bar = new QWidget(this);
+  header_ = new QWidget(this);
+  auto* bar = header_;
   bar->setFixedHeight(kTitleHeight);
   // 底色由本控件的 paintEvent 统一画：标题栏自己不留底色，两段之间才没有
   // 一道深浅不一的接缝。
@@ -289,7 +290,8 @@ void ExtensionView::SetTabActivatedHandler(
   on_tab_activated_ = std::move(handler);
 }
 
-bool ExtensionView::Open(const QString& url, const QString& title) {
+bool ExtensionView::Open(const QString& url, const QString& title,
+                         const std::string& style_script) {
   if (url.isEmpty()) {
     return false;
   }
@@ -395,8 +397,13 @@ bool ExtensionView::Open(const QString& url, const QString& title) {
     hide();
     return false;
   }
+  if (!style_script.empty()) SetAuxBrowserStyleScript(browser_, style_script);
   LogApp("扩展视图已打开: " + url.toStdString());
   return true;
+}
+
+void ExtensionView::SetHeaderVisible(bool visible) {
+  header_->setVisible(visible);
 }
 
 void ExtensionView::CloseView() {

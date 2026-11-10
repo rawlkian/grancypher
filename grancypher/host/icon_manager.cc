@@ -167,7 +167,11 @@ void IconManagerWindow::BuildUi() {
   auto* groups = new QHBoxLayout;
   groups->setSpacing(14);
   root->addLayout(groups, 1);
-  const auto add_group = [this, groups](const QString& title, int count) {
+  auto* left_groups = new QVBoxLayout;
+  left_groups->setSpacing(14);
+  groups->addLayout(left_groups, 1);
+  const auto add_group = [this](QBoxLayout* column_layout, const QString& title,
+                                SidebarSection section, int stretch) {
     auto* card = new QFrame(this);
     card->setObjectName("IconGroupCard");
     card->setStyleSheet(GroupCardStyle(this));
@@ -179,7 +183,8 @@ void IconManagerWindow::BuildUi() {
     label->setIsBold(true);
     header->addWidget(label);
     header->addStretch();
-    auto* amount = new ElaText(QString::number(count), 12, card);
+    auto* amount = new ElaText(
+        QString::number(KnownIds(section).size()), 12, card);
     amount->setTextStyle(ElaTextType::Caption);
     header->addWidget(amount);
     box->addLayout(header);
@@ -195,12 +200,16 @@ void IconManagerWindow::BuildUi() {
     column->setAlignment(Qt::AlignTop);
     scroll->setWidget(page);
     box->addWidget(scroll, 1);
-    groups->addWidget(card, 1);
+    column_layout->addWidget(card, stretch);
     return column;
   };
 
-  navigation_rows_ = add_group(QString::fromUtf8("导航区"), static_cast<int>(KnownIds(SidebarSection::kNavigation).size()));
-  tool_rows_ = add_group(QString::fromUtf8("工具区"), static_cast<int>(KnownIds(SidebarSection::kTools).size()));
+  navigation_rows_ = add_group(left_groups, QString::fromUtf8("导航区"),
+                               SidebarSection::kNavigation, 2);
+  bookmark_rows_ = add_group(left_groups, QString::fromUtf8("书签区"),
+                             SidebarSection::kBookmarks, 1);
+  tool_rows_ = add_group(groups, QString::fromUtf8("工具区"),
+                         SidebarSection::kTools, 1);
   auto* footer = new QHBoxLayout;
   auto* status = new ElaText(QString::fromUtf8("点击保存后生效；取消或关闭将放弃本次修改。"), 11, this);
   status->setTextStyle(ElaTextType::Caption);
@@ -226,14 +235,16 @@ void IconManagerWindow::Reload() {
 }
 
 void IconManagerWindow::RebuildRows() {
-  if (navigation_rows_ == nullptr || tool_rows_ == nullptr) {
+  if (!navigation_rows_ || !bookmark_rows_ || !tool_rows_) {
     return;
   }
   ClearLayout(navigation_rows_);
+  ClearLayout(bookmark_rows_);
   ClearLayout(tool_rows_);
   rows_.clear();
 
   RebuildSection(SidebarSection::kNavigation, navigation_rows_);
+  RebuildSection(SidebarSection::kBookmarks, bookmark_rows_);
   RebuildSection(SidebarSection::kTools, tool_rows_);
   UpdateRowState();
 }

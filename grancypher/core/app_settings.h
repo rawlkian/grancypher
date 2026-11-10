@@ -220,6 +220,7 @@ struct BrowserExtensionEntry {
   F(String, GraphicsAdapterId, graphics_adapter_id, std::string())     \
   F(Bool, ChromeExtensionsEnabled, chrome_extensions_enabled, false)  \
   F(Bool, ExtensionsDeveloperMode, extensions_developer_mode, false)  \
+  F(Bool, DeveloperMode, developer_mode, false)                       \
   F(Bool, SilentDebuggerExtensionApiEnabled,                          \
     silent_debugger_extension_api_enabled, true)                      \
   F(Bool, DisguiseProcessName, disguise_process_name, false)          \

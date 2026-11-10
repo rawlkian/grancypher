@@ -226,6 +226,7 @@ TEST(KernelCommandLineTest, HardwareAccelerationOffOverridesBackend) {
   EXPECT_EQ(0u, CountWithPrefix(switches, "--use-angle="));
 
   settings.hardware_acceleration_enabled = true;
+  settings.developer_mode = true;
   switches = BuildKernelSwitches(settings, SamplePaths(), kVersion);
   EXPECT_FALSE(HasSwitch(switches, "--disable-gpu"));
   EXPECT_FALSE(HasSwitch(switches, "--disable-gpu-compositing"));
@@ -234,6 +235,7 @@ TEST(KernelCommandLineTest, HardwareAccelerationOffOverridesBackend) {
 
 TEST(KernelCommandLineTest, GraphicsBackendMapping) {
   AppSettings settings = QuietSettings();
+  settings.developer_mode = true;
   settings.graphics_backend = BrowserGraphicsBackend::kDirect3D11;
   EXPECT_TRUE(HasSwitch(BuildKernelSwitches(settings, SamplePaths(), kVersion),
                         "--use-angle=d3d11"));
@@ -249,11 +251,30 @@ TEST(KernelCommandLineTest, GraphicsBackendMapping) {
                     "--use-angle="));
 }
 
-TEST(KernelCommandLineTest, HighPerformanceGpuRequiresAcceleration) {
+// 默认路径必须和 WebView2 一样零覆盖：存着的后端、显卡、高性能偏好都不
+// 进命令行。A 卡卡顿就是这些覆盖把内核钉在坏路径上。
+TEST(KernelCommandLineTest, DefaultIgnoresStoredGraphicsOverrides) {
   AppSettings settings = QuietSettings();
+  settings.graphics_backend = BrowserGraphicsBackend::kOpenGL;
+  settings.graphics_adapter_id = "saved-hardware-id";
+  settings.prefer_high_performance_gpu = true;
+  auto switches = BuildKernelSwitches(settings, SamplePaths(), kVersion);
+  EXPECT_EQ(0u, CountWithPrefix(switches, "--use-angle="));
+  EXPECT_FALSE(HasSwitch(switches, "--force-high-performance-gpu"));
+  EXPECT_FALSE(HasSwitch(switches, "--disable-gpu"));
+
+  // 开发者模式才重新放行这些覆盖。
+  settings.developer_mode = true;
+  switches = BuildKernelSwitches(settings, SamplePaths(), kVersion);
+  EXPECT_TRUE(HasSwitch(switches, "--use-angle=d3d11"));
+}
+
+TEST(KernelCommandLineTest, HighPerformanceGpuOnlyInDeveloperMode) {
+  AppSettings settings = QuietSettings();
+  settings.prefer_high_performance_gpu = true;
   EXPECT_FALSE(HasSwitch(BuildKernelSwitches(settings, SamplePaths(), kVersion),
                         "--force-high-performance-gpu"));
-  settings.prefer_high_performance_gpu = true;
+  settings.developer_mode = true;
   EXPECT_TRUE(HasSwitch(BuildKernelSwitches(settings, SamplePaths(), kVersion),
                        "--force-high-performance-gpu"));
   settings.hardware_acceleration_enabled = false;
@@ -264,6 +285,7 @@ TEST(KernelCommandLineTest, HighPerformanceGpuRequiresAcceleration) {
 
 TEST(KernelCommandLineTest, ExactAdapterUsesD3D11AndOverridesPreference) {
   AppSettings settings = QuietSettings();
+  settings.developer_mode = true;
   settings.graphics_adapter_id = "saved-hardware-id";
   settings.prefer_high_performance_gpu = true;
   settings.graphics_backend = BrowserGraphicsBackend::kOpenGL;

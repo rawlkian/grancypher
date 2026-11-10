@@ -2267,6 +2267,7 @@ struct ShellWindow {
   std::function<void()> reset_update_entry;
   std::function<void()> show_pending_entry;
   std::function<void()> begin_update_download;
+  std::function<void()> show_startup_update_prompt;
   std::function<void(bool)> run_update_check;
   std::function<void(bool)> persist_split_flag;
   std::function<bool(bool restoring)> open_secondary_pane;
@@ -2291,6 +2292,7 @@ struct ShellWindow {
   grancypher::ExtensionPreferencesWatch* preferences_watch = nullptr;
   grancypher::ExtensionBadgeWatcher badge_watcher;
   grancypher::UpdateService* update_service = nullptr;
+  QPointer<grancypher::ShellDialog> startup_update_prompt;
   grancypher::AppRelease pending_release;
   bool has_pending_release = false;
   bool debug_auto_triggered = false;
@@ -4501,6 +4503,9 @@ void ShellWindow::Build() {
       qEnvironmentVariable("GRANCYPHER_UPDATE_TEST").toStdString();
 
   reset_update_entry = [&] {
+    if (startup_update_prompt) {
+      startup_update_prompt->close();  // 跳过/清空后提示窗口不能继续挂着。
+    }
     has_pending_release = false;
     pending_release = grancypher::AppRelease();
     update_action->setText(QString::fromUtf8("检查更新"));
@@ -4528,6 +4533,9 @@ void ShellWindow::Build() {
     if (!has_pending_release || !pending_release.has_asset ||
         update_service->downloading()) {
       return;
+    }
+    if (startup_update_prompt) {
+      startup_update_prompt->close();
     }
     const std::string version =
         grancypher::FormatAppVersion(pending_release.version);
@@ -4681,6 +4689,93 @@ void ShellWindow::Build() {
         });
   };
 
+  // 启动检查发现新版本时提示一次。旧版 WebView2 在启动时弹 ContentDialog，
+  // 重写版原来只改菜单，新版本很容易被忽略。这里用非模态窗口，不拦首屏；
+  // 关掉后菜单入口和「跳过此版本」仍然有效。
+  show_startup_update_prompt = [&] {
+    if (!has_pending_release) {
+      return;
+    }
+    if (startup_update_prompt) {
+      startup_update_prompt->show();
+      startup_update_prompt->raise();
+      startup_update_prompt->activateWindow();
+      return;
+    }
+    const std::string version =
+        grancypher::FormatAppVersion(pending_release.version);
+    LogApp("启动检查：弹出新版本提示 " + version);
+
+    auto* dialog = new grancypher::ShellDialog(&window);
+    startup_update_prompt = dialog;
+    dialog->setObjectName(QStringLiteral("startupUpdatePrompt"));
+    dialog->setWindowTitle(grancypher::Tr("发现新版本"));
+    dialog->setWindowModality(Qt::NonModal);
+    dialog->setIsFixedSize(true);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+
+    auto* layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(24, 12, 24, 14);
+    layout->setSpacing(8);
+    auto* heading = new ElaText(
+        grancypher::Tr("发现新版本 {0}")
+            .replace(QStringLiteral("{0}"), QString::fromStdString(version)),
+        15, dialog);
+    auto* body = new ElaText(
+        grancypher::Tr("现在更新会关闭并重新打开当前程序。"), 13, dialog);
+    auto* later_hint =
+        new ElaText(grancypher::Tr("也可以稍后从菜单更新。"), 13, dialog);
+    layout->addWidget(heading);
+    layout->addWidget(body);
+    layout->addWidget(later_hint);
+    layout->addSpacing(4);
+
+    auto* actions = new QHBoxLayout();
+    actions->setContentsMargins(0, 0, 0, 0);
+    actions->setSpacing(8);
+    actions->addStretch(1);
+    auto* later = new ElaPushButton(grancypher::Tr("稍后"), dialog);
+    auto* update = new ElaPushButton(update_action->text(), dialog);
+    for (ElaPushButton* button : {later, update}) {
+      button->setMinimumWidth(96);
+      button->setProperty("_grancypher_i18n_autosize", true);
+    }
+    update->setProperty("skyboundPrimary", true);
+    update->setDefault(true);
+    actions->addWidget(later);
+    actions->addWidget(update);
+    layout->addLayout(actions);
+
+    constexpr int kPromptWidth = 460;
+    dialog->setFixedSize(kPromptWidth, layout->totalSizeHint().height());
+    dialog->move(window.frameGeometry().center() -
+                 QPoint(dialog->width() / 2, dialog->height() / 2));
+
+    const QPointer<grancypher::ShellDialog> guard(dialog);
+    QObject::connect(later, &QAbstractButton::clicked, dialog, [guard] {
+      if (guard) {
+        guard->close();
+      }
+    });
+    QObject::connect(update, &QAbstractButton::clicked, dialog, [&, guard] {
+      if (guard) {
+        guard->close();
+      }
+      if (!has_pending_release) {
+        return;
+      }
+      if (pending_release.has_asset) {
+        begin_update_download();
+      } else {
+        navigate(pending_release.page_url);
+        LogApp("打开更新发布页: " + pending_release.page_url);
+      }
+    });
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+  };
+
   run_update_check = [&](bool manual) {
     if (update_service->busy()) {
       return;
@@ -4726,6 +4821,18 @@ void ShellWindow::Build() {
         if (prompt.clickedButton() == proceed) {
           if (pending_release.has_asset) begin_update_download();
           else navigate(pending_release.page_url);
+        }
+      } else {
+        // 探针用的临时配置目录默认不弹：提示窗口会挡住自动化断言。
+        // 验证时显式设 GRANCYPHER_SHOW_UPDATE_PROMPT=1。
+        const QString profile_path =
+            QDir::cleanPath(QString::fromStdWString(profile_directory));
+        const bool throwaway_profile = profile_path.startsWith(
+            QDir::cleanPath(QDir::tempPath()) + QLatin1Char('/'),
+            Qt::CaseInsensitive);
+        if (!throwaway_profile ||
+            qEnvironmentVariableIsSet("GRANCYPHER_SHOW_UPDATE_PROMPT")) {
+          show_startup_update_prompt();
         }
       }
       if ((update_test_mode == "download" || update_test_mode == "apply") &&
@@ -6682,10 +6789,9 @@ int WINAPI WinMain(HINSTANCE instance,
   config.context_menus_disabled = settings.context_menus_disabled;
   config.hide_page_scrollbars = settings.hide_page_scrollbars;
   config.no_sandbox = true;
-#if !defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
-  if (settings.hardware_acceleration_enabled)
+  // 图形覆盖只在开发者模式放行；默认由内核自己选后端和适配器。
+  if (settings.hardware_acceleration_enabled && settings.developer_mode)
     config.graphics_adapter_id = settings.graphics_adapter_id;
-#endif
   // 消息泵交给 Qt 的定时器（见文件头）。这个开关必须保持关闭：打开后
   // CEF 换掉的泵不跑 idle work，自动填充弹层点了不生效。
   config.external_message_pump = false;
@@ -6706,11 +6812,14 @@ int WINAPI WinMain(HINSTANCE instance,
   // CefSettings.cache_path 指向 profile 目录，命令行再传一份会打架。
   // --disk-cache-dir 则必须传：旧版把它指向独立的缓存目录，和配置目录分开，
   // 这样「改缓存位置」不会搬走登录状态。CefSettings.cache_path 保持 profile。
-#if defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
-  // 对照版标记：这个构建不注入任何图形开关，后端/适配器交给内核自己挑。
-  // grep WEBVIEW2_GPU_PARITY 可以确认用户跑的是不是这一版。
-  LogApp("图形路径: WebView2 对照版 (WEBVIEW2_GPU_PARITY)");
-#endif
+  // 图形路径记一行原文，排查卡顿时先看这里是否符合预期。
+  if (!settings.hardware_acceleration_enabled) {
+    LogApp("图形路径: 软件渲染（硬件加速已关闭）");
+  } else if (settings.developer_mode) {
+    LogApp("图形路径: 开发者模式（图形后端/显卡覆盖生效）");
+  } else {
+    LogApp("图形路径: 内核默认（未注入图形开关）");
+  }
   {
     grancypher::KernelPaths paths;
     paths.cache_dir = base::FilePath(cache_directory);

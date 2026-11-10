@@ -2131,7 +2131,6 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       command_line->AppendSwitchWithValue(CefString(body.substr(0, equals)),
                                           CefString(body.substr(equals + 1)));
     }
-#if !defined(GRANCYPHER_WEBVIEW2_GPU_PARITY)
     if (!config_.disable_gpu && !config_.graphics_adapter_id.empty()) {
       bool found = false;
       for (const auto& adapter : EnumerateGpuAdapters()) {
@@ -2143,7 +2142,6 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       }
       if (!found) LogLine("指定显卡已不可用，CEF 回退到自动选择");
     }
-#endif
     // Match the legacy WebView2 FluentOverlay setting with Chromium's native
     // overlay path. Keep other requested features when adding this feature.
     std::string features = command_line->GetSwitchValue("enable-features").ToString();

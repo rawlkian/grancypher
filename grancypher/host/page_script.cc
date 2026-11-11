@@ -181,7 +181,13 @@ constexpr char kScriptTemplate[] = R"JS(
   const gameRail = '#prt-submenu-contents,#cnt-submenu-navi-vertical';
   const popupZoomHost = '#mobage-game-container,#gree-game-container,.slide-menu';
   const popupModeKey = '__grancypherPopupWidthMode';
+  let fitMode = __GAME_FIT_MODE__;
   let popupMode = Number(sessionStorage.getItem(popupModeKey) ?? -1);
+  if (popupMode === 2) {
+    // Older sessions used this mode to show the platform sidebar.
+    popupMode = 1;
+    sessionStorage.setItem(popupModeKey, String(popupMode));
+  }
   let popupZoom = 0;
   let firstPopupHeight = 0;
   let previousPopupWidth = 0;
@@ -195,8 +201,7 @@ constexpr char kScriptTemplate[] = R"JS(
       body > #wrapper {
           margin-left: 0 !important;
       }
-      #gree-game-container, .slide-menu,
-      :root:not([data-grancypher-popup-width="2"]) .SdEyhW_kE0xoDznTZ5Wr-:nth-of-type(2) {
+      #gree-game-container, .slide-menu, .SdEyhW_kE0xoDznTZ5Wr-:nth-of-type(2) {
           margin-left: 0 !important;
       }
   `;
@@ -207,15 +212,13 @@ constexpr char kScriptTemplate[] = R"JS(
   };
   const showPopupRails = () => {
     const root = document.documentElement;
-    root.dataset.grancypherPopupWidth = String(popupMode);
+    if (root) root.dataset.grancypherPopupWidth = String(popupMode);
   };
   style.textContent += `
       :root[data-grancypher-popup-width="0"] :is(${gameRail}) {
           display: none !important;
       }
-      :root:is([data-grancypher-popup-width="1"], [data-grancypher-popup-width="2"])
-          :is(${gameRail}) { display: block !important; }
-      :root[data-grancypher-popup-width="2"] :is(${platformRail}) {
+      :root[data-grancypher-popup-width="1"] :is(${gameRail}) {
           display: block !important;
       }
   `;
@@ -226,14 +229,16 @@ constexpr char kScriptTemplate[] = R"JS(
     styleObserver.observe(document, { childList: true });
   }
 
-  const popupWidths = zoom => [320 * zoom, 704 * zoom, 704 * zoom + 334];
+  const popupWidths = zoom => [320 * zoom, 704 * zoom];
   const readPopupZoom = () => {
     const hosts = [...document.querySelectorAll(popupZoomHost)];
     const styledHost = hosts.find(element => element.style.zoom);
     // Like POPUP, wait for the initial inline game zoom. Once a mode is
     // active, a Size change can remove that inline value to return to 100%.
-    const host = styledHost || (popupMode >= 0 ? hosts[0] : null);
-    if (!host || !document.getElementById('wrapper')) return 0;
+    const wrapper = document.getElementById('wrapper');
+    const host = styledHost || (popupMode >= 0 ? hosts[0] : null) ||
+        (fitMode !== 0 ? hosts[0] || wrapper : null);
+    if (!host || !wrapper) return 0;
     const zoom = parseFloat(getComputedStyle(host).zoom);
     return Number.isFinite(zoom) && zoom >= 0.5 && zoom <= 2 ? zoom : 0;
   };
@@ -256,12 +261,11 @@ constexpr char kScriptTemplate[] = R"JS(
   const selectPopupWidth = () => {
     const previousWidth = previousPopupWidth || popupWidth();
     const width = window.innerWidth;
-    const [compact, middle, wide] = popupWidths(popupZoom);
+    const [compact, standard] = popupWidths(popupZoom);
     if (width < previousWidth - 1) {
-      popupMode = width < middle ? 0 : width < wide ? 1 : 2;
+      popupMode = width < standard ? 0 : 1;
     } else if (width > previousWidth + 1) {
-      popupMode = width > middle && document.querySelector(platformRail) ? 2
-          : width > compact ? 1 : 0;
+      popupMode = width > compact ? 1 : 0;
     }
     sessionStorage.setItem(popupModeKey, String(popupMode));
     showPopupRails();
@@ -280,7 +284,7 @@ constexpr char kScriptTemplate[] = R"JS(
 
     const gameRect = game.getBoundingClientRect();
     let cropped = gameRect.left <= 2;
-    if (!popupZoom && game.id !== 'wrapper' && menu && menu.parentElement === panel.parentElement) {
+    if (game.id !== 'wrapper' && menu && menu.parentElement === panel.parentElement) {
       const menuRect = menu.getBoundingClientRect();
       if (menuRect.width >= 40 && menuRect.width <= 100 &&
           gameRect.left >= menuRect.right - 2 &&
@@ -310,7 +314,7 @@ constexpr char kScriptTemplate[] = R"JS(
   // 宿主主动要求重新适配时调用：量一次并把结果按「强制 / 非强制」上报。
   window.__grancypherRefit = (force, fromWindowDrag) => {
     if (popupZoom) {
-      if (fromWindowDrag) selectPopupWidth();
+      if (fromWindowDrag && fitMode === 0) selectPopupWidth();
       const width = fitWidth();
       post('grancypher:popup-fit:' + width.toFixed(2) + ':' +
            window.innerWidth.toFixed(2) + ':' + firstPopupHeight.toFixed(2));
@@ -339,18 +343,29 @@ constexpr char kScriptTemplate[] = R"JS(
       if (!zoom) popupZoom = 0;
       if (zoom && (zoom !== popupZoom || auth !== authenticationLayout)) {
         authenticationLayout = auth;
-        if (![0, 1, 2].includes(popupMode)) {
+        if (popupMode !== 0 && popupMode !== 1) {
           popupMode = 0;
           // The host adds its own window chrome to the initial game height.
           firstPopupHeight = 640 * zoom;
           sessionStorage.setItem(popupModeKey, '0');
         }
+        if (fitMode !== 0) popupMode = fitMode - 1;
         popupZoom = zoom;
         showPopupRails();
         post('grancypher:popup-layout-changed');
       }
       apply();
     });
+  };
+  window.__grancypherSetGameFitMode = mode => {
+    if (fitMode === mode) return;
+    fitMode = mode;
+    const automaticMode = sessionStorage.getItem(popupModeKey) === '1' ? 1 : 0;
+    popupMode = mode === 0 ? automaticMode : mode - 1;
+    previousPopupWidth = 0;
+    showPopupRails();
+    if (popupZoom) post('grancypher:popup-layout-changed');
+    scheduleLayout();
   };
   const zoomObserver = new MutationObserver(scheduleLayout);
   const observedWidths = new WeakMap();
@@ -775,6 +790,8 @@ std::string BuildDocumentStartScript(const PageScriptConfig& config) {
   // auto_crop / identity_resize_guard 是宿主侧的决策，脚本不需要读；
   // 但把 auto_crop 挂到 window 上方便在 DevTools 里确认注入的是哪一版配置。
   ReplaceAll(&script, "__AUTO_CROP__", config.auto_crop ? "true" : "false");
+  ReplaceAll(&script, "__GAME_FIT_MODE__",
+             std::to_string(static_cast<int>(config.game_fit_mode)));
   return BuildScrollbarStyleScript(config.dark_scrollbars) + script;
 }
 
@@ -793,6 +810,11 @@ std::string BuildRefitScript(bool force, bool from_window_drag) {
   ReplaceAll(&script, "__FORCE__", force ? "true" : "false");
   ReplaceAll(&script, "__WINDOW_DRAG__", from_window_drag ? "true" : "false");
   return script;
+}
+
+std::string BuildGameFitModeScript(GameFitMode mode) {
+  return "window.__grancypherSetGameFitMode?.(" +
+         std::to_string(static_cast<int>(mode)) + ");";
 }
 
 std::string BuildElementDraggingScript(bool enabled) {

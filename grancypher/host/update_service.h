@@ -71,6 +71,7 @@ class UpdateService : public QObject {
   // 便携包随后解压到 `<临时目录>/payload` 并按 core 规则校验条目。
   // 失败时会清掉整个临时目录，成功时保留（更新脚本和备份都在里面）。
   void DownloadAsync(const AppRelease& release,
+                     bool accelerate,
                      UpdateProgress progress,
                      std::function<void(UpdateDownloadResult)> callback);
   bool downloading() const { return download_reply_ != nullptr; }
@@ -88,9 +89,11 @@ class UpdateService : public QObject {
   void Finish(UpdateCheckResult result);
   void Fail(const std::string& message);
 
+  void StartDownloadAttempt(const QString& url);
+  void StopDownloadAttempt();
   void WriteDownloadedData();
   void FinishDownload(UpdateDownloadResult result, bool cleanup);
-  void FailDownload(const std::string& message);
+  void FailDownload(const std::string& message, bool retry_direct = false);
   void CleanupDownloadFiles();
 
   QNetworkAccessManager* network_ = nullptr;
@@ -106,6 +109,7 @@ class UpdateService : public QObject {
   AppRelease download_release_;
   QString download_dir_;
   QString download_path_;
+  QString download_direct_fallback_;
   UpdateProgress download_progress_;
   std::function<void(UpdateDownloadResult)> download_callback_;
 };

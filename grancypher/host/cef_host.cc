@@ -65,6 +65,9 @@ bool g_dark_scrollbars = false;
 bool g_element_dragging = false;
 // 右键菜单拦截。宿主设置进来的，页面脚本按它决定是否 preventDefault。
 bool g_context_menus_disabled = true;
+GameFitMode g_game_fit_mode = GameFitMode::kAutomatic;
+
+void ApplyGameFitMode(const CefRefPtr<CefFrame>& frame);
 
 // 游戏窗口静音（A14）。browser 还没建时先记期望值，OnAfterCreated 里补。
 bool g_audio_muted = false;
@@ -1748,6 +1751,7 @@ class HostClient : public CefClient,
       // Refresh both its cached flags and the current document after navigation.
       SetElementDraggingEnabled(g_element_dragging);
       SetContextMenusDisabled(g_context_menus_disabled);
+      ApplyGameFitMode(frame);
       LogCef(std::string(secondary_ ? "副窗格" : "主窗格") +
               "主框架加载完成 status=" + std::to_string(http_status_code));
       if (secondary_) {
@@ -2258,6 +2262,15 @@ bool IsShellPageFrame(CefRefPtr<CefFrame> frame) {
          url.rfind("devtools:", 0) != 0;
 }
 
+void ApplyGameFitMode(const CefRefPtr<CefFrame>& frame) {
+  if (!IsShellPageFrame(frame)) return;
+  auto message = CefProcessMessage::Create("Grancypher.GameFitMode");
+  message->GetArgumentList()->SetInt(0, static_cast<int>(g_game_fit_mode));
+  frame->SendProcessMessage(PID_RENDERER, message);
+  frame->ExecuteJavaScript(BuildGameFitModeScript(g_game_fit_mode),
+                           frame->GetURL(), 0);
+}
+
 class RenderApp : public CefApp, public CefRenderProcessHandler {
  public:
   // 必须显式写：DISALLOW_COPY_AND_ASSIGN 里那个 = delete 的拷贝构造也算
@@ -2290,6 +2303,8 @@ class RenderApp : public CefApp, public CefRenderProcessHandler {
       if (extra_info->HasKey("auto_crop")) {
         stored.page.auto_crop = extra_info->GetBool("auto_crop");
       }
+      stored.page.game_fit_mode =
+          static_cast<GameFitMode>(extra_info->GetInt("game_fit_mode"));
       if (extra_info->HasKey("element_dragging")) {
         stored.page.element_dragging = extra_info->GetBool("element_dragging");
       }
@@ -2389,6 +2404,11 @@ class RenderApp : public CefApp, public CefRenderProcessHandler {
     if (shell_message && message->GetName() == "Grancypher.ScrollbarsHidden") {
       config->second.page.hide_scrollbars =
           message->GetArgumentList()->GetBool(0);
+      return true;
+    }
+    if (shell_message && message->GetName() == "Grancypher.GameFitMode") {
+      config->second.page.game_fit_mode =
+          static_cast<GameFitMode>(message->GetArgumentList()->GetInt(0));
       return true;
     }
     // 元素拖动同理：记住最新值，下次导航的 document-start 脚本直接带上。
@@ -2667,6 +2687,7 @@ ShellWindowId CreateShellWindowBrowser(HWND parent,
   CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
   extra_info->SetBool("shell_page_scripts", true);
   extra_info->SetBool("auto_crop", config.auto_crop_game_content);
+  extra_info->SetInt("game_fit_mode", static_cast<int>(g_game_fit_mode));
   extra_info->SetBool("dark_scrollbars", g_dark_scrollbars);
   extra_info->SetBool("hide_scrollbars", g_hide_scrollbars);
   extra_info->SetBool("element_dragging", g_element_dragging);
@@ -2746,6 +2767,7 @@ bool CreateShellWindowSecondary(ShellWindowId window,
   CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
   extra_info->SetBool("shell_page_scripts", true);
   extra_info->SetBool("auto_crop", config.auto_crop_game_content);
+  extra_info->SetInt("game_fit_mode", static_cast<int>(g_game_fit_mode));
   extra_info->SetBool("dark_scrollbars", g_dark_scrollbars);
   extra_info->SetBool("hide_scrollbars", g_hide_scrollbars);
   extra_info->SetBool("element_dragging", g_element_dragging);
@@ -3352,6 +3374,15 @@ void SetContextMenusDisabled(bool disabled) {
   g_context_menus_disabled = disabled;
   BroadcastPageFlag("Grancypher.ContextMenus", disabled,
                     BuildContextMenuScript(disabled));
+}
+
+bool SetGameFitMode(GameFitMode mode) {
+  if (g_game_fit_mode == mode) return false;
+  g_game_fit_mode = mode;
+  ForEachGameBrowser([](const CefRefPtr<CefBrowser>& browser) {
+    if (browser) ApplyGameFitMode(browser->GetMainFrame());
+  });
+  return true;
 }
 
 void ResizeShellWindowBrowser(ShellWindowId window, const RECT& bounds) {

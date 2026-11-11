@@ -232,6 +232,8 @@ void SetElementDraggingEnabled(bool enabled);
 //
 // 同样立即生效并记住最新值供后续导航使用。
 void SetContextMenusDisabled(bool disabled);
+enum class GameFitMode;
+bool SetGameFitMode(GameFitMode mode);
 
 // 主框架每次加载完成时回调一次（在 CEF 的 UI 线程上，也就是主线程）。
 //

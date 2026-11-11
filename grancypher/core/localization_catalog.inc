@@ -141,6 +141,8 @@
 {"移到图标后", "移至圖示後", "Move after icon", "アイコンの後へ移動"},
 {"移到图标前", "移至圖示前", "Move before icon", "アイコンの前へ移動"},
 {"启动时检查更新", "啟動時檢查更新", "Check for updates on startup", "起動時に更新を確認"},
+{"更新国内加速", "更新下載加速（中國大陸）", "Accelerate update downloads in mainland China", "中国本土向けアップデートのダウンロード高速化"},
+{"使用第三方 GH-Proxy 下载公开更新包，失败时自动改用 GitHub。版本和校验值仍由 GitHub 提供。", "使用第三方 GH-Proxy 下載公開更新套件，失敗時自動改用 GitHub。版本與校驗值仍由 GitHub 提供。", "Download public update packages through GH-Proxy, with automatic fallback to GitHub. GitHub still supplies version information and checksums.", "公開アップデートのダウンロードにサードパーティの GH-Proxy を使用し、失敗時は GitHub に切り替えます。バージョン情報とチェックサムは GitHub から取得します。"},
 {"检查更新", "檢查更新", "Check for updates", "更新を確認"},
 {"下载并更新", "下載並更新", "Download and update", "ダウンロードして更新"},
 {"查看发布说明", "查看發佈說明", "Release notes", "リリースノート"},

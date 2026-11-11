@@ -73,9 +73,9 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 修复自动裁切偶尔漏掉游戏画面右侧窄条的问题。
-- “设置 → 游戏 → 太郎”新增弹窗联动开关。关闭并重新打开太郎弹窗后，可从任务栏独立激活、最小化和置顶，并继续使用贴边吸附。
-- 关闭运行日志和调试后，程序不再写入运行日志文件。重启提示改为非阻塞对话框。
+- “设置 → 游戏 → 自动裁切游戏画面”新增裁切方式，可选自动、紧凑和标准。所有档位都隐藏左侧 Mobage 栏。
+- 加宽工具栏外缘的窗口拖拽区，更容易拉宽或缩窄窗口。
+- “设置 → 网络 → 更新”新增更新国内加速。开启后优先通过 GH-Proxy 下载，失败时回退 GitHub。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8

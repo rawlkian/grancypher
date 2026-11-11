@@ -74,6 +74,20 @@ QString DownloadUrlFor(const UpdateAsset& asset) {
   return override_url.isEmpty() ? QString::fromStdString(asset.url) : override_url;
 }
 
+QString AcceleratedDownloadUrl(const QString& direct_url) {
+  if (qEnvironmentVariableIsSet("GRANCYPHER_UPDATE_ASSET_URL")) {
+    return qEnvironmentVariable("GRANCYPHER_UPDATE_TEST_MIRROR_URL");
+  }
+  const QString official_prefix = QStringLiteral("https://github.com/") +
+      QString::fromUtf8(kReleaseRepository) + QStringLiteral("/releases/download/");
+  const QUrl parsed(direct_url);
+  if (!parsed.isValid() || !direct_url.startsWith(official_prefix) ||
+      parsed.hasQuery() || parsed.hasFragment()) {
+    return {};
+  }
+  return QStringLiteral("https://gh-proxy.org/") + direct_url;
+}
+
 QString CurrentExecutableName() {
   // 伪装为 chrome.exe 时，更新包里仍然只有原始主程序；校验和重启都要用
   // 原始文件名，否则会误报「更新包缺少 chrome.exe」。
@@ -290,6 +304,7 @@ void UpdateService::Fail(const std::string& message) {
 
 void UpdateService::DownloadAsync(
     const AppRelease& release,
+    bool accelerate,
     UpdateProgress progress,
     std::function<void(UpdateDownloadResult)> callback) {
   if (callback == nullptr || download_reply_ != nullptr) {
@@ -307,6 +322,13 @@ void UpdateService::DownloadAsync(
     fail_now("该 Release 没有可用的更新包。");
     return;
   }
+  // 资产名来自 Release，取 basename 防止带上目录部分。
+  const QString file_name =
+      QFileInfo(QString::fromStdString(release.asset.name)).fileName();
+  if (file_name.isEmpty()) {
+    fail_now("更新包文件名为空。");
+    return;
+  }
 
   download_release_ = release;
   download_progress_ = std::move(progress);
@@ -316,50 +338,50 @@ void UpdateService::DownloadAsync(
       QDir::tempPath() + QStringLiteral("/Grancypher-Updates/") +
       QUuid::createUuid().toString(QUuid::WithoutBraces);
   if (!QDir().mkpath(download_dir_)) {
-    fail_now("无法创建更新临时目录。");
-    return;
-  }
-  // 资产名来自 Release，取 basename 防止带上目录部分。
-  const QString file_name =
-      QFileInfo(QString::fromStdString(release.asset.name)).fileName();
-  if (file_name.isEmpty()) {
-    fail_now("更新包文件名为空。");
+    FailDownload("无法创建更新临时目录。");
     return;
   }
   download_path_ = QDir(download_dir_).filePath(file_name);
   download_file_ = new QFile(download_path_);
   if (!download_file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    fail_now("无法写入更新包：" + download_file_->errorString().toStdString());
+    FailDownload("无法写入更新包：" + download_file_->errorString().toStdString());
     return;
   }
   download_hash_ = new QCryptographicHash(QCryptographicHash::Sha256);
 
-  const QString url = DownloadUrlFor(release.asset);
+  const QString direct_url = DownloadUrlFor(release.asset);
+  const QString mirror_url = accelerate ? AcceleratedDownloadUrl(direct_url) : QString();
+  download_direct_fallback_ = mirror_url.isEmpty() ? QString() : direct_url;
+  StartDownloadAttempt(mirror_url.isEmpty() ? direct_url : mirror_url);
+}
+
+void UpdateService::StartDownloadAttempt(const QString& url) {
   QNetworkRequest request{QUrl(url)};
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::NoLessSafeRedirectPolicy);
   request.setRawHeader("User-Agent", "Grancypher-Updater/1.0");
   request.setRawHeader("Accept", "application/vnd.github+json");
   request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+  if (!download_direct_fallback_.isEmpty()) {
+    request.setTransferTimeout(12 * 1000);
+  }
 
   download_reply_ = network_->get(request);
+  QNetworkReply* reply = download_reply_;
   download_timeout_ = new QTimer(this);
   download_timeout_->setSingleShot(true);
   QObject::connect(download_timeout_, &QTimer::timeout, this, [this] {
-    FailDownload("下载更新超时（15 分钟）");
+    FailDownload("下载更新超时（15 分钟）", /*retry_direct=*/true);
   });
   download_timeout_->start(15 * 60 * 1000);
   QObject::connect(download_reply_, &QNetworkReply::readyRead, this,
                    [this] { WriteDownloadedData(); });
-  QObject::connect(download_reply_, &QNetworkReply::finished, this, [this] {
+  QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    if (download_reply_ != reply) return;
     WriteDownloadedData();
-    if (download_reply_ == nullptr) {
+    if (download_reply_ != reply) {
       return;  // readyRead 阶段已经判定失败。
     }
-    QNetworkReply* reply = download_reply_;
-    download_reply_ = nullptr;
-    reply->deleteLater();
-
     const int status =
         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply->error() != QNetworkReply::NoError) {
@@ -374,13 +396,14 @@ void UpdateService::DownloadAsync(
           message += "（HTTP " + std::to_string(status) + "）";
         }
       }
-      FailDownload(message);
+      FailDownload(message, /*retry_direct=*/true);
       return;
     }
     if (download_received_ != download_release_.asset.size) {
       FailDownload("更新包长度校验失败（收到 " +
                    std::to_string(download_received_) + " / " +
-                   std::to_string(download_release_.asset.size) + " 字节）。");
+                   std::to_string(download_release_.asset.size) + " 字节）。",
+                   /*retry_direct=*/true);
       return;
     }
     const QString digest =
@@ -388,7 +411,7 @@ void UpdateService::DownloadAsync(
     const QString expected =
         QString::fromStdString(download_release_.asset.sha256).toLower();
     if (digest != expected) {
-      FailDownload("更新包 SHA-256 校验失败，请重新下载。");
+      FailDownload("更新包 SHA-256 校验失败，请重新下载。", /*retry_direct=*/true);
       return;
     }
 
@@ -423,7 +446,7 @@ void UpdateService::DownloadAsync(
   });
 
   LogApp("开始下载更新：" + url.toStdString() + "（" +
-         std::to_string(release.asset.size) + " 字节）");
+         std::to_string(download_release_.asset.size) + " 字节）");
 }
 
 void UpdateService::WriteDownloadedData() {
@@ -437,7 +460,8 @@ void UpdateService::WriteDownloadedData() {
   }
   download_received_ += chunk.size();
   if (download_received_ > download_release_.asset.size) {
-    FailDownload("更新包长度校验失败（超过 Release 声明的大小）。");
+    FailDownload("更新包长度校验失败（超过 Release 声明的大小）。",
+                 /*retry_direct=*/true);
     return;
   }
   download_hash_->addData(chunk);
@@ -451,7 +475,7 @@ void UpdateService::WriteDownloadedData() {
   }
 }
 
-void UpdateService::FinishDownload(UpdateDownloadResult result, bool cleanup) {
+void UpdateService::StopDownloadAttempt() {
   if (download_reply_ != nullptr) {
     download_reply_->disconnect(this);
     if (download_reply_->isRunning()) {
@@ -465,6 +489,11 @@ void UpdateService::FinishDownload(UpdateDownloadResult result, bool cleanup) {
     download_timeout_->deleteLater();
     download_timeout_ = nullptr;
   }
+}
+
+void UpdateService::FinishDownload(UpdateDownloadResult result, bool cleanup) {
+  StopDownloadAttempt();
+  download_direct_fallback_.clear();
   if (download_file_ != nullptr) {
     download_file_->close();
     delete download_file_;
@@ -485,7 +514,22 @@ void UpdateService::FinishDownload(UpdateDownloadResult result, bool cleanup) {
   }
 }
 
-void UpdateService::FailDownload(const std::string& message) {
+void UpdateService::FailDownload(const std::string& message, bool retry_direct) {
+  if (retry_direct && !download_direct_fallback_.isEmpty()) {
+    LogApp("加速下载失败，回退 GitHub：" + message);
+    const QString direct_url = std::exchange(download_direct_fallback_, QString());
+    StopDownloadAttempt();
+    download_file_->close();
+    if (download_file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+      download_received_ = 0;
+      download_hash_->reset();
+      StartDownloadAttempt(direct_url);
+      if (download_progress_) download_progress_(0, download_release_.asset.size);
+      return;
+    }
+    FailDownload("无法重置更新包：" + download_file_->errorString().toStdString());
+    return;
+  }
   UpdateDownloadResult result;
   result.status = UpdateDownloadResult::Status::kFailed;
   result.error = message;

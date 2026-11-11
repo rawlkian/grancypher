@@ -1108,6 +1108,10 @@ class GameFitController : public grancypher::PageMessageObserver {
     }
   }
 
+  void OnFitModeChanged() {
+    ScheduleAutoFit(0, &grancypher::AppSettings::auto_fit_game);
+  }
+
   void OnPopupLayoutChanged(int pane) override {
     // Split opening reserves space explicitly. A page load in either
     // pane should only grow the window when restoring saved geometry.
@@ -3165,6 +3169,10 @@ void ShellWindow::Build() {
         grancypher::SetElementDraggingEnabled(
             settings.element_dragging_enabled);
         grancypher::SetContextMenusDisabled(settings.context_menus_disabled);
+        if (grancypher::SetGameFitMode(settings.game_fit_mode)) {
+          for (ShellWindow* instance : s_instances)
+            instance->game_fit.OnFitModeChanged();
+        }
         // 低占用模式要先落到应用属性上：下面两条（透明度、材质）读的就是它，
         // 地址栏动画和各窗口新挂的投影也一样。
         grancypher::SetLowUsageMode(settings.low_usage_mode);
@@ -3906,6 +3914,7 @@ void ShellWindow::Build() {
           rail_bookmarks->HasContent());
     }
     rail->ApplySettings(settings);
+    window.setProperty("GrancypherSidebarResizeEdge", settings.sidebar_on_left ? -1 : 1);
     split->SetSidebarOnLeft(settings.sidebar_on_left);
     // 左右切换：QBoxLayout 里换一下插入位置就行，不用重建控件。
     //
@@ -4589,7 +4598,7 @@ void ShellWindow::Build() {
                      });
 
     update_service->DownloadAsync(
-        pending_release,
+        pending_release, settings.accelerate_update_downloads,
         [dialog_guard, bar, status](qint64 received, qint64 total) {
           if (!dialog_guard) {
             return;
@@ -6785,6 +6794,7 @@ int WINAPI WinMain(HINSTANCE instance,
   shell->Build();
 
   // ---- CEF ----
+  grancypher::SetGameFitMode(settings.game_fit_mode);
   grancypher::CefHostConfig config;
   config.locale = grancypher::AppLanguageLocale(settings.language);
   config.cache_directory = profile_directory;

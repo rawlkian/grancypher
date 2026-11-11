@@ -1,4 +1,6 @@
 """Exercise GranBlue POPUP width modes against an isolated local game page."""
+import ctypes
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -40,8 +42,10 @@ def main():
     enable_dpi_awareness()
     binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
         ROOT / 'harness/out/grancypher_qt.exe')
-    split_side = sys.argv[2] if len(sys.argv) > 2 else None
-    sidebar_left = split_side == 'left'
+    scenario = sys.argv[2] if len(sys.argv) > 2 else None
+    sidebar_left = scenario in ('left', 'left-rail')
+    fixed_mode = {'compact': 'Compact', 'standard': 'Standard'}.get(scenario)
+    split_side = None if fixed_mode or scenario == 'left-rail' else scenario
     restoring = split_side in ('restore', 'restore-compact')
     run = Path(tempfile.mkdtemp(prefix='grancypher_popup_fit_'))
     profile = run / 'Grancypher/Profiles/PopupFit'
@@ -57,6 +61,7 @@ def main():
             'StartInSplitView': restoring,
             'WindowHeight': 730,
             'SidebarOnLeft': sidebar_left,
+            'GameFitMode': fixed_mode or 'Automatic',
             'SplitViewNewPaneOnLeft': sidebar_left,
         }), encoding='utf-8')
         env = dict(os.environ, LOCALAPPDATA=str(run))
@@ -83,6 +88,23 @@ def main():
             window = wait_for(lambda: next((w for w in top_level_windows(process.pid)
                 if w['title'] == 'Grancypher'), None))
             hwnd = window['hwnd']
+
+            user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+
+            def hit_test(side_inset):
+                client = wintypes.RECT()
+                assert user32.GetClientRect(hwnd, ctypes.byref(client))
+                inset = round(side_inset * user32.GetDpiForWindow(hwnd) / 96)
+                x = inset if sidebar_left else client.right - 1 - inset
+                point = wintypes.POINT(x, client.bottom // 2)
+                assert user32.ClientToScreen(hwnd, ctypes.byref(point))
+                coordinates = (point.x & 0xffff) | ((point.y & 0xffff) << 16)
+                return user32.SendMessageW(hwnd, 0x0084, 0, coordinates)
+
+            resize_edge = 10 if sidebar_left else 11
+            assert hit_test(12) == resize_edge, 'toolbar-side resize grip is too narrow'
+            assert hit_test(18) != resize_edge, 'resize grip covers the toolbar interior'
 
             def rect():
                 return next(w['rect'] for w in top_level_windows(process.pid)
@@ -137,6 +159,24 @@ def main():
                                         rect[2] + round(delta * dpi), rect[3], 0x0016)
                     user32.SendMessageW(hwnd, 0x0232, 0, 0)  # WM_EXITSIZEMOVE
 
+                if fixed_mode:
+                    standard = fixed_mode == 'Standard'
+                    expect(int(standard), 1056 if standard else 480, (standard, False))
+                    fitted_width = rect()[2]
+                    for delta in (40, -40):
+                        drag(delta)
+                        wait_for(lambda: abs(rect()[2] - fitted_width) <= 2,
+                                 what=f'{fixed_mode} remains fixed after dragging')
+                        expect(int(standard), 1056 if standard else 480, (standard, False))
+                    evaluate('window.popupFitBeforeReload = true')
+                    cdp.send('Page.reload')
+                    wait_for(lambda: evaluate("!window.popupFitBeforeReload && "
+                                              "document.readyState === 'complete'"),
+                             what='replacement document loaded in fixed layout')
+                    expect(int(standard), 1056 if standard else 480, (standard, False))
+                    print(f'PASS: fixed {fixed_mode} layout across dragging and reload; Mobage stays hidden')
+                    return
+
                 expect(0, 480, (False, False))
                 # The window manager may clamp the requested height to the work area.
                 wait_for(lambda: 730 < evaluate('innerHeight') <= 962,
@@ -171,14 +211,13 @@ def main():
                 drag(40)
                 expect(1, 1056, (True, False))
                 drag(40)
-                expect(2, 1390, (True, True))
-                evaluate('window.popupFitBeforeReload = true')
+                expect(1, 1056, (True, False))
+                evaluate("""sessionStorage.setItem('__grancypherPopupWidthMode', '2');
+                    window.popupFitBeforeReload = true""")
                 cdp.send('Page.reload')
                 wait_for(lambda: evaluate("!window.popupFitBeforeReload && "
                                           "document.readyState === 'complete'"),
                          what='replacement document loaded')
-                expect(2, 1390, (True, True))
-                drag(-40)
                 expect(1, 1056, (True, False))
                 drag(-40)
                 expect(0, 480, (False, False))
@@ -192,7 +231,7 @@ def main():
                 expect(0, 320, (False, False))
                 evaluate("location.hash = 'authentication'")
                 expect(0, 480, (False, False))
-                print('PASS: initial fit, three width modes, reload, zoom change and login width')
+                print('PASS: two width modes, platform sidebar stays hidden, reload, zoom and login width')
         finally:
             for window in top_level_windows(process.pid):
                 post_close(window['hwnd'])

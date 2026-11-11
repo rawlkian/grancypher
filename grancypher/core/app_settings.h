@@ -41,6 +41,7 @@ enum class AppLanguage {
 enum class SurfaceMode { kSolid, kMica, kAcrylic, kMicaAlt };
 enum class TarouDockMode { kNone, kLeft, kRight };
 enum class TarouOpenMode { kSidebar, kPopup };
+enum class GameFitMode { kAutomatic, kCompact, kStandard };
 enum class TarouSidebarSide { kLeft, kRight };
 enum class ProxyMode { kSystem, kManual, kPac };
 enum class BrowserUserAgentMode { kDefault, kAndroidChrome, kIosSafari };
@@ -132,6 +133,7 @@ struct BrowserExtensionEntry {
   F(Bool, MuteGameWindows, mute_game_windows, false)                  \
   F(Bool, CheckForUpdatesOnStartup, check_for_updates_on_startup,     \
     true)                                                             \
+  F(Bool, AccelerateUpdateDownloads, accelerate_update_downloads, false) \
   F(String, SkippedStartupUpdateVersion,                              \
     skipped_startup_update_version, std::string())                    \
   F(String, ChangelogSeenVersion, changelog_seen_version,             \
@@ -252,6 +254,8 @@ struct BrowserExtensionEntry {
     TarouDockMode::kNone, kTarouDockModeNames)                        \
   F(TarouOpenMode, TarouOpenMode, tarou_open_mode,                    \
     TarouOpenMode::kSidebar, kTarouOpenModeNames)                      \
+  F(GameFitMode, GameFitMode, game_fit_mode,                           \
+    GameFitMode::kAutomatic, kGameFitModeNames)                       \
   F(TarouSidebarSide, TarouSidebarSide, tarou_sidebar_side,            \
     TarouSidebarSide::kRight, kTarouSidebarSideNames)                  \
   F(BrowserGraphicsBackend, GraphicsBackend, graphics_backend,        \

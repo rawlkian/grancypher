@@ -732,8 +732,21 @@ int ElaAppBar::takeOverNativeEvent(const QByteArray& eventType, void* message, l
         auto clientHeight = clientRect.bottom - clientRect.top;
         const bool customFrame = window()->property("GrancypherCustomFrame").toBool();
         const int resizeMargin = customFrame ? eWinHelper->getResizeBorderThickness(hwnd) : d->_win7Margins;
-        bool left = nativeLocalPos.x < resizeMargin;
-        bool right = nativeLocalPos.x >= clientWidth - resizeMargin;
+        int leftMargin = resizeMargin;
+        int rightMargin = resizeMargin;
+        const int sidebarEdge = window()->property("GrancypherSidebarResizeEdge").toInt();
+        if (sidebarEdge != 0 && !::IsZoomed(hwnd))
+        {
+            const int dpi = eWinHelper->getDpiForWindow(hwnd);
+            if (nativeLocalPos.y >= ::MulDiv(height(), dpi, 96))
+            {
+                // Widen the invisible grip beside the toolbar without moving its buttons.
+                const int sidebarMargin = qMax(resizeMargin, ::MulDiv(14, dpi, 96));
+                (sidebarEdge < 0 ? leftMargin : rightMargin) = sidebarMargin;
+            }
+        }
+        bool left = nativeLocalPos.x < leftMargin;
+        bool right = nativeLocalPos.x >= clientWidth - rightMargin;
         bool top = nativeLocalPos.y < (customFrame ? resizeMargin : d->_margins);
         bool bottom = nativeLocalPos.y >= clientHeight - resizeMargin;
         *result = HTNOWHERE;

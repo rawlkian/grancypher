@@ -569,7 +569,7 @@ void AboutWindow::BeginDownload() {
   const QPointer<AboutWindow> self(this);
   const std::shared_ptr<bool> active = download_active_;
   updates_->DownloadAsync(
-      release_,
+      release_, settings_ && settings_->accelerate_update_downloads,
       [self, active](qint64 received, qint64 total) {
         if (!self || !*active) {
           return;

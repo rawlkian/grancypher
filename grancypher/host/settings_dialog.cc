@@ -1487,6 +1487,9 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   AddSection(column, Tr("自动裁切游戏画面"));
   auto* auto_fit = AddToggle(column, Tr("启用自动裁切"), QString(),
                              &settings_->auto_fit_game);
+  AddCombo(column, Tr("裁切方式"), Tr("所有档位都隐藏左侧 Mobage 栏。"),
+           {Tr("自动（随窗口宽度）"), Tr("紧凑（仅游戏画面）"), Tr("标准（显示右侧游戏栏）")},
+           reinterpret_cast<int*>(&settings_->game_fit_mode));
   for (auto* scene : {
            AddToggle(column, Tr("布局初始化或变化"), QString(),
                      &settings_->auto_fit_popup_layout),
@@ -1706,6 +1709,11 @@ void SettingsDialog::BuildNetworkPage(QVBoxLayout* column) {
             QString::fromUtf8("iOS Safari")},
            reinterpret_cast<int*>(&settings_->user_agent_mode),
            /*restart=*/true);
+
+  AddSection(column, Tr("更新"));
+  AddToggle(column, Tr("更新国内加速"),
+            Tr("使用第三方 GH-Proxy 下载公开更新包，失败时自动改用 GitHub。版本和校验值仍由 GitHub 提供。"),
+            &settings_->accelerate_update_downloads);
 }
 
 // ===========================================================================

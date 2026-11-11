@@ -17,7 +17,7 @@ silent arguments, exit-code handling and restart with the same profile.
 Uses isolated LOCALAPPDATA and a temporary working directory. The marker
 `harness/out/unins000.exe` is removed in `finally`.
 
-Usage: python harness/tools/probe_update_setup_branch.py
+Usage: python harness/tools/probe_update_setup_branch.py [mirror|corrupt-mirror]
 """
 import ctypes
 import hashlib
@@ -38,7 +38,7 @@ OUT = ROOT / "harness/out"
 BINARY = OUT / "grancypher_qt.exe"
 MARKER = OUT / "unins000.exe"
 MINGW = Path("D:/Qt/Tools/mingw1310_64/bin/g++.exe")
-TAG = "v0.5.7"
+TAG = "v99.0.0"
 ASSET_NAME = f"Grancypher-{TAG}-Setup-win-x64.exe"
 
 SETUP_SOURCE = r"""
@@ -110,11 +110,17 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 class Handler(BaseHTTPRequestHandler):
     release = b""
     asset = b""
+    mirror = b""
+    downloads = []
 
     def do_GET(self):
         if self.path == "/latest":
             body, kind = Handler.release, "application/json"
-        elif self.path.startswith("/asset"):
+        elif self.path == "/mirror.exe":
+            Handler.downloads.append(self.path)
+            body, kind = Handler.mirror, "application/octet-stream"
+        elif self.path == "/asset.exe":
+            Handler.downloads.append(self.path)
             body, kind = Handler.asset, "application/octet-stream"
         else:
             self.send_error(404)
@@ -212,6 +218,9 @@ def main():
     }).encode("utf-8")
     Handler.release = release
     Handler.asset = asset
+    mirror_mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    Handler.mirror = (bytes([asset[0] ^ 1]) + asset[1:]
+                      if mirror_mode == "corrupt-mirror" else asset)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
@@ -220,8 +229,9 @@ def main():
     profile_dir = run / "Grancypher/Profiles/SetupBranch"
     profile_dir.mkdir(parents=True)
     (profile_dir / "settings.json").write_text(json.dumps({
-        "HomeUrl": "https://game.granbluefantasy.jp/",
+        "HomeUrl": "data:text/html,<title>Updater fixture</title>",
         "CheckForUpdatesOnStartup": False,
+        "AccelerateUpdateDownloads": bool(mirror_mode),
         "AutoCropGameContentOnPageLoad": False,
         "RuntimeLogEnabled": True,
         "LocalCacheEnabled": False,
@@ -234,6 +244,7 @@ def main():
         GRANCYPHER_DISABLE_GPU="1",
         GRANCYPHER_UPDATE_API=f"http://127.0.0.1:{port}/latest",
         GRANCYPHER_UPDATE_ASSET_URL=f"http://127.0.0.1:{port}/asset.exe",
+        GRANCYPHER_UPDATE_TEST_MIRROR_URL=f"http://127.0.0.1:{port}/mirror.exe",
         GRANCYPHER_UPDATE_TARGET=str(sandbox),
         GRANCYPHER_UPDATE_TEST="apply",
     )
@@ -271,6 +282,11 @@ def main():
 
             host_text = text()
             assert "（安装版）" in host_text, host_text[-2000:]
+            expected_downloads = ["/mirror.exe"] if mirror_mode else ["/asset.exe"]
+            if mirror_mode == "corrupt-mirror":
+                expected_downloads.append("/asset.exe")
+                assert "加速下载失败，回退 GitHub" in host_text
+            assert Handler.downloads == expected_downloads, Handler.downloads
             setup_text = (sandbox / "setup-run.txt").read_bytes().decode(
                 "utf-16-le", "replace")
             assert "/VERYSILENT" in setup_text, setup_text

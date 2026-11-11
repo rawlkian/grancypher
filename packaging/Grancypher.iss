@@ -5,7 +5,7 @@
   #define InstallerBaseFilename "Grancypher-Setup-win-x64"
 #endif
 #ifndef AppReleaseVersion
-  #define AppReleaseVersion "1.0.8"
+  #define AppReleaseVersion "1.0.9"
 #endif
 [Setup]
 AppId={{E51AA2B3-2075-4AD1-BD9B-18E8EE8CA33C}

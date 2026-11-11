@@ -28,6 +28,10 @@
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QAbstractButton>
 #include <commctrl.h>
+#include <shellapi.h>
+#include <propsys.h>
+#include <initguid.h>
+#include <propkey.h>
 
 #include <ElaAppBar.h>
 #include <ElaIconButton.h>
@@ -224,6 +228,9 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
   void ShowForBrowser();
   void CloseFromBrowser();
   bool IsTarouFor(QWidget* owner) const { return options_.tarou_panel && dock_owner_ == owner; }
+  bool FollowsOwner() const {
+    return options_.tarou_panel && options_.tarou_group_with_main_window;
+  }
   bool closing() const { return closing_requested_ || closed_by_browser_; }
   void UpdateTarouDock();
   void SetAlwaysOnTop(bool enabled);
@@ -240,6 +247,7 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
  protected:
   void paintEvent(QPaintEvent* event) override;
   void closeEvent(QCloseEvent* event) override;
+  void changeEvent(QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void moveEvent(QMoveEvent* event) override;
   // 同关于窗口：客户区铺满 HWND，系统非客户区不再画灰环。
@@ -345,9 +353,7 @@ PopupWindow::PopupWindow(QWidget* owner,
                          bool always_on_top, PopupWindowOptions options)
     : QWidget(nullptr), pinned_(always_on_top), dock_owner_(owner),
       shell_window_(request.window), options_(std::move(options)) {
-  // 太郎通过主窗口进入任务栏，普通网页弹窗保留各自的预览。
-  // 保持独立的 HWND 生命周期，由 CEF 管理弹窗关闭。
-  setWindowFlags(options_.tarou_panel ? Qt::Tool : Qt::Window);
+  setWindowFlags(FollowsOwner() ? Qt::Tool : Qt::Window);
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(QStringLiteral("Grancypher"));
   setProperty("GrancypherCustomFrame", true);
@@ -396,6 +402,21 @@ PopupWindow::PopupWindow(QWidget* owner,
   // 这个 HWND 上了。
   host_handle_ = content_->native_handle();
   top_level_hwnd_ = reinterpret_cast<HWND>(winId());
+  if (options_.tarou_panel && !FollowsOwner()) {
+    // Windows otherwise combines the popup with the main taskbar button.
+    IPropertyStore* properties = nullptr;
+    HRESULT result = SHGetPropertyStoreForWindow(
+        top_level_hwnd_, IID_PPV_ARGS(&properties));
+    if (SUCCEEDED(result)) {
+      wchar_t app_id[] = L"Grancypher.Tarou";
+      PROPVARIANT value{};
+      value.vt = VT_LPWSTR;
+      value.pwszVal = app_id;
+      result = properties->SetValue(PKEY_AppUserModel_ID, value);
+      properties->Release();
+    }
+    if (FAILED(result)) LogApp("无法设置太郎的独立任务栏图标");
+  }
   PopupWindows()[host_handle_] = this;
 
   setMinimumSize(MinimumWindowWidth(), kMinWindowHeight);
@@ -509,7 +530,7 @@ void PopupWindow::ShowForBrowser() {
     return;
   }
   UpdateTarouDock();
-  if (options_.tarou_panel && dock_owner_ && dock_owner_->isMinimized()) {
+  if (FollowsOwner() && dock_owner_ && dock_owner_->isMinimized()) {
     minimized_with_owner_ = true;
     showMinimized();
   } else {
@@ -606,6 +627,14 @@ void PopupWindow::moveEvent(QMoveEvent* event) {
   ScheduleGeometrySave();
 }
 
+void PopupWindow::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::WindowStateChange && options_.tarou_docking &&
+      !isMinimized() && !isMaximized() && !isFullScreen()) {
+    QTimer::singleShot(0, this, [this] { UpdateTarouDock(); });
+  }
+}
+
 void PopupWindow::ConstrainTarouDock(WINDOWPOS* position) {
   if (!position || !geometry_memory_ready_ || !options_.tarou_docking ||
       !dock_owner_ || !IsWindow(owner_hwnd_) || !IsWindow(top_level_hwnd_) ||
@@ -660,8 +689,8 @@ bool PopupWindow::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() == QEvent::DynamicPropertyChange &&
         static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "GrancypherBookmarkDockSpan") {
       UpdateTarouDock();
-    } else if (event->type() == QEvent::WindowStateChange ||
-               event->type() == QEvent::WindowActivate) {
+    } else if (FollowsOwner() && (event->type() == QEvent::WindowStateChange ||
+                                 event->type() == QEvent::WindowActivate)) {
       QTimer::singleShot(0, this, [this] { FollowOwnerWindowState(); });
     }
   }
@@ -669,7 +698,7 @@ bool PopupWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void PopupWindow::FollowOwnerWindowState() {
-  if (!dock_owner_ || !isVisible() || closing()) return;
+  if (!FollowsOwner() || !dock_owner_ || !isVisible() || closing()) return;
   if (dock_owner_->isMinimized()) {
     if (!isMinimized()) {
       minimized_with_owner_ = true;
@@ -901,7 +930,8 @@ void RefreshTarouPopupDocking(QWidget* owner) {
 void SetTarouPopupAlwaysOnTop(QWidget* owner, bool enabled) {
   for (const auto& entry : PopupWindows()) {
     auto* window = entry.second.data();
-    if (window && window->IsTarouFor(owner) && !window->closing())
+    if (window && window->IsTarouFor(owner) && window->FollowsOwner() &&
+        !window->closing())
       window->SetAlwaysOnTop(enabled);
   }
 }

@@ -188,6 +188,7 @@ struct BrowserExtensionEntry {
   F(Int, TarouBackgroundBrightness, tarou_background_brightness, 100) \
   F(Double, TarouCardOpacity, tarou_card_opacity, 1.0)                \
   F(Bool, TarouFollowAlwaysOnTop, tarou_follow_always_on_top, true)   \
+  F(Bool, TarouGroupWithMainWindow, tarou_group_with_main_window, true) \
   F(String, BossKey, boss_key, std::string())                         \
   F(String, BackKey, back_key, std::string())                         \
   F(String, ForwardKey, forward_key, std::string())                   \

@@ -77,7 +77,6 @@
 #include <QtCore/QBuffer>
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
-#include <QtCore/QElapsedTimer>
 #include <QtCore/QDir>
 #include <QtCore/QEvent>
 #include <QtGui/QPainterPath>
@@ -194,6 +193,7 @@
 namespace {
 
 using grancypher::LogApp;
+using grancypher::LogIfEnabled;
 using grancypher::Narrow;
 
 constexpr char kWindowTitle[] = "Grancypher";
@@ -1373,7 +1373,7 @@ class GameFitController : public grancypher::PageMessageObserver {
     const bool popup_layout = panes_[0].popup_layout ||
                               (panes_[1].viewport && panes_[1].popup_layout);
     const grancypher::GameFitResult fit = grancypher::ComputeGameFit(
-        inputs, count, current_dip, explicit_request || popup_layout);
+        inputs, count, current_dip);
 
     // 已经证明这里的画布是按视口重排的，自动路径就别再缩了——剩下的差值是
     // 画面，不是空白。用户点「重新适配」是明确意图，以它为准并重新给信任。
@@ -1403,7 +1403,7 @@ class GameFitController : public grancypher::PageMessageObserver {
         };
         have_split = grancypher::ComputeSplitWidths(
             sizes[0], sizes[1], correction_for(splitter_->widget(0)),
-            fit.correction_dip, &split_left, &split_right);
+            correction_for(splitter_->widget(1)), &split_left, &split_right);
       }
     }
 
@@ -2239,6 +2239,7 @@ struct ShellWindow {
 
   QPointer<grancypher::SettingsDialog> settings_dialog;
   QPointer<grancypher::SettingsDialog> profile_manager_dialog;
+  QPointer<QDialog> restart_prompt;
   std::function<void(const std::string&, const QString&)> open_profile_manager;
   std::function<void(const QString&)> open_settings_page;
   std::function<void()> open_settings;
@@ -3101,10 +3102,6 @@ void ShellWindow::Build() {
       return;
     }
 
-    // 构造耗时只在排查开关打开时记一行：10 页按需构建之后应该只剩几十毫秒。
-    QElapsedTimer build_timer;
-    build_timer.start();
-
     // 「应用」和「确定」都走这里：先把内存里的设置 / 书签写盘，再刷新
     // 运行时。返回 false 时对话框保持打开，把错误显示在底部状态行。
     //
@@ -3217,10 +3214,6 @@ void ShellWindow::Build() {
     if (!page.isEmpty()) {
       dialog->ShowPage(page);
     }
-    if (qEnvironmentVariableIsSet("GRANCYPHER_LOG_TOPLEVELS")) {
-      LogApp("设置窗口构造耗时: " + std::to_string(build_timer.elapsed()) +
-             " ms");
-    }
     QObject::connect(dialog, &QDialog::finished, &window, [&, dialog](int) {
       // 保存 / 运行时刷新都在按钮回调里完成了。取消时对话框已经把设置和
       // 当场生效的外观拉回「上次应用」的状态；这里只补一次内核静音，
@@ -3230,8 +3223,10 @@ void ShellWindow::Build() {
       // 换代理的公开接口，只能重启。这里明确告诉用户，别让他以为没生效。
       // 提示按「累计应用过」判断：先应用再取消，改动仍然已经落盘。
       if (dialog->restart_required()) {
-        const bool restarted = grancypher::ShowRestartPrompt(
-            &window, [&](QString* error) {
+        // Let the settings close handler unwind before opening another window.
+        QTimer::singleShot(0, &window, [this] {
+          restart_prompt = grancypher::ShowRestartPrompt(
+            &window, [this](QString* error) {
               LogApp("正在启动新实例（--restart）");
               const bool started = QProcess::startDetached(
                   qApp->applicationFilePath(),
@@ -3244,13 +3239,15 @@ void ShellWindow::Build() {
                     QString::fromUtf8("无法启动新实例，请手动关闭后重新打开。");
               }
               return started;
+            }, [](bool restarted) {
+              if (restarted) {
+                LogApp("用户选择立即重启，关闭当前进程");
+                qApp->quit();
+              } else {
+                LogApp("用户选择稍后重启");
+              }
             });
-        if (restarted) {
-          LogApp("用户选择立即重启，关闭当前进程");
-          qApp->quit();
-        } else {
-          LogApp("用户选择稍后重启");
-        }
+        });
       }
     });
     dialog->show();
@@ -5152,6 +5149,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       if (!owner) return nullptr;
       grancypher::PopupWindowOptions options;
       options.tarou_panel = owner->is_tarou_panel(QString::fromStdString(request.url));
+      options.tarou_group_with_main_window = owner->settings.tarou_group_with_main_window;
       if (options.tarou_panel) {
         for (ShellWindow* instance : s_instances) {
           if (instance->ext_side && instance->ext_side->is_open() &&
@@ -5159,13 +5157,15 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
             instance->ext_side->CloseView();
         }
         const auto owner_id = owner->window_id;
-        options.set_tarou_always_on_top = [owner_id](bool enabled) {
-          for (ShellWindow* instance : s_instances) {
-            if (instance->window_id != owner_id) continue;
-            instance->set_always_on_top(enabled);
-            break;
-          }
-        };
+        if (options.tarou_group_with_main_window) {
+          options.set_tarou_always_on_top = [owner_id](bool enabled) {
+            for (ShellWindow* instance : s_instances) {
+              if (instance->window_id != owner_id) continue;
+              instance->set_always_on_top(enabled);
+              break;
+            }
+          };
+        }
         options.tarou_docking = [owner_id] {
           grancypher::TarouPopupDockState state;
           for (ShellWindow* instance : s_instances) {
@@ -5187,8 +5187,10 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       }
       auto resolved = request;
       resolved.window = owner->window_id;
+      const bool always_on_top = owner->settings.window_always_on_top &&
+          (!options.tarou_panel || options.tarou_group_with_main_window);
       return grancypher::CreatePopupWindow(&owner->window, resolved,
-          owner->settings.window_always_on_top, std::move(options));
+          always_on_top, std::move(options));
     };
     popup_host.show = [](HWND host_window, int browser_id) {
       grancypher::ShowPopupWindow(host_window);
@@ -6239,8 +6241,11 @@ void ShellWindow::BeginClose() {
 void ShellWindow::Release() {
   delete preferences_watch;
   preferences_watch = nullptr;
-  // 管理器和主窗口同生命周期，但必须在 ~ElaWindow 之前显式删：~QDialog
-  // 会走 setVisible(false) → isActiveWindow()，风格插件那时可能已经没了。
+  // 顶层对话框必须在 ~ElaWindow 之前销毁。即使已经关闭，延迟删除也可能
+  // 还没处理；留给父窗口析构会让 ~QDialog 访问正在销毁的主窗口。
+  delete restart_prompt.data();
+  delete settings_dialog.data();
+  delete profile_manager_dialog.data();
   if (icon_manager != nullptr) {
     delete icon_manager;
     icon_manager = nullptr;
@@ -7068,42 +7073,8 @@ int WINAPI WinMain(HINSTANCE instance,
   QTimer pump_timer;
   pump_timer.setTimerType(Qt::PreciseTimer);
   pump_timer.setInterval(4);
-  QObject::connect(
-      &pump_timer, &QTimer::timeout, [] {
-        const ULONGLONG began = ::GetTickCount64();
-        static ULONGLONG previous_end = began;
-        static ULONGLONG report_at = began;
-        static ULONGLONG max_gap = 0, max_work = 0;
-        static unsigned slow_work = 0, delayed = 0;
-        const auto gap = began - previous_end;
-        max_gap = std::max(max_gap, gap);
-        if (gap > 32) ++delayed;
-        grancypher::PumpCefMessageLoop();
-        previous_end = ::GetTickCount64();
-        const ULONGLONG took = previous_end - began;
-        max_work = std::max(max_work, took);
-        if (took > 16) ++slow_work;
-        // Aggregate rather than write a log line per slow frame. Distinguish
-        // CEF work from delayed Qt dispatch; neither counter is a game FPS.
-        if (previous_end - report_at >= 5000) {
-          if (slow_work || delayed) {
-            grancypher::LogApp("CEF 调度统计: work>16ms=" +
-                std::to_string(slow_work) + " max_work=" + std::to_string(max_work) +
-                "ms gap>32ms=" + std::to_string(delayed) +
-                " max_gap=" + std::to_string(max_gap) + "ms");
-          }
-          report_at = previous_end;
-          slow_work = delayed = 0;
-          max_work = max_gap = 0;
-        }
-        // 泵跑在 Qt 的线程上，这一趟做多久就是外壳多久派发不了点击。
-        // 正常几十毫秒以内；超线性地涨说明内核的 UI 任务积压，是「加载中
-        // 按钮点不动」的另一条嫌疑，所以留一行证据而不是留着猜。
-        if (took > 500) {
-          grancypher::LogApp("CEF 消息泵单次耗时 " + std::to_string(took) +
-                             "ms");
-        }
-      });
+  QObject::connect(&pump_timer, &QTimer::timeout,
+                   [] { grancypher::PumpCefMessageLoop(); });
   pump_timer.start();
 
   // 托管缓存的后台节拍：回写落盘、预取计划、后台下载、前台忙碌窗口都在

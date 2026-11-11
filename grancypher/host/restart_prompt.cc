@@ -93,8 +93,11 @@ class NoticeCard : public QWidget {
 
 }  // namespace
 
-bool ShowRestartPrompt(QWidget* parent, RestartLauncher restart) {
-  ShellDialog dialog(parent);
+QDialog* ShowRestartPrompt(QWidget* parent, RestartLauncher restart,
+                           std::function<void(bool)> completed) {
+  auto* owned_dialog = new ShellDialog(parent);
+  owned_dialog->setAttribute(Qt::WA_DeleteOnClose);
+  ShellDialog& dialog = *owned_dialog;
   dialog.setWindowTitle(QString::fromUtf8("需要重启"));
   dialog.setWindowButtonFlags(ElaAppBarType::CloseButtonHint);
   dialog.setAppBarHeight(kAppBarHeight);
@@ -202,7 +205,12 @@ bool ShowRestartPrompt(QWidget* parent, RestartLauncher restart) {
                               : error));
                    });
 
-  return dialog.exec() == QDialog::Accepted;
+  QObject::connect(&dialog, &QDialog::finished, &dialog,
+                   [completed = std::move(completed)](int result) {
+                     if (completed) completed(result == QDialog::Accepted);
+                   });
+  dialog.open();
+  return owned_dialog;
 }
 
 }  // namespace grancypher

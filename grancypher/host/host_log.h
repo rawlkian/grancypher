@@ -10,7 +10,7 @@
 //
 // 落盘位置（对齐旧版 DebugLogService / RuntimeLogService）：
 //
-//   grancypher_host.log          程序当前目录，始终写入；现有排查脚本读它。
+//   grancypher_host.log          程序当前目录，仅启用运行日志或 Debug 时写入。
 //   <profile>/Logs/app-YYYYMMDD.log
 //                                「记录程序运行日志」打开时写，按天切分。
 //   <profile>/Logs/debug.log     profile 下存在 debug.enabled 标记时写。
@@ -20,13 +20,7 @@
 // debug.log 每行带进程号和 ISO 8601 本地时间；app 日志每行带 ISO 8601
 // 本地时间。grancypher_host.log 保持原来的 `[tag] 消息` 格式不变。
 //
-// 为什么是 header-only 的 inline 函数：日志要能在任何模块里用，
-// 但为它单开一个 .cc 会让 build_host.sh 的源文件列表多一行，
-// 而且它没有任何状态。inline 让链接器自己合并。
-//
-// 打开方式：FILE_APPEND_DATA + 每次开关句柄。看起来浪费，但这台机器上
-// 日志量是「每次启动几十行」级别，换成常开句柄反而要处理进程被强杀时的
-// 缓冲区丢失——那才是真正麻烦的地方。
+// 关闭运行日志和 Debug 时不写日志文件，也不构造日志消息。
 
 #ifndef GRANCYPHER_HOST_HOST_LOG_H_
 #define GRANCYPHER_HOST_HOST_LOG_H_
@@ -212,7 +206,12 @@ inline bool SetDebugLogEnabled(bool enabled) {
   return true;
 }
 
+inline bool HostLogEnabled() {
+  return RuntimeLogEnabled() || DebugLogEnabled();
+}
+
 inline void AppendLogLine(const char* tag, const std::string& text) {
+  if (!HostLogEnabled()) return;
   std::string tagged = "[";
   tagged += tag;
   tagged += "] ";
@@ -241,6 +240,19 @@ inline void LogPage(const std::string& text) {
   if (RuntimeLogEnabled() || DebugLogEnabled()) AppendLogLine("page", text);
 }
 
+// Evaluate diagnostic expressions only when the user has enabled logging.
+template <class Message>
+inline void LogIfEnabled(const char* tag, Message&& message) {
+  if (HostLogEnabled()) AppendLogLine(tag, message());
+}
+
 }  // namespace grancypher
+
+// Keep qualified calls (grancypher::LogApp(...)) valid as well.
+#define LogApp(...) LogIfEnabled("app", [&]() { return (__VA_ARGS__); })
+#define LogCef(...) LogIfEnabled("cef", [&]() { return (__VA_ARGS__); })
+#define LogWin(...) LogIfEnabled("win", [&]() { return (__VA_ARGS__); })
+#define LogCdp(...) LogIfEnabled("cdp", [&]() { return (__VA_ARGS__); })
+#define LogPage(...) LogIfEnabled("page", [&]() { return (__VA_ARGS__); })
 
 #endif  // GRANCYPHER_HOST_HOST_LOG_H_

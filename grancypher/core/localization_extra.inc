@@ -481,6 +481,8 @@
 {"弹出窗口", "彈出視窗", "Popup window", "ポップアップウィンドウ"},
 {"太郎侧边栏位置", "太郎側邊欄位置", "Tarou sidebar position", "Tarou サイドバーの位置"},
 {"太郎弹窗吸附", "太郎彈出視窗吸附", "Tarou popup docking", "Tarou ポップアップの吸着"},
+{"太郎弹窗与主窗口联动", "太郎彈出視窗與主視窗連動", "Group Tarou popup with main window", "太郎のポップアップをメインウィンドウと連動"},
+{"关闭后，太郎弹窗在任务栏单独显示，可独立最小化、激活和置顶。重新打开弹窗后生效。", "關閉後，太郎彈出視窗在工作列單獨顯示，可獨立最小化、啟用和置頂。重新開啟彈出視窗後生效。", "Turn off to give Tarou its own taskbar button and independent minimize, activation, and always-on-top controls. Takes effect when you reopen the popup.", "オフにすると太郎がタスクバーに個別に表示され、最小化、アクティブ化、最前面表示を個別に操作できます。ポップアップを開き直すと反映されます。"},
 {"与吸附的书签悬浮窗在同一侧时，太郎贴在书签悬浮窗外侧；分处两侧时各自贴着主窗口。", "與吸附的書籤浮動視窗在同一側時，太郎貼在書籤浮動視窗外側；分處兩側時各自貼著主視窗。", "On the same side, Tarou docks outside the floating bookmarks. On opposite sides, each docks to the main window.", "フローティングブックマークと同じ側では、その外側に吸着します。反対側ではそれぞれメインウィンドウに吸着します。"},
 {"主窗口左侧", "主視窗左側", "Left of the main window", "メインウィンドウの左側"},
 {"主窗口右侧", "主視窗右側", "Right of the main window", "メインウィンドウの右側"},

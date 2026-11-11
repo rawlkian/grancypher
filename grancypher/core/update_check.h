@@ -15,7 +15,7 @@
 namespace grancypher {
 
 // 当前程序版本，用于关于、环境报告和更新检查。
-inline constexpr char kAppVersion[] = "1.0.7";
+inline constexpr char kAppVersion[] = "1.0.8";
 
 // 更新仓库。和旧版同一个 Release 仓库。
 inline constexpr char kReleaseRepository[] = "rawlkian/grancypher-release";

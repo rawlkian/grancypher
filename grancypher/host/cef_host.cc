@@ -527,7 +527,6 @@ std::string GestureFromKeyEvent(const CefKeyEvent& event) {
 }
 
 // 外壳日志统一走 host_log.h，这里只做一层别名，避免每处都写 LogCef。
-void LogLine(const std::string& text) { LogCef(text); }
 
 // 只保留最后 max_lines 行。text 是从文件尾部截出来的，第一行多半是半截，
 // 正好在行数够的时候丢掉。
@@ -677,7 +676,7 @@ void PurgeSessionRestoreState(const std::wstring& profile_directory) {
   //   <LocalAppData>\Grancypher\Profiles\Default
   // 长度远超 16。宁可少删，不可错删。
   if (profile_directory.size() < 16) {
-    LogLine("会话恢复清理已跳过：profile 路径过短，疑似配置错误");
+    LogCef("会话恢复清理已跳过：profile 路径过短，疑似配置错误");
     return;
   }
 
@@ -716,7 +715,7 @@ void PurgeSessionRestoreState(const std::wstring& profile_directory) {
     ::snprintf(line, sizeof(line),
                "已清掉 %d 个会话恢复文件（防止上次强杀后被恢复成独立窗口）",
                removed);
-    LogLine(line);
+    LogCef(line);
   }
 }
 
@@ -806,7 +805,7 @@ void ClosePopupsForWindow(ShellWindowId window) {
     }
   }
   for (const auto& browser : targets) {
-    LogLine("关闭外壳窗口的网页弹窗 id=" +
+    LogCef("关闭外壳窗口的网页弹窗 id=" +
             std::to_string(browser->GetIdentifier()));
     browser->GetHost()->CloseBrowser(true);
   }
@@ -832,7 +831,7 @@ void AbortPendingPopup(int opener_id, int popup_id) {
   }
   const HWND host_window = it->second;
   g_pending_popup_windows.erase(it);
-  LogLine("弹窗创建被中止，销毁宿主窗口");
+  LogCef("弹窗创建被中止，销毁宿主窗口");
   DestroyPopupHostWindow(host_window);
 }
 
@@ -974,7 +973,7 @@ class PopupClient : public CefClient,
       // 宿主窗口显示后把键盘焦点直接交给页面：登录表单要能直接输入。
       browser->GetHost()->SetFocus(true);
     }
-    LogLine("网页弹窗已创建 id=" + std::to_string(browser->GetIdentifier()) +
+    LogCef("网页弹窗已创建 id=" + std::to_string(browser->GetIdentifier()) +
             (host_window_ != nullptr ? "（宿主窗口）" : ""));
   }
 
@@ -995,10 +994,10 @@ class PopupClient : public CefClient,
       PopupBrowserWindows().erase(host_window_);
       const HWND host_window = host_window_;
       host_window_ = nullptr;
-      LogLine("网页弹窗已关闭，销毁宿主窗口");
+      LogCef("网页弹窗已关闭，销毁宿主窗口");
       DestroyPopupHostWindow(host_window);
     } else {
-      LogLine("网页弹窗已关闭");
+      LogCef("网页弹窗已关闭");
     }
     // 退出流程里弹窗先关；关完继续关副窗格 / 主窗格。
     if (g_closing) {
@@ -1045,7 +1044,7 @@ class PopupClient : public CefClient,
       g_pending_popup_windows[{browser->GetIdentifier(), popup_id}] = host_window;
       window_info.runtime_style = CEF_RUNTIME_STYLE_CHROME;
       window_info.SetAsChild(host_window, CefRect(0, 0, width, height));
-      LogLine("嵌套弹窗已交给宿主窗口 " + std::to_string(width) + "x" +
+      LogCef("嵌套弹窗已交给宿主窗口 " + std::to_string(width) + "x" +
               std::to_string(height));
     }
     client = new PopupClient(browser->GetIdentifier(), popup_id, host_window,
@@ -1221,7 +1220,7 @@ class HostClient : public CefClient,
       return ::GetEnvironmentVariableW(L"GRANCYPHER_LOG_FOCUS", flag, 4) > 0;
     }();
     if (log_focus) {
-      LogLine(pane == 0 ? "主窗格获得焦点" : "副窗格获得焦点");
+      LogCef(pane == 0 ? "主窗格获得焦点" : "副窗格获得焦点");
     }
     if (g_game_focus) {
       g_game_focus(pane);
@@ -1310,13 +1309,13 @@ class HostClient : public CefClient,
     // 打不出任何字符，拦下来不会吃掉用户的输入。
     if (PageTextInputFocus(window_, secondary_ ? 1 : 0) && gesture != "F12") {
       if (log_keys) {
-        LogLine("按键 " + gesture + " → 输入框内，交给页面");
+        LogCef("按键 " + gesture + " → 输入框内，交给页面");
       }
       return false;
     }
     const bool handled = g_keyboard_shortcut(gesture);
     if (log_keys || handled) {
-      LogLine("按键 " + gesture + (handled ? " → 已处理" : " → 未绑定"));
+      LogCef("按键 " + gesture + (handled ? " → 已处理" : " → 未绑定"));
     }
     if (!handled) {
       return false;
@@ -1331,7 +1330,7 @@ class HostClient : public CefClient,
     // 网页弹窗走 PopupClient；真走到这里说明 client 没换上，绝不能让它
     // 覆盖游戏窗格的全局状态（g_browser / CDP / 页面桥）。
     if (browser->IsPopup()) {
-      LogLine("忽略误入 HostClient 的弹窗 browser");
+      LogCef("忽略误入 HostClient 的弹窗 browser");
       return;
     }
     WindowScope scope(window_);
@@ -1341,7 +1340,7 @@ class HostClient : public CefClient,
       g_secondary_channel = new DevToolsChannel();
       std::string channel_error;
       if (!g_secondary_channel->Attach(browser, &channel_error)) {
-        LogLine("副窗格 CDP 通道挂载失败: " + channel_error);
+        LogCef("副窗格 CDP 通道挂载失败: " + channel_error);
         g_secondary_channel = nullptr;
       } else {
         StartIdentityDialogTracking(window_, g_secondary_channel.get());
@@ -1356,7 +1355,7 @@ class HostClient : public CefClient,
         g_secondary_bridge = new PageBridge(window_, /*pane=*/1);
         std::string bridge_error;
         if (!g_secondary_bridge->Attach(browser, &bridge_error)) {
-          LogLine("副窗格消息通道挂载失败: " + bridge_error);
+          LogCef("副窗格消息通道挂载失败: " + bridge_error);
           g_secondary_bridge = nullptr;
         }
       }
@@ -1367,7 +1366,7 @@ class HostClient : public CefClient,
                        g_secondary_bounds.bottom - g_secondary_bounds.top,
                        SWP_NOZORDER | SWP_NOACTIVATE);
       }
-      LogLine("副游戏浏览器已创建 id=" +
+      LogCef("副游戏浏览器已创建 id=" +
               std::to_string(browser->GetIdentifier()));
       SetScrollbarsHidden(g_hide_scrollbars);
       return;
@@ -1378,7 +1377,7 @@ class HostClient : public CefClient,
     // 新建的游戏窗格继承静音设置，扩展弹窗保留自己的音频。
     if (!browser->IsPopup()) {
       browser->GetHost()->SetAudioMuted(g_audio_muted);
-      LogLine(std::string("游戏窗口静音已应用：") +
+      LogCef(std::string("游戏窗口静音已应用：") +
               (g_audio_muted ? "开" : "关") + "（IsAudioMuted=" +
               (browser->GetHost()->IsAudioMuted() ? "1" : "0") + "）");
     }
@@ -1413,7 +1412,7 @@ class HostClient : public CefClient,
                static_cast<unsigned long long>(
                    reinterpret_cast<uintptr_t>(g_parent)),
                static_cast<unsigned long>(style), frame_url.c_str());
-    LogLine(line);
+    LogCef(line);
 
     // 主 browser 才挂 CDP 通道。弹窗是独立 browser，它的 CDP 由弹窗自己的
     // 生命周期管，混在一起会让 message id 对不上（每个 browser 一套 id 空间）。
@@ -1421,7 +1420,7 @@ class HostClient : public CefClient,
       g_channel = new DevToolsChannel();
       std::string channel_error;
       if (!g_channel->Attach(browser, &channel_error)) {
-        LogLine("CDP 通道挂载失败: " + channel_error);
+        LogCef("CDP 通道挂载失败: " + channel_error);
         g_channel = nullptr;
       } else {
         StartIdentityDialogTracking(window_, g_channel.get());
@@ -1439,14 +1438,14 @@ class HostClient : public CefClient,
       g_page_bridge = new PageBridge(window_, /*pane=*/0);
       std::string bridge_error;
       if (!g_page_bridge->Attach(browser, &bridge_error)) {
-        LogLine("页面消息通道挂载失败: " + bridge_error);
+        LogCef("页面消息通道挂载失败: " + bridge_error);
         g_page_bridge = nullptr;
       }
     }
 
     if (g_embed_mode == EmbedMode::kReparent) {
       ReparentIntoShell(handle, g_parent, g_browser_bounds);
-      LogLine("已把顶层内核窗口收养为外壳子窗口");
+      LogCef("已把顶层内核窗口收养为外壳子窗口");
       return;
     }
 
@@ -1458,7 +1457,7 @@ class HostClient : public CefClient,
                      g_browser_bounds.right - g_browser_bounds.left,
                      g_browser_bounds.bottom - g_browser_bounds.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
-      LogLine("内核窗口已对齐到游戏区");
+      LogCef("内核窗口已对齐到游戏区");
     }
   }
 
@@ -1483,7 +1482,7 @@ class HostClient : public CefClient,
                static_cast<int>(user_gesture),
                static_cast<int>(target_disposition),
                static_cast<int>(g_popup_mode));
-    LogLine(line);
+    LogCef(line);
 
     // GBF 的 Mobage 登录会 window.open 一个授权确认窗口。默认由外壳建
     // 独立顶层窗口承载（kWindow）；kChild / kDefault 留作诊断对照。
@@ -1509,11 +1508,11 @@ class HostClient : public CefClient,
           window_info.SetAsChild(host_window, CefRect(0, 0, width, height));
           client = new PopupClient(browser->GetIdentifier(), popup_id,
                                    host_window, window_);
-          LogLine("弹窗已交给宿主窗口 " + std::to_string(width) + "x" +
+          LogCef("弹窗已交给宿主窗口 " + std::to_string(width) + "x" +
                   std::to_string(height));
           return false;
         }
-        LogLine("宿主未接受弹窗，退回游戏区子窗口");
+        LogCef("宿主未接受弹窗，退回游戏区子窗口");
       }
 
       // kChild（以及 kWindow 宿主不可用时的回落）：变成外壳的子窗口，
@@ -1533,7 +1532,7 @@ class HostClient : public CefClient,
       window_info.SetAsChild(pane_parent, CefRect(x, y, w, h));
       client = new PopupClient(browser->GetIdentifier(), popup_id, nullptr,
                                window_);
-      LogLine("弹窗已收为外壳子窗口 " + std::to_string(w) + "x" +
+      LogCef("弹窗已收为外壳子窗口 " + std::to_string(w) + "x" +
               std::to_string(h));
       return false;
     }
@@ -1554,7 +1553,7 @@ class HostClient : public CefClient,
     // 窗口在本轮拆除中已经被摘掉（例如主窗格先销毁、副窗格随后才回来）：
     // 不能再往全局状态里写，否则会改到别的窗口。
     if (g_windows.find(window_) == g_windows.end()) {
-      LogLine(secondary_ ? "副游戏浏览器已关闭（窗口已移除）"
+      LogCef(secondary_ ? "副游戏浏览器已关闭（窗口已移除）"
                          : "主游戏浏览器已关闭（窗口已移除）");
       return;
     }
@@ -1587,7 +1586,7 @@ class HostClient : public CefClient,
       if (g_active_pane == 1) {
         g_active_pane = 0;
       }
-      LogLine("副游戏浏览器已关闭");
+      LogCef("副游戏浏览器已关闭");
       if (g_secondary_closed) {
         // 回调常驻：关掉再开分屏还要用它清理控件。外壳的 lambda 在主函数
         // 作用域内，生命周期覆盖整个 CEF 运行期。
@@ -1601,7 +1600,7 @@ class HostClient : public CefClient,
       }
       if (WindowCloseRequested(window_)) {
         if (g_browser) {
-          LogLine("请求关闭窗口（副窗格已关闭，继续关主窗格）");
+          LogCef("请求关闭窗口（副窗格已关闭，继续关主窗格）");
           g_browser->GetHost()->CloseBrowser(true);
         } else {
           // 主窗格先没了：整个窗口到此为止。
@@ -1661,7 +1660,7 @@ class HostClient : public CefClient,
         g_channel = new DevToolsChannel();
         std::string channel_error;
         if (!g_channel->Attach(g_browser, &channel_error)) {
-          LogLine("提升后 CDP 通道挂载失败: " + channel_error);
+          LogCef("提升后 CDP 通道挂载失败: " + channel_error);
           g_channel = nullptr;
         }
       }
@@ -1669,11 +1668,11 @@ class HostClient : public CefClient,
         g_page_bridge = new PageBridge(window_, /*pane=*/0);
         std::string bridge_error;
         if (!g_page_bridge->Attach(g_browser, &bridge_error)) {
-          LogLine("提升后消息通道挂载失败: " + bridge_error);
+          LogCef("提升后消息通道挂载失败: " + bridge_error);
           g_page_bridge = nullptr;
         }
       }
-      LogLine("副窗格已提升为主窗格 id=" +
+      LogCef("副窗格已提升为主窗格 id=" +
               std::to_string(g_browser->GetIdentifier()));
       // 旧主窗格没了，缓存页面感知跟着换到提升后的这一侧（现在它是 pane 0）。
       SetManagedCachePaneActive(ManagedPaneSlot(window_, 1), false);
@@ -1698,7 +1697,7 @@ class HostClient : public CefClient,
       }
     }
     if (g_secondary_browser) {
-      LogLine("主窗格已关闭，顺带关闭副窗格");
+      LogCef("主窗格已关闭，顺带关闭副窗格");
       g_secondary_browser->GetHost()->CloseBrowser(true);
       return;
     }
@@ -1749,7 +1748,7 @@ class HostClient : public CefClient,
       // Refresh both its cached flags and the current document after navigation.
       SetElementDraggingEnabled(g_element_dragging);
       SetContextMenusDisabled(g_context_menus_disabled);
-      LogLine(std::string(secondary_ ? "副窗格" : "主窗格") +
+      LogCef(std::string(secondary_ ? "副窗格" : "主窗格") +
               "主框架加载完成 status=" + std::to_string(http_status_code));
       if (secondary_) {
         SetGameScrollbarTheme(g_dark_scrollbars);
@@ -1790,7 +1789,7 @@ class HostClient : public CefClient,
     if (frame != nullptr && frame->IsMain()) {
       WindowScope scope(window_);
       EndStartupBackground();
-      LogLine("主框架加载失败 code=" + std::to_string(error_code) + " " +
+      LogCef("主框架加载失败 code=" + std::to_string(error_code) + " " +
               error_text.ToString());
     }
   }
@@ -1908,7 +1907,7 @@ LRESULT CALLBACK HideDefaultChromeFrame(int code, WPARAM wparam, LPARAM lparam) 
       // DevTools 前端窗口是用户按 F12 主动要看的，内核建完就要显示，整段跳过。
       if (g_devtools_frame_pending) {
         g_devtools_frame_pending = false;
-        LogLine("开发者工具窗口交给内核显示");
+        LogCef("开发者工具窗口交给内核显示");
         return ::CallNextHookEx(g_default_frame_hook, code, wparam, lparam);
       }
       const auto original = reinterpret_cast<WNDPROC>(::GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
@@ -1922,7 +1921,7 @@ LRESULT CALLBACK HideDefaultChromeFrame(int code, WPARAM wparam, LPARAM lparam) 
       ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
           ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
       ::SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
-      LogLine("Chrome source frame hidden before first display");
+      LogCef("Chrome source frame hidden before first display");
     }
   }
   if (code == HCBT_ACTIVATE && g_hidden_chrome_frames.count(reinterpret_cast<HWND>(wparam))) return 1;
@@ -1985,7 +1984,7 @@ class AdoptedPageClient : public PopupClient {
         url != "chrome://new-tab-page/" && url != "chrome://new-tab-page") {
       return false;
     }
-    LogLine("网页弹窗导航到新标签页，关闭窗口");
+    LogCef("网页弹窗导航到新标签页，关闭窗口");
     CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> closing) {
       closing->GetHost()->CloseBrowser(true);
     }, browser));
@@ -2011,7 +2010,7 @@ class ChromeCreatedClient : public PopupClient {
     COLORREF color = 0;
     if (::GetLayeredWindowAttributes(source, &color, &opacity, &flags) &&
         (flags & LWA_ALPHA) && opacity == 0)
-      LogLine("Chrome source frame has zero opacity before adoption");
+      LogCef("Chrome source frame has zero opacity before adoption");
     ::ShowWindow(source, SW_HIDE);
     PopupClient::OnAfterCreated(browser);
   }
@@ -2037,7 +2036,7 @@ class ChromeCreatedClient : public PopupClient {
       if (width >= 320 && height >= 300) {
         features.width = width;
         features.height = height;
-        LogLine("网页窗口版按源窗口尺寸接管: " + std::to_string(width) + "x" +
+        LogCef("网页窗口版按源窗口尺寸接管: " + std::to_string(width) + "x" +
                 std::to_string(height));
       }
     }
@@ -2097,7 +2096,7 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
     if (config_.disable_gpu) {
       command_line->AppendSwitch("disable-gpu");
       command_line->AppendSwitch("disable-gpu-compositing");
-      LogLine("已注入 --disable-gpu（软件渲染）");
+      LogCef("已注入 --disable-gpu（软件渲染）");
     }
     if (config_.enable_extension_debugging) {
       command_line->AppendSwitch("enable-unsafe-extension-debugging");
@@ -2136,11 +2135,11 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       for (const auto& adapter : EnumerateGpuAdapters()) {
         if (adapter.id != config_.graphics_adapter_id) continue;
         command_line->AppendSwitchWithValue("use-adapter-luid", adapter.luid);
-        LogLine("CEF 指定显卡: " + adapter.id + " LUID=" + adapter.luid);
+        LogCef("CEF 指定显卡: " + adapter.id + " LUID=" + adapter.luid);
         found = true;
         break;
       }
-      if (!found) LogLine("指定显卡已不可用，CEF 回退到自动选择");
+      if (!found) LogCef("指定显卡已不可用，CEF 回退到自动选择");
     }
     // Match the legacy WebView2 FluentOverlay setting with Chromium's native
     // overlay path. Keep other requested features when adding this feature.
@@ -2154,7 +2153,7 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
       LogCef("host-resolver-rules=" +
              command_line->GetSwitchValue("host-resolver-rules").ToString());
     }
-    LogLine("命令行已处理");
+    LogCef("命令行已处理");
   }
 
  private:
@@ -2188,27 +2187,27 @@ DWORD WINAPI ProbeThreadProc(void* /*param*/) {
     return 0;
   }
   const std::string directory = Narrow(std::wstring(value, length));
-  LogLine("探针：走 browser 级 WebSocket 装扩展 " + directory);
+  LogCef("探针：走 browser 级 WebSocket 装扩展 " + directory);
 
   BrowserCdp cdp;
   std::string error;
   if (!cdp.Connect(g_debug_port, &error, 8000)) {
-    LogLine("探针：连接失败 " + error);
+    LogCef("探针：连接失败 " + error);
     return 0;
   }
 
   std::string extension_id;
   if (!cdp.LoadUnpacked(directory, &extension_id, &error)) {
-    LogLine("探针：loadUnpacked 失败 " + error);
+    LogCef("探针：loadUnpacked 失败 " + error);
     return 0;
   }
-  LogLine("探针：loadUnpacked 成功 id=" + extension_id);
+  LogCef("探针：loadUnpacked 成功 id=" + extension_id);
 
   std::string json;
   if (cdp.GetExtensions(&json, &error)) {
-    LogLine("探针：已装扩展 " + json);
+    LogCef("探针：已装扩展 " + json);
   } else {
-    LogLine("探针：getExtensions 失败 " + error);
+    LogCef("探针：getExtensions 失败 " + error);
   }
   cdp.Close();
   return 0;
@@ -2495,7 +2494,7 @@ bool InitializeCef(HINSTANCE instance,
   CefSettings settings;
   CefString(&settings.locale) = config.locale;
   CefString(&settings.accept_language_list) = config.locale;
-  LogLine("CEF 界面语言: " + config.locale);
+  LogCef("CEF 界面语言: " + config.locale);
   settings.no_sandbox = config.no_sandbox;
   // 单线程消息循环：CEF 用我们自己的消息泵，窗口过程照常收消息。
   settings.multi_threaded_message_loop = false;
@@ -2506,7 +2505,7 @@ bool InitializeCef(HINSTANCE instance,
   // CefHostConfig 的字段说明），所以恒为关闭。
   settings.external_message_pump = config.external_message_pump;
   settings.windowless_rendering_enabled = false;
-  settings.log_severity = LOGSEVERITY_INFO;
+  settings.log_severity = HostLogEnabled() ? LOGSEVERITY_INFO : LOGSEVERITY_DISABLE;
   settings.persist_session_cookies = true;
   settings.remote_debugging_port = config.remote_debugging_port;
   g_debug_port = config.remote_debugging_port;
@@ -2520,7 +2519,11 @@ bool InitializeCef(HINSTANCE instance,
     // 就已经被 SessionService 读进内存了，再删也没用。
     PurgeSessionRestoreState(config.cache_directory);
   }
-  if (!config.log_file.empty()) {
+  if (!HostLogEnabled()) {
+    // Chromium may initialize its log destination even at DISABLE severity.
+    // Use the Windows null device so initialization cannot truncate a disk file.
+    CefString(&settings.log_file) = L"NUL";
+  } else if (!config.log_file.empty()) {
     CefString(&settings.log_file) = config.log_file;
   }
 
@@ -2539,7 +2542,7 @@ bool InitializeCef(HINSTANCE instance,
       const std::string tail = ReadLogTail(config.log_file, 4096, 8);
       if (!tail.empty()) {
         detail += "\n\n内核日志末尾：\n" + tail;
-        LogLine("CefInitialize 失败，内核日志末尾：\n" + tail);
+        LogCef("CefInitialize 失败，内核日志末尾：\n" + tail);
       }
     }
     *error = detail;
@@ -2550,8 +2553,8 @@ bool InitializeCef(HINSTANCE instance,
   g_initialized = true;
   g_default_frame_hook = ::SetWindowsHookExW(WH_CBT, HideDefaultChromeFrame,
       nullptr, ::GetCurrentThreadId());
-  LogLine("CefInitialize 成功");
-  LogLine(CefCrashReportingEnabled() ? "本地崩溃转储已启用" : "本地崩溃转储未启用");
+  LogCef("CefInitialize 成功");
+  LogCef(CefCrashReportingEnabled() ? "本地崩溃转储已启用" : "本地崩溃转储未启用");
   return true;
 }
 
@@ -2651,7 +2654,7 @@ ShellWindowId CreateShellWindowBrowser(HWND parent,
       break;
   }
 
-  LogLine("嵌入模式=" + std::to_string(static_cast<int>(g_embed_mode)) +
+  LogCef("嵌入模式=" + std::to_string(static_cast<int>(g_embed_mode)) +
           " dip=" + std::to_string(width_dip) + "x" +
           std::to_string(height_dip));
 
@@ -2680,7 +2683,7 @@ ShellWindowId CreateShellWindowBrowser(HWND parent,
     return 0;
   }
 
-  LogLine("CreateBrowser 已调用: " + config.home_url +
+  LogCef("CreateBrowser 已调用: " + config.home_url +
           "（窗口 " + std::to_string(window) + "）");
   return window;
 }
@@ -2756,7 +2759,7 @@ bool CreateShellWindowSecondary(ShellWindowId window,
     return false;
   }
 
-  LogLine("副窗格 CreateBrowser 已调用: " + config.home_url);
+  LogCef("副窗格 CreateBrowser 已调用: " + config.home_url);
   return true;
 }
 
@@ -2803,7 +2806,7 @@ void CloseShellWindowSecondary(ShellWindowId window) {
     g_secondary_bounds = {0, 0, 0, 0};
     return;
   }
-  LogLine("请求关闭副窗格（窗口 " + std::to_string(target) + "）");
+  LogCef("请求关闭副窗格（窗口 " + std::to_string(target) + "）");
   g_secondary_browser->GetHost()->CloseBrowser(true);
 }
 
@@ -2886,11 +2889,11 @@ void ClosePrimaryShellWindowAndPromoteSecondary(ShellWindowId window) {
   }
   WindowScope scope(target);
   if (!g_browser || !g_secondary_browser) {
-    LogLine("关闭主窗格失败：主窗格或副窗格不存在");
+    LogCef("关闭主窗格失败：主窗格或副窗格不存在");
     return;
   }
   g_promote_secondary_on_primary_close = true;
-  LogLine("请求关闭主窗格（副窗格将提升为主窗格）");
+  LogCef("请求关闭主窗格（副窗格将提升为主窗格）");
   g_browser->GetHost()->CloseBrowser(true);
 }
 
@@ -3303,9 +3306,9 @@ void SetScrollbarsHidden(bool hidden) {
         "Emulation.setScrollbarsHidden", params,
         [hidden](bool ok, const std::string& json) {
           if (!ok) {
-            LogLine(std::string("设置滚动条可见性失败: ") + json);
+            LogCef(std::string("设置滚动条可见性失败: ") + json);
           } else {
-            LogLine(hidden ? "已隐藏页面滚动条" : "已显示页面滚动条");
+            LogCef(hidden ? "已隐藏页面滚动条" : "已显示页面滚动条");
           }
         });
     }
@@ -3453,7 +3456,7 @@ void CloseShellWindow(ShellWindowId window) {
     WindowScope scope(target);
     g_promote_secondary_on_primary_close = false;
     if (g_secondary_browser) {
-      LogLine("请求关闭外壳窗口（先关副窗格，窗口 " +
+      LogCef("请求关闭外壳窗口（先关副窗格，窗口 " +
               std::to_string(target) + "）");
       g_secondary_browser->GetHost()->CloseBrowser(true);
       return;
@@ -3463,7 +3466,7 @@ void CloseShellWindow(ShellWindowId window) {
       FinishWindowRemoval(target);
       return;
     }
-    LogLine("请求关闭外壳窗口（窗口 " + std::to_string(target) + "）");
+    LogCef("请求关闭外壳窗口（窗口 " + std::to_string(target) + "）");
     // force_close = true：不等网页的 beforeunload。销毁完成会触发
     // primary_closed。
     g_browser->GetHost()->CloseBrowser(true);
@@ -3564,12 +3567,12 @@ class AuxClient : public PopupClient {
     if (take_focus_) {
       browser->GetHost()->SetAutoResizeEnabled(true, CefSize(25, 25), CefSize(800, 600));
     }
-    LogLine("辅助浏览器已创建 slot=" + std::to_string(id_) + " id=" +
+    LogCef("辅助浏览器已创建 slot=" + std::to_string(id_) + " id=" +
             std::to_string(browser->GetIdentifier()));
   }
 
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
-    LogLine("辅助浏览器已关闭 slot=" + std::to_string(id_));
+    LogCef("辅助浏览器已关闭 slot=" + std::to_string(id_));
     AuxBrowsers().erase(id_);
     AuxStyleScripts().erase(id_);
     AuxConsoleHandlers().erase(id_);
@@ -3624,7 +3627,7 @@ class AuxClient : public PopupClient {
 
   bool OnAutoResize(CefRefPtr<CefBrowser>, const CefSize& size) override {
     if (!on_resize_) return false;
-    LogLine("扩展 popup 内容尺寸 " + std::to_string(size.width) + "x" + std::to_string(size.height));
+    LogCef("扩展 popup 内容尺寸 " + std::to_string(size.width) + "x" + std::to_string(size.height));
     on_resize_(size.width, size.height);
     return true;
   }
@@ -3640,7 +3643,7 @@ class AuxClient : public PopupClient {
         browser->GetMainFrame()->GetURL().ToString().rfind("chrome://extensions/", 0) == 0) {
       handler->second(text);
     }
-    LogLine("辅助浏览器控制台 slot=" + std::to_string(id_) + ": " + text);
+    LogCef("辅助浏览器控制台 slot=" + std::to_string(id_) + ": " + text);
     if (text.find(kAuxCloseSentinel) != std::string::npos) {
       if (browser) {
         browser->GetHost()->CloseBrowser(true);
@@ -3672,7 +3675,7 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
                               bool take_focus, std::function<void(int, int)> on_resize,
             std::function<void()> on_ready, bool show_status_bubble) {
   if (!g_initialized || parent == nullptr || url.empty()) {
-    LogLine("CreateAuxBrowser 参数不合法（内核未初始化或没有父窗口）");
+    LogCef("CreateAuxBrowser 参数不合法（内核未初始化或没有父窗口）");
     return 0;
   }
   const AuxBrowserId id = g_next_aux_id++;
@@ -3695,7 +3698,7 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
   // Chrome 风格有效（我们正是）。
   if (!show_status_bubble) {
     browser_settings.chrome_status_bubble = STATE_DISABLED;
-    LogLine("辅助浏览器状态气泡已关闭: " + url);
+    LogCef("辅助浏览器状态气泡已关闭: " + url);
   }
 
   // 扩展界面页（popup / 侧栏）要带 extra_info，渲染进程靠它认出「这是界面页」
@@ -3717,7 +3720,7 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
     const std::string current_page_url =
         game_frame ? game_frame->GetURL().ToString() : std::string();
     extra_info->SetString("current_page_url", current_page_url);
-    LogLine("辅助浏览器按扩展界面页创建，当前页面=" +
+    LogCef("辅助浏览器按扩展界面页创建，当前页面=" +
             (current_page_url.empty() ? "(未知)" : current_page_url));
     // **创建这一刻就排队**投后台垫片，不等 OnLoadStart。原因实测在两处：弹窗一
     // 打开，界面页几百毫秒内就向后台要菜单，而后台那句「当前是哪个页面」问的是
@@ -3741,10 +3744,10 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
   if (!CefBrowserHost::CreateBrowser(window_info, client, url, browser_settings,
                                      extra_info, nullptr)) {
     AuxBrowsers().erase(id);
-    LogLine("辅助浏览器创建失败: " + url);
+    LogCef("辅助浏览器创建失败: " + url);
     return 0;
   }
-  LogLine("辅助浏览器请求已发出 slot=" + std::to_string(id) + " " + url);
+  LogCef("辅助浏览器请求已发出 slot=" + std::to_string(id) + " " + url);
   return id;
 }
 
@@ -3837,7 +3840,7 @@ void ClosePopupBrowserWindow(HWND host_window) {
   }
   const auto it = PopupBrowserWindows().find(host_window);
   if (it == PopupBrowserWindows().end() || !it->second) {
-    LogLine("关闭弹窗：找不到对应 browser（可能还没创建）");
+    LogCef("关闭弹窗：找不到对应 browser（可能还没创建）");
     return;
   }
   it->second->GetHost()->CloseBrowser(true);
@@ -3931,7 +3934,7 @@ void CloseRemainingBrowsers() {
     if (!entry.second.secondary_browser) {
       continue;
     }
-    LogLine("请求关闭内核（先关副窗格，窗口 " +
+    LogCef("请求关闭内核（先关副窗格，窗口 " +
             std::to_string(entry.first) + "）");
     WindowScope scope(entry.first);
     if (g_secondary_browser && g_secondary_browser->GetHost()) {
@@ -3944,7 +3947,7 @@ void CloseRemainingBrowsers() {
     if (!entry.second.browser) {
       continue;
     }
-    LogLine("请求关闭内核（窗口 " + std::to_string(entry.first) + "）");
+    LogCef("请求关闭内核（窗口 " + std::to_string(entry.first) + "）");
     WindowScope scope(entry.first);
     if (g_browser && g_browser->GetHost()) {
       // force_close = true：不等网页的 beforeunload，直接关。
@@ -3989,7 +3992,7 @@ void ShutdownCef() {
   // （Object reference incorrectly held at CefShutdown）。正常路径容器已经
   // 空，这里把剩下的一并放掉，顺带把数量记进日志——非零说明有 browser
   // 没走到 OnBeforeClose 的清理分支。
-  LogLine("关闭前引用: 窗口=" + std::to_string(g_windows.size()) + " 弹窗=" +
+  LogCef("关闭前引用: 窗口=" + std::to_string(g_windows.size()) + " 弹窗=" +
           std::to_string(PopupBrowsers().size()) + " 弹窗窗口=" +
           std::to_string(PopupBrowserWindows().size()) + " 辅助=" +
           std::to_string(AuxBrowsers().size()));
@@ -4009,7 +4012,7 @@ void ShutdownCef() {
     ::UnhookWindowsHookEx(g_default_frame_hook);
     g_default_frame_hook = nullptr;
   }
-  LogLine("CefShutdown");
+  LogCef("CefShutdown");
   CefShutdown();
   g_initialized = false;
   g_closing = false;

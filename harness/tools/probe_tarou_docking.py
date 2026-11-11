@@ -21,7 +21,8 @@ from probe_bookmark_motion import bounds
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override=None):
+def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override=None,
+        grouped=True):
     root = Path(tempfile.mkdtemp(prefix='grancypher_tarou_dock_'))
     profile = root / 'Grancypher/Profiles/TarouProbe'
     profile.mkdir(parents=True)
@@ -43,6 +44,8 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
         'HomeUrl': 'data:text/html,<title>tarou-probe-home</title>Fixture',
         'ExtensionFolders': [str(extension)], 'TarouOpenMode': mode,
         'TarouDockMode': side if dock else 'None',
+        'TarouGroupWithMainWindow': grouped,
+        'WindowAlwaysOnTop': not grouped,
         'BookmarkBarMode': 'Floating', 'BookmarkFloatDisplay': 'Icons',
         'BookmarkFloatDocked': True, 'BookmarkFloatSide': bookmark_side,
         'AutoFlipDockedPanels': False, 'BookmarkFloatFullWidth': 160,
@@ -102,6 +105,44 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                 def popup():
                     return next((w for w in top_level_windows(process.pid) if 'Tarou' in w['title']), None)
                 tarou = wait_for(popup, what='standalone Tarou popup')['hwnd']
+                if not grouped:
+                    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+                    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+                    user32.GetWindow.restype = wintypes.HWND
+                    ex_style = user32.GetWindowLongW(tarou, -20)
+                    assert not (ex_style & 0x0080), 'Tarou has tool-window style'
+                    assert not user32.GetWindow(tarou, 4), 'Tarou has a native owner'
+                    assert not (ex_style & 0x0008), 'Tarou inherited topmost'
+                    assert user32.GetWindowLongW(main, -20) & 0x0008
+                    assert '无法设置太郎的独立任务栏图标' not in log()
+
+                    def docked():
+                        strip_width = round(44 * user32.GetDpiForWindow(main) / 96)
+                        return abs(bounds(main)[0] - bounds(tarou)[2] - strip_width) <= 2
+
+                    wait_for(docked, what='independent Tarou docked outside bookmarks')
+                    panel_x = bounds(tarou)[0]
+                    x, y, _, _ = bounds(main)
+                    user32.SetWindowPos(main, None, x + 30, y + 15, 0, 0, 0x0015)
+                    wait_for(lambda: bounds(tarou)[0] != panel_x,
+                             what='independent Tarou follows owner move')
+                    assert docked(), (bounds(main), bounds(tarou), bounds(floating))
+                    user32.ShowWindow(main, 6)
+                    wait_for(lambda: user32.IsIconic(main), what='main window minimized')
+                    time.sleep(.2)
+                    assert not user32.IsIconic(tarou), 'Tarou minimized with main window'
+                    user32.ShowWindow(tarou, 6)
+                    wait_for(lambda: user32.IsIconic(tarou), what='Tarou minimized independently')
+                    user32.ShowWindow(main, 9)
+                    wait_for(lambda: not user32.IsIconic(main), what='main window restored')
+                    time.sleep(.2)
+                    assert user32.IsIconic(tarou), 'Tarou restored with main window'
+                    user32.SetWindowPos(main, None, x, y, 0, 0, 0x0015)
+                    user32.ShowWindow(tarou, 9)
+                    wait_for(docked, what='independent Tarou redocks after restore')
+                    print('PASS: Tarou stays docked with independent taskbar, minimization and topmost state',
+                          flush=True)
+                    return
                 open_panel()
                 time.sleep(1.2)
                 assert len([w for w in top_level_windows(process.pid) if 'Tarou' in w['title']]) == 1
@@ -220,3 +261,4 @@ if __name__ == '__main__':
         for bookmark_side in ['Left', 'Right']:
             run(binary, side, bookmark_side)
     run(binary, 'Left', 'Left', dock=False)
+    run(binary, 'Left', 'Left', grouped=False)

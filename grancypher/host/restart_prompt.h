@@ -14,6 +14,7 @@
 
 #include <QString>
 
+class QDialog;
 class QWidget;
 
 namespace grancypher {
@@ -22,9 +23,10 @@ namespace grancypher {
 // |error| 并返回 false，对话框会留在原地显示原因。
 using RestartLauncher = std::function<bool(QString* error)>;
 
-// 显示提示框。返回 true 表示用户点了「立即重启」且新实例已经起来，
+// 异步显示提示框，不进入嵌套事件循环。completed 为 true 时新实例已启动，
 // 调用方接着退出当前进程即可。
-bool ShowRestartPrompt(QWidget* parent, RestartLauncher restart);
+QDialog* ShowRestartPrompt(QWidget* parent, RestartLauncher restart,
+                           std::function<void(bool)> completed);
 
 }  // namespace grancypher
 

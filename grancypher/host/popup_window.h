@@ -34,6 +34,7 @@ struct TarouPopupDockState {
 };
 struct PopupWindowOptions {
   bool tarou_panel = false;
+  bool tarou_group_with_main_window = true;
   std::function<void(bool)> set_tarou_always_on_top;
   std::function<TarouPopupDockState()> tarou_docking;
 };

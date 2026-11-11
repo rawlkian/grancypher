@@ -246,6 +246,13 @@ constexpr char kScriptTemplate[] = R"JS(
     // accounts for its own frame and tool rail on the host side.
     return isAuthenticationPage() ? Math.max(480, width) : width;
   };
+  const fitWidth = () => {
+    const preset = popupWidth();
+    const right = gameRightEdge();
+    if (preset == null && right == null) return null;
+    const scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+    return Math.ceil(Math.max(preset ?? 0, (right ?? 0) + 1) + scrollbar);
+  };
   const selectPopupWidth = () => {
     const previousWidth = previousPopupWidth || popupWidth();
     const width = window.innerWidth;
@@ -286,7 +293,7 @@ constexpr char kScriptTemplate[] = R"JS(
       cropped = cropped || getComputedStyle(menu).display === 'none';
     }
 
-    const width = popupWidth() ?? gameWidth();
+    const width = fitWidth();
     if ((popupZoom || cropped) && notify && width >= 160 && width <= 2000 &&
         Math.abs(width - reportedWidth) > 1) {
       reportedWidth = width;
@@ -297,14 +304,14 @@ constexpr char kScriptTemplate[] = R"JS(
 
   window.__grancypherFitGame = () => {
     if (!apply(false)) return null;
-    return gameWidth();
+    return fitWidth();
   };
 
   // 宿主主动要求重新适配时调用：量一次并把结果按「强制 / 非强制」上报。
   window.__grancypherRefit = (force, fromWindowDrag) => {
     if (popupZoom) {
       if (fromWindowDrag) selectPopupWidth();
-      const width = popupWidth();
+      const width = fitWidth();
       post('grancypher:popup-fit:' + width.toFixed(2) + ':' +
            window.innerWidth.toFixed(2) + ':' + firstPopupHeight.toFixed(2));
       firstPopupHeight = 0;
@@ -382,15 +389,12 @@ constexpr char kScriptTemplate[] = R"JS(
     if (button) post('grancypher:game-size-changed');
   }, true);
 
-  function gameWidth() {
+  function gameRightEdge() {
     const game = gameContainer();
     const wrapper = game?.id === 'wrapper' ? game : game?.querySelector('#wrapper');
     if (!game || !wrapper) return null;
-    // Measure the actual game content. Host window chrome is accounted for
-    // separately, so only one CSS pixel is needed for fractional rounding.
-    const gameRect = game.getBoundingClientRect();
-    const wrapperRect = wrapper.getBoundingClientRect();
-    return Math.ceil(wrapperRect.right - gameRect.left + 1);
+    // Use viewport coordinates so the target includes any left inset.
+    return wrapper.getBoundingClientRect().right + window.scrollX;
   }
 
   const observer = new MutationObserver(records => {

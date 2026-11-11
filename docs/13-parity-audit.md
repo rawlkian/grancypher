@@ -157,7 +157,7 @@ L3 代理链路验证时发现 `AppendSwitch("名字=值")` 只生成名为 `名
 ## L1/L2 日志路径与 Debug 模式
 
 - 日志落盘对齐旧版 `DebugLogService` / `RuntimeLogService`：
-  * `grancypher_host.log` 仍写在程序当前目录，保留给现有探针；
+  * `grancypher_host.log` 仅在用户开启运行日志或 Debug 时写在程序当前目录；关闭日志时不创建文件、不构造日志消息，CEF 内核日志同时禁用（初始化时应用）；
   * `<profile>/Logs/app-yyyyMMdd.log` 在「记录程序运行日志」开启时写入；
   * `<profile>/Logs/debug.log` 在 profile 下存在 `debug.enabled` 时写入，
     每行带 `[PID n]` 与 ISO 8601 本地时间（含时区偏移）。

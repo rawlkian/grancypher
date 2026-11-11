@@ -148,6 +148,7 @@ inline void TrackMaximizeClampWindow(QWidget* window) {
   MaximizeClampWindows().push_back(hwnd);
   // 只在登记这一刻写一行。WM_GETMINMAXINFO 一次最大化里就来好几轮，Qt 查
   // 边框尺寸时也会发一条，逐条记会把日志刷成几千行。
+  if (!HostLogEnabled()) return;
   char line[96];
   snprintf(line, sizeof(line), "maximize clamp registered hwnd=0x%lx",
            static_cast<unsigned long>(reinterpret_cast<uintptr_t>(hwnd)));

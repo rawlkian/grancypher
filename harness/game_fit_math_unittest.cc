@@ -28,11 +28,11 @@ bool Near(double value, double expected) {
 TEST(GameFitMathTest, SinglePaneShrinksByItsOwnDeficit) {
   const GamePaneFitInput panes[] = {Pane(/*content=*/480, /*viewport=*/860,
                                          /*width=*/380)};
-  const GameFitResult fit = ComputeGameFit(panes, 1, /*current=*/1000, false);
+  const GameFitResult fit = ComputeGameFit(panes, 1, /*current=*/1000);
 
   EXPECT_TRUE(Near(PaneCorrectionDip(panes[0]), -167.906976744186));
   EXPECT_EQ(fit.visible_panes, 1);
-  EXPECT_EQ(fit.target_width_dip, 832);
+  EXPECT_EQ(fit.target_width_dip, 833);
   EXPECT_TRUE(fit.should_resize);
 }
 
@@ -41,53 +41,57 @@ TEST(GameFitMathTest, SplitViewSumsBothPaneCorrections) {
       Pane(480, 800, 400),
       Pane(480, 900, 400),
   };
-  const GameFitResult fit = ComputeGameFit(panes, 2, 1000, false);
+  const GameFitResult fit = ComputeGameFit(panes, 2, 1000);
 
   EXPECT_TRUE(Near(PaneCorrectionDip(panes[0]), -160.0));
   EXPECT_TRUE(Near(PaneCorrectionDip(panes[1]), -186.666666666667));
   EXPECT_TRUE(Near(fit.correction_dip, -346.666666666667));
   EXPECT_EQ(fit.visible_panes, 2);
-  EXPECT_EQ(fit.target_width_dip, 653);
+  EXPECT_EQ(fit.target_width_dip, 654);
   EXPECT_TRUE(fit.should_resize);
 }
 
-TEST(GameFitMathTest, GrowthDeadZoneScalesWithVisiblePanes) {
-  // 每栏只多出 10 DIP：单栏在 16 DIP 内，双栏在 32 DIP 内，都不该动窗口。
-  const GamePaneFitInput single[] = {Pane(410, 400, 400)};
-  const GameFitResult one = ComputeGameFit(single, 1, 1000, false);
-  EXPECT_FALSE(one.should_resize);
-  EXPECT_EQ(one.target_width_dip, 1010);
+TEST(GameFitMathTest, SmallOverflowGrowsWindow) {
+  const GamePaneFitInput panes[] = {Pane(400.25, 400, 400)};
+  const GameFitResult fit = ComputeGameFit(panes, 1, 1000);
 
-  const GamePaneFitInput split[] = {Pane(410, 400, 400), Pane(410, 400, 400)};
-  const GameFitResult two = ComputeGameFit(split, 2, 1000, false);
-  EXPECT_TRUE(Near(two.correction_dip, 20.0));
-  EXPECT_FALSE(two.should_resize);
+  EXPECT_TRUE(fit.should_resize);
+  EXPECT_EQ(fit.target_width_dip, 1001);
+}
 
-  // 手动适配不受死区限制。
-  const GameFitResult forced = ComputeGameFit(single, 1, 1000, true);
-  EXPECT_TRUE(forced.should_resize);
-  EXPECT_EQ(forced.target_width_dip, 1010);
+TEST(GameFitMathTest, SplitViewRoundsEachPaneUp) {
+  const GamePaneFitInput panes[] = {Pane(400.25, 400, 400),
+                                    Pane(400.25, 400, 400)};
+  const GameFitResult fit = ComputeGameFit(panes, 2, 1000);
+  EXPECT_TRUE(fit.should_resize);
+  EXPECT_EQ(fit.target_width_dip, 1002);
+
+  int left = 0;
+  int right = 0;
+  ASSERT_TRUE(ComputeSplitWidths(400, 400, 0.25, 0.25, &left, &right));
+  EXPECT_EQ(left, 401);
+  EXPECT_EQ(right, 401);
 }
 
 TEST(GameFitMathTest, ShrinkingIsNotSubjectToDeadZone) {
   // 缩小本来就是「裁掉多余空白」，死区只限制「往大长一点点」。
   const GamePaneFitInput panes[] = {Pane(390, 400, 400)};
-  const GameFitResult fit = ComputeGameFit(panes, 1, 1000, false);
+  const GameFitResult fit = ComputeGameFit(panes, 1, 1000);
   EXPECT_TRUE(fit.should_resize);
   EXPECT_EQ(fit.target_width_dip, 990);
 }
 
 TEST(GameFitMathTest, TargetIsClampedToLegacyRange) {
   const GamePaneFitInput huge[] = {Pane(1200, 160, 800)};
-  EXPECT_EQ(ComputeGameFit(huge, 1, 900, false).target_width_dip, 4096);
+  EXPECT_EQ(ComputeGameFit(huge, 1, 900).target_width_dip, 4096);
 
   const GamePaneFitInput tiny[] = {Pane(160, 1200, 1200)};
-  EXPECT_EQ(ComputeGameFit(tiny, 1, 900, false).target_width_dip, 180);
+  EXPECT_EQ(ComputeGameFit(tiny, 1, 900).target_width_dip, 180);
 }
 
 TEST(GameFitMathTest, ZeroWidthPanesDoNotCountAsVisible) {
   const GamePaneFitInput panes[] = {Pane(480, 860, 380), Pane(480, 860, 0)};
-  const GameFitResult fit = ComputeGameFit(panes, 2, 1000, false);
+  const GameFitResult fit = ComputeGameFit(panes, 2, 1000);
   EXPECT_EQ(fit.visible_panes, 1);
   EXPECT_TRUE(Near(fit.correction_dip, -167.906976744186));
 }
@@ -96,7 +100,7 @@ TEST(GameFitMathTest, SplitWidthsApplyEachPaneDeficit) {
   int left = 0;
   int right = 0;
   ASSERT_TRUE(ComputeSplitWidths(400, 400, /*left_correction=*/-160.0,
-                                 /*total_correction=*/-347.0, &left, &right));
+                                 /*right_correction=*/-187.0, &left, &right));
   EXPECT_EQ(left, 240);
   EXPECT_EQ(right, 213);
   // 两栏目标合起来就是窗口宽度的增量。
@@ -107,7 +111,7 @@ TEST(GameFitMathTest, SplitWidthsStillAdjustWhenCorrectionsCancelOut) {
   int left = 0;
   int right = 0;
   ASSERT_TRUE(ComputeSplitWidths(400, 400, /*left_correction=*/50.0,
-                                 /*total_correction=*/0.0, &left, &right));
+                                 /*right_correction=*/-50.0, &left, &right));
   EXPECT_EQ(left, 450);
   EXPECT_EQ(right, 350);
 }

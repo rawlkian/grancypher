@@ -95,6 +95,7 @@ inline void ApplyWindowChrome(QWidget* window) {
       hwnd, static_cast<DWMWINDOWATTRIBUTE>(33), &rounded_corners, sizeof(rounded_corners));
   window->setProperty("GrancypherRoundedFrame", SUCCEEDED(corner_result));
   window->update();
+  if (!HostLogEnabled()) return;
   char status[128];
   snprintf(status, sizeof(status), "custom-frame border=0x%08lx corners=0x%08lx",
            static_cast<unsigned long>(border_result), static_cast<unsigned long>(corner_result));
@@ -280,6 +281,7 @@ class NativeBackdropProbe : public QObject, public QAbstractNativeEventFilter {
     window_->setProperty("GrancypherNativeBackdrop", active);
     window_->update();
     for (auto* child : window_->findChildren<QWidget*>()) child->update();
+    if (!HostLogEnabled()) return;
     // 要能点名：主窗口、设置、书签管理器、网页弹窗共用这一套画法，只报
     // mode/active 分不清是哪扇被拒了材质（layered 通常来自窗口整体透明度）。
     const QByteArray label = !window_->objectName().isEmpty()

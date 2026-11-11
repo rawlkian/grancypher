@@ -182,6 +182,12 @@ def main():
                 expect(1, 1056, (True, False))
                 drag(-40)
                 expect(0, 480, (False, False))
+                evaluate("""document.getElementById('wrapper').style.marginLeft = '6px';
+                    document.getElementById('mobage-game-container').style.zoom = '1.25'""")
+                expect(0, 409, (False, False))
+                assert evaluate("""document.getElementById('wrapper').getBoundingClientRect().right
+                    <= document.documentElement.clientWidth""")
+                evaluate("document.getElementById('wrapper').style.marginLeft = ''")
                 evaluate("document.getElementById('mobage-game-container').style.zoom = '1'")
                 expect(0, 320, (False, False))
                 evaluate("location.hash = 'authentication'")

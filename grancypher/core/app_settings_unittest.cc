@@ -75,7 +75,9 @@ TEST_F(AppSettingsTest, IconsOnlyFloatingDisplaySurvivesSaveAndLoad) {
 TEST_F(AppSettingsTest, TarouOpeningAndDockingSurviveSaveAndLoad) {
   AppSettings settings;
   EXPECT_EQ(TarouOpenMode::kSidebar, settings.tarou_open_mode);
+  EXPECT_TRUE(settings.tarou_group_with_main_window);
   settings.tarou_open_mode = TarouOpenMode::kPopup;
+  settings.tarou_group_with_main_window = false;
   settings.tarou_dock_mode = TarouDockMode::kLeft;
   settings.tarou_window_sizes["tarou-panel"] = {420, 720, 123, 78};
   const auto path = Path("tarou.json");
@@ -84,6 +86,7 @@ TEST_F(AppSettingsTest, TarouOpeningAndDockingSurviveSaveAndLoad) {
   const auto loaded = LoadSettings(path, &error);
   ASSERT_TRUE(loaded.has_value()) << error;
   EXPECT_EQ(TarouOpenMode::kPopup, loaded->tarou_open_mode);
+  EXPECT_FALSE(loaded->tarou_group_with_main_window);
   EXPECT_EQ(TarouDockMode::kLeft, loaded->tarou_dock_mode);
   ASSERT_EQ(1u, loaded->tarou_window_sizes.size());
   EXPECT_EQ(123, *loaded->tarou_window_sizes.at("tarou-panel").x);

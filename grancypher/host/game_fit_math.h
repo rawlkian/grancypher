@@ -50,35 +50,29 @@ struct GameFitResult {
 // 旧版 MainWindow.ResizeToKnownGameWidths 的计算部分。
 //
 // |panes| 只包含**可见**窗格；单窗格时就是主窗格，双视图时是两栏。
-// |explicit_request| 是用户点了「重新适配」——只有这条路径能绕过死区。
-// 注意旧版把死区挂在 explicitRequest 上，而不是挂在「强制适配」上：Size
-// 档位触发的适配同样要防止 1px 抖动。
 inline GameFitResult ComputeGameFit(const GamePaneFitInput* panes,
                                     int count,
-                                    int current_width_dip,
-                                    bool explicit_request) {
+                                    int current_width_dip) {
   GameFitResult result;
+  int target = current_width_dip;
   for (int i = 0; i < count; ++i) {
     if (panes[i].pane_width_dip <= 0.0) {
       continue;
     }
     ++result.visible_panes;
-    result.correction_dip += PaneCorrectionDip(panes[i]);
+    const double correction = PaneCorrectionDip(panes[i]);
+    result.correction_dip += correction;
+    // Each pane must fit independently after converting to whole DIP.
+    target += static_cast<int>(std::ceil(correction));
   }
 
-  int target = current_width_dip +
-               static_cast<int>(std::lround(result.correction_dip));
   target = std::clamp(target, 180, 4096);
   result.target_width_dip = target;
 
-  // 自动路径的防抖：只往大长一点点的时候不动。旧版的阈值是每窗格 16 DIP，
-  // 双视图翻倍。缩小本身不设阈值，但**不是无条件的**——缩完之后要靠
-  // ClassifyShrink 验证画布有没有跟着变窄，跟着变窄就不许再缩。
-  if (!explicit_request && target > current_width_dip &&
-      target - current_width_dip <= 16 * std::max(1, result.visible_panes)) {
-    return result;
-  }
-  result.should_resize = std::abs(target - current_width_dip) >= 3;
+  // Keep the shrink dead zone to avoid oscillation. Even small deficits
+  // can clip the game and need to grow the window.
+  result.should_resize =
+      target > current_width_dip || current_width_dip - target >= 3;
   return result;
 }
 
@@ -134,23 +128,18 @@ inline GameShrinkVerdict ClassifyShrink(const GameShrinkProbe& probe,
 
 // 双视图时每一栏自己的目标宽度。
 //
-// 旧版 SetSplitWidths 接收「左栏目标」和「两栏总目标」，右栏用减法得出：
-//   * 左栏 += 左栏自己的差值；
-//   * 总宽 += 两栏差值之和；
-// 这样即使两栏差值刚好抵消，也各自修正。返回 false 表示没有可调整的分屏。
+// 每栏独立向上取整，和 ComputeGameFit 的整窗目标保持一致。
 inline bool ComputeSplitWidths(int left_dip,
                                int right_dip,
                                double left_correction_dip,
-                               double total_correction_dip,
+                               double right_correction_dip,
                                int* left_target,
                                int* right_target) {
   if (left_dip <= 0 || right_dip <= 0) {
     return false;
   }
-  *left_target = left_dip + static_cast<int>(std::lround(left_correction_dip));
-  const int total =
-      left_dip + right_dip + static_cast<int>(std::lround(total_correction_dip));
-  *right_target = total - *left_target;
+  *left_target = left_dip + static_cast<int>(std::ceil(left_correction_dip));
+  *right_target = right_dip + static_cast<int>(std::ceil(right_correction_dip));
   return true;
 }
 

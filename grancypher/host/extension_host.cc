@@ -74,16 +74,11 @@ ExtensionHost::~ExtensionHost() {
   if (thread_ != nullptr) {
     // 不强制 TerminateThread：线程可能正卡在 recv 上，强杀会漏 socket 和
     // 堆锁。等待装了打断事件（见 Run），正常是一两百毫秒内收尾；20 秒只是
-    // 兜底，真用到就是异常，记一行。
+    // 兜底。
     if (stop_event_ != nullptr) {
       ::SetEvent(stop_event_);
     }
-    const ULONGLONG began = ::GetTickCount64();
     ::WaitForSingleObject(thread_, 20000);
-    const ULONGLONG waited = ::GetTickCount64() - began;
-    if (waited > 500) {
-      LogApp("扩展装载线程收尾用了 " + std::to_string(waited) + "ms");
-    }
     ::CloseHandle(thread_);
     thread_ = nullptr;
   }

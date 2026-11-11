@@ -1153,13 +1153,8 @@ void ExtensionBadgeWatcher::Stop() {
     // 这里等的是工作线程，而它的 CDP 请求要回 UI 线程应答——Stop() 正是在
     // UI 线程上被调（1.5 秒的扩展同步里、窗口 Release 里）。所以线程必须
     // 能被叫停：Run() 给本线程装了打断事件，socket 等待最多一个切片
-    // （100ms）就返回。等超过 100ms 说明上面这个前提破了，记下来。
-    const ULONGLONG began = ::GetTickCount64();
+    // （100ms）就返回。
     ::WaitForSingleObject(thread_, 2000);
-    const ULONGLONG waited = ::GetTickCount64() - began;
-    if (waited > 100) {
-      LogApp("扩展角标线程收尾用了 " + std::to_string(waited) + "ms");
-    }
     ::CloseHandle(thread_);
     thread_ = nullptr;
   }

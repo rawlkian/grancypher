@@ -478,9 +478,18 @@ QRect FloatingBookmarks::DockSpan() const {
   const int occupied = panel_width_;
   const qreal dpi = owner_->devicePixelRatioF();
   const qreal tolerance = 8 / dpi;
-  if (std::abs(x() + width() - owner.left()) > tolerance &&
-      std::abs(x() - owner.right() - 1) > tolerance) return {};
-  return QRect(mapToGlobal(PanelRect().topLeft().toPoint()).x(), owner.top(),
+  // Docking can query this immediately after a native move, before Qt's
+  // widget geometry has caught up.
+  QRect panel = geometry();
+  RECT native{};
+  if (GetWindowRect(reinterpret_cast<HWND>(internalWinId()), &native)) {
+    panel = QHighDpi::fromNativePixels(
+        QRect(native.left, native.top, native.right - native.left, native.bottom - native.top),
+        owner_->windowHandle());
+  }
+  if (std::abs(panel.right() + 1 - owner.left()) > tolerance &&
+      std::abs(panel.left() - owner.right() - 1) > tolerance) return {};
+  return QRect(panel.left() + qRound(PanelRect().left()), owner.top(),
                std::max(0, occupied), owner.height());
 }
 

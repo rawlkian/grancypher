@@ -75,7 +75,7 @@ class LogDirectory {
   std::wstring profile_, log_directory_;
 };
 
-TEST(HostLogTest, DisabledDiagnosticsPreserveErrors) {
+TEST(HostLogTest, DisabledLoggingCreatesNoFiles) {
   LogDirectory directory;
   directory.Configure(false);
   SetRuntimeLogEnabled(false);
@@ -84,10 +84,28 @@ TEST(HostLogTest, DisabledDiagnosticsPreserveErrors) {
   LogCef("engine-error");
   const auto text = directory.ReadHost();
   EXPECT_EQ(std::string::npos, text.find("hidden-"));
-  EXPECT_NE(std::string::npos, text.find("engine-error"));
+  EXPECT_TRUE(text.empty());
+  EXPECT_FALSE(std::filesystem::exists("grancypher_host.log"));
   // Without runtime logs or Debug mode nothing may appear in the profile.
   EXPECT_TRUE(directory.ReadRuntime().empty());
   EXPECT_TRUE(directory.ReadDebug().empty());
+}
+
+TEST(HostLogTest, DisabledLoggingDoesNotEvaluateMessages) {
+  LogDirectory directory;
+  directory.Configure(false);
+  int evaluated = 0;
+  const auto message = [&] { ++evaluated; return std::string("message"); };
+  LogApp(message());
+  LogCef(message());
+  LogWin(message());
+  LogPage(message());
+  LogCdp(message());
+  EXPECT_EQ(0, evaluated);
+  SetRuntimeLogEnabled(true);
+  LogApp(message());
+  EXPECT_EQ(1, evaluated);
+  EXPECT_NE(std::string::npos, directory.ReadHost().find("message"));
 }
 
 TEST(HostLogTest, ToggleTakesEffectWithoutRestart) {

@@ -105,6 +105,20 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                 def popup():
                     return next((w for w in top_level_windows(process.pid) if 'Tarou' in w['title']), None)
                 tarou = wait_for(popup, what='standalone Tarou popup')['hwnd']
+                if dock:
+                    owner_before = bounds(main)
+                    panel_before = bounds(tarou)
+                    dx, dy = 36, 24
+                    proposed = wintypes.RECT(panel_before[0] + dx, panel_before[1] + dy,
+                                             panel_before[2] + dx, panel_before[3] + dy)
+                    user32.SendMessageW(tarou, 0x0231, 0, 0)  # WM_ENTERSIZEMOVE
+                    handled = user32.SendMessageW(tarou, 0x0216, 0, ctypes.addressof(proposed))  # WM_MOVING
+                    user32.SetWindowPos(tarou, None, proposed.left, proposed.top, 0, 0, 0x0015)
+                    user32.SendMessageW(tarou, 0x0232, 0, 0)  # WM_EXITSIZEMOVE
+                    assert handled, 'Tarou did not handle the docked title-bar drag'
+                    assert bounds(main)[:2] == (owner_before[0] + dx, owner_before[1] + dy)
+                    assert bounds(tarou)[0] == panel_before[0] + dx
+                    print(f'PASS: dragging docked Tarou moves both windows (linked={grouped})', flush=True)
                 if not grouped:
                     user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
                     user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
@@ -114,7 +128,6 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                     assert not user32.GetWindow(tarou, 4), 'Tarou has a native owner'
                     assert not (ex_style & 0x0008), 'Tarou inherited topmost'
                     assert user32.GetWindowLongW(main, -20) & 0x0008
-                    assert '无法设置太郎的独立任务栏图标' not in log()
 
                     def docked():
                         strip_width = round(44 * user32.GetDpiForWindow(main) / 96)
@@ -140,7 +153,7 @@ def run(binary, side, bookmark_side, mode='Popup', dock=True, extension_override
                     user32.SetWindowPos(main, None, x, y, 0, 0, 0x0015)
                     user32.ShowWindow(tarou, 9)
                     wait_for(docked, what='independent Tarou redocks after restore')
-                    print('PASS: Tarou stays docked with independent taskbar, minimization and topmost state',
+                    print('PASS: Tarou stays docked with its own preview, minimization and topmost state',
                           flush=True)
                     return
                 open_panel()

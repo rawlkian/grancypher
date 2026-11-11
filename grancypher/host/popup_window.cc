@@ -28,10 +28,6 @@
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QAbstractButton>
 #include <commctrl.h>
-#include <shellapi.h>
-#include <propsys.h>
-#include <initguid.h>
-#include <propkey.h>
 
 #include <ElaAppBar.h>
 #include <ElaIconButton.h>
@@ -303,7 +299,9 @@ class PopupWindow : public QWidget, public QAbstractNativeEventFilter {
   bool initial_geometry_pending_ = false;
   RECT normal_native_geometry_{};
   bool user_moving_ = false;
+  bool moving_docked_pair_ = false;
   bool dpi_changing_ = false;
+  bool MoveDockedPair(const RECT* proposed);
   void ConstrainTarouDock(WINDOWPOS* position);
 };
 
@@ -402,21 +400,7 @@ PopupWindow::PopupWindow(QWidget* owner,
   // 这个 HWND 上了。
   host_handle_ = content_->native_handle();
   top_level_hwnd_ = reinterpret_cast<HWND>(winId());
-  if (options_.tarou_panel && !FollowsOwner()) {
-    // Windows otherwise combines the popup with the main taskbar button.
-    IPropertyStore* properties = nullptr;
-    HRESULT result = SHGetPropertyStoreForWindow(
-        top_level_hwnd_, IID_PPV_ARGS(&properties));
-    if (SUCCEEDED(result)) {
-      wchar_t app_id[] = L"Grancypher.Tarou";
-      PROPVARIANT value{};
-      value.vt = VT_LPWSTR;
-      value.pwszVal = app_id;
-      result = properties->SetValue(PKEY_AppUserModel_ID, value);
-      properties->Release();
-    }
-    if (FAILED(result)) LogApp("无法设置太郎的独立任务栏图标");
-  }
+  // A normal top-level Tarou window shares the process taskbar group.
   PopupWindows()[host_handle_] = this;
 
   setMinimumSize(MinimumWindowWidth(), kMinWindowHeight);
@@ -635,6 +619,33 @@ void PopupWindow::changeEvent(QEvent* event) {
   }
 }
 
+bool PopupWindow::MoveDockedPair(const RECT* proposed) {
+  if (!proposed || !user_moving_ || dock_moving_ || dpi_changing_ ||
+      !geometry_memory_ready_ || closing() || !options_.tarou_docking ||
+      !dock_owner_ || !IsWindow(owner_hwnd_) || IsIconic(owner_hwnd_) ||
+      IsZoomed(owner_hwnd_) || dock_owner_->isFullScreen() ||
+      IsIconic(top_level_hwnd_) || IsZoomed(top_level_hwnd_) ||
+      options_.tarou_docking().mode == TarouDockMode::kNone) {
+    return false;
+  }
+  RECT owner{}, popup{};
+  if (!GetWindowRect(owner_hwnd_, &owner) ||
+      !GetWindowRect(top_level_hwnd_, &popup)) {
+    return false;
+  }
+  const int dx = proposed->left - popup.left;
+  const int dy = proposed->top - popup.top;
+  // Keep the two windows together while Windows tracks the mouse. Apply
+  // docking constraints again when the drag ends.
+  const bool was_moving = moving_docked_pair_;
+  moving_docked_pair_ = true;
+  const BOOL moved = SetWindowPos(owner_hwnd_, nullptr, owner.left + dx,
+                                  owner.top + dy, 0, 0,
+                                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  if (!moved) moving_docked_pair_ = was_moving;
+  return moved != FALSE;
+}
+
 void PopupWindow::ConstrainTarouDock(WINDOWPOS* position) {
   if (!position || !geometry_memory_ready_ || !options_.tarou_docking ||
       !dock_owner_ || !IsWindow(owner_hwnd_) || !IsWindow(top_level_hwnd_) ||
@@ -664,7 +675,8 @@ void PopupWindow::ConstrainTarouDock(WINDOWPOS* position) {
 }
 
 void PopupWindow::UpdateTarouDock() {
-  if (dock_moving_ || !top_level_hwnd_ || !options_.tarou_docking || closing()) return;
+  if (dock_moving_ || moving_docked_pair_ || !top_level_hwnd_ ||
+      !options_.tarou_docking || closing()) return;
   dock_moving_ = true;
   if (options_.tarou_docking().mode == TarouDockMode::kNone) { dock_moving_ = false; return; }
   RECT current{};
@@ -784,7 +796,18 @@ bool PopupWindow::nativeEvent(const QByteArray& eventType,
     const MSG* msg = static_cast<const MSG*>(message);
     if (msg->hwnd == top_level_hwnd_ && options_.tarou_panel) {
       if (msg->message == WM_ENTERSIZEMOVE) user_moving_ = true;
-      if (msg->message == WM_EXITSIZEMOVE) user_moving_ = false;
+      if (msg->message == WM_EXITSIZEMOVE) {
+        user_moving_ = false;
+        if (moving_docked_pair_) {
+          moving_docked_pair_ = false;
+          UpdateTarouDock();
+        }
+      }
+      if (msg->message == WM_MOVING &&
+          MoveDockedPair(reinterpret_cast<const RECT*>(msg->lParam))) {
+        *result = TRUE;
+        return true;
+      }
       if (msg->message == WM_DPICHANGED) {
         dpi_changing_ = true;
         QTimer::singleShot(0, this, [this] {
@@ -824,7 +847,7 @@ bool PopupWindow::nativeEvent(const QByteArray& eventType,
           position->cy = normal_native_geometry_.bottom - normal_native_geometry_.top;
         }
       }
-      ConstrainTarouDock(reinterpret_cast<WINDOWPOS*>(msg->lParam));
+      if (!moving_docked_pair_) ConstrainTarouDock(position);
       if (handled != -1) return handled != 0;
     }
   }

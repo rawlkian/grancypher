@@ -1411,10 +1411,10 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged), tarou_side,
                    [tarou_side](int mode) { tarou_side->setEnabled(mode == static_cast<int>(TarouOpenMode::kSidebar)); });
   auto* tarou_group = AddToggle(column, Tr("太郎弹窗与主窗口联动"),
-      Tr("关闭后，太郎弹窗在任务栏单独显示，可独立最小化、激活和置顶。重新打开弹窗后生效。"),
+      Tr("关闭后，太郎在同一个任务栏图标下显示自己的窗口预览，可独立最小化、激活和置顶。重新打开弹窗后生效。"),
       &settings_->tarou_group_with_main_window);
   auto* tarou_dock = AddCombo(column, Tr("太郎弹窗吸附"),
-      Tr("与吸附的书签悬浮窗在同一侧时，太郎贴在书签悬浮窗外侧；分处两侧时各自贴着主窗口。"),
+      Tr("吸附后，拖动太郎标题栏可带动主窗口。与书签悬浮窗同侧时，太郎贴在书签栏外侧。"),
       {Tr("不吸附"), Tr("主窗口左侧"), Tr("主窗口右侧")},
       reinterpret_cast<int*>(&settings_->tarou_dock_mode));
   const auto update_popup_controls = [this, tarou_group, tarou_dock] {

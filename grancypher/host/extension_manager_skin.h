@@ -67,6 +67,20 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
   visit(document.head);
   const manager = document.querySelector('extensions-manager');
   if(!manager?.shadowRoot) return;
+  if (!manager.__grancypherReloadListener) {
+   manager.__grancypherReloadListener = true;
+   manager.addEventListener('click', event => {
+    const path = event.composedPath();
+    const view = path.find(node => node.localName === 'extensions-item' ||
+                                  node.localName === 'extensions-detail-view');
+    const item = view?.data;
+    if (!item?.id || item.location !== 'UNPACKED' ||
+        !path.some(node => node.id === 'dev-reload-button' || node.id === 'reload-button')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    console.info('__grancypher_reload__' + item.id);
+   }, true);
+  }
   visit(manager.shadowRoot);
   synchronizePins();
   const detail = manager.shadowRoot.querySelector('extensions-detail-view');

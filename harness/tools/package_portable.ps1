@@ -73,8 +73,7 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 太郎分离模式下，Windows 开启任务栏合并时，太郎和主窗口共用一个图标，各自显示窗口预览。
-- 分离和联动模式下，贴边吸附后都可以拖动太郎标题栏带动主窗口。
+- 修复文件夹插件重载异常，太郎重载后可重新打开。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8

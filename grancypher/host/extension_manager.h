@@ -47,6 +47,7 @@ struct ExtensionManagerCallbacks {
   // 内核分配给这个目录的扩展 id；没装载时返回空串。
   std::function<QString(const QString& folder)> extension_id;
   std::function<void(const QString& id, bool pinned)> pin_changed;
+  std::function<void(const QString& id)> reload_unpacked;
   // 写 settings.json。失败时把原因写进 |error|。
   std::function<bool(QString* error)> save_settings;
   // 扩展目录已经写进 settings，立刻装进内核。失败时把原因写进 |error|。
@@ -89,6 +90,7 @@ class ExtensionManagerWindow : public ElaDialog {
   AppSettings* settings_ = nullptr;
   std::function<QString(const QString&)> resolver_;
   std::function<void(const QString&, bool)> pin_changed_;
+  std::function<void(const QString&)> reload_unpacked_;
   std::function<bool(QString*)> save_settings_;
   QByteArray pinned_state_;
   QWidget* viewport_ = nullptr;

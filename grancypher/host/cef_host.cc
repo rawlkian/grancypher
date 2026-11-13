@@ -3874,7 +3874,9 @@ void ClosePopupBrowserWindow(HWND host_window) {
     LogCef("关闭弹窗：找不到对应 browser（可能还没创建）");
     return;
   }
-  it->second->GetHost()->CloseBrowser(true);
+  // OnBeforeClose may synchronously erase the map entry.
+  const CefRefPtr<CefBrowser> closing = it->second;
+  closing->GetHost()->CloseBrowser(true);
 }
 
 void SetPopupContentZoom(HWND host_window, int percent) {

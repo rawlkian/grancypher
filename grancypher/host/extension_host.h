@@ -69,6 +69,7 @@ class ExtensionHost {
 
   // 运行时安装单个扩展。结果合并进 Snapshot()，不影响已有条目。
   void InstallAsync(int debug_port, std::string folder);
+  void ReloadUnpackedAsync(int debug_port, std::string folder);
 
   // 运行时卸载。成功后从 Snapshot() 里摘掉该 id 的条目。
   void UninstallAsync(int debug_port, std::string extension_id);
@@ -93,7 +94,7 @@ class ExtensionHost {
   bool running() const;
 
  private:
-  enum class JobKind { kLoad, kInstall, kUninstall, kShimUi };
+  enum class JobKind { kLoad, kInstall, kReloadUnpacked, kUninstall, kShimUi };
   struct Job {
     JobKind kind = JobKind::kLoad;
     int port = 0;

@@ -83,6 +83,7 @@ ExtensionManagerWindow::ExtensionManagerWindow(
     AppSettings* settings, ExtensionManagerCallbacks callbacks, QWidget* parent)
     : ElaDialog(parent), settings_(settings), resolver_(std::move(callbacks.extension_id)),
       pin_changed_(std::move(callbacks.pin_changed)),
+      reload_unpacked_(std::move(callbacks.reload_unpacked)),
       save_settings_(std::move(callbacks.save_settings)) {
   setWindowTitle(QString::fromUtf8("Grancypher · 扩展程序"));
   if (parent) setWindowIcon(parent->windowIcon());
@@ -257,6 +258,15 @@ void ExtensionManagerWindow::EnsureBrowser() {
         if (guard) { guard->SyncBrowserBounds(); FocusAuxBrowser(guard->browser_); }
       });
   SetAuxBrowserConsoleHandler(browser_, [guard](const std::string& message) {
+    if (!guard) return;
+    const std::string reload_prefix = "__grancypher_reload__";
+    if (message.rfind(reload_prefix, 0) == 0) {
+      const QString id = QString::fromStdString(message.substr(reload_prefix.size()));
+      QMetaObject::invokeMethod(guard.data(), [guard, id] {
+        if (guard && guard->reload_unpacked_) guard->reload_unpacked_(id);
+      }, Qt::QueuedConnection);
+      return;
+    }
     const std::string prefix = "__grancypher_pin__";
     if (!guard || message.rfind(prefix, 0) != 0) return;
     const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(message.substr(prefix.size()))).object();

@@ -3655,6 +3655,19 @@ void ShellWindow::Build() {
         }
         return false;
       };
+      callbacks.reload_unpacked = [this](const QString& id) {
+        refresh_extension_ids();
+        const QString folder = extension_ids.key(id);
+        if (folder.isEmpty() || !QFileInfo(QDir(folder).filePath("manifest.json")).isFile()) return;
+        for (ShellWindow* instance : s_instances) {
+          for (auto* view : {instance->ext_popup, instance->ext_side}) {
+            if (view && QUrl(view->url()).host() == id) view->CloseView();
+          }
+          if (grancypher::IsTarouExtensionFolder(folder))
+            grancypher::CloseTarouPopup(&instance->window);
+        }
+        extension_host.ReloadUnpackedAsync(extension_debug_port, folder.toStdString());
+      };
       callbacks.install = [&](const QString& target, QString* error) {
         if (extension_debug_port <= 0) {
           if (error != nullptr) {

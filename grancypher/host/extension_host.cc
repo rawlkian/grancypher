@@ -131,6 +131,15 @@ void ExtensionHost::InstallAsync(int debug_port, std::string folder) {
   Enqueue(std::move(job));
 }
 
+void ExtensionHost::ReloadUnpackedAsync(int debug_port, std::string folder) {
+  if (folder.empty() || debug_port <= 0) return;
+  Job job;
+  job.kind = JobKind::kReloadUnpacked;
+  job.port = debug_port;
+  job.folders.push_back(std::move(folder));
+  Enqueue(std::move(job));
+}
+
 void ExtensionHost::UninstallAsync(int debug_port, std::string extension_id) {
   if (extension_id.empty() || debug_port <= 0) {
     return;
@@ -309,7 +318,8 @@ void ExtensionHost::Process(const Job& job,
   bool needs_injection = false;
   if (registry_read) {
     for (const std::string& folder : job.folders) {
-      if (registered.find(CanonicalExtensionFolder(folder)) == registered.end()) {
+      if (job.kind == JobKind::kReloadUnpacked ||
+          registered.find(CanonicalExtensionFolder(folder)) == registered.end()) {
         needs_injection = true;
         break;
       }
@@ -337,7 +347,7 @@ void ExtensionHost::Process(const Job& job,
       result.ok = false;
       result.message = "无法读取内核扩展注册表：" + registry_error;
       LogApp(result.message);
-    } else if (existing != registered.end()) {
+    } else if (existing != registered.end() && job.kind != JobKind::kReloadUnpacked) {
       result.extension_id = existing->second.id;
       result.ok = existing->second.enabled;
       result.message = result.ok ? "使用内核已加载的扩展" : "扩展已在内核中停用";

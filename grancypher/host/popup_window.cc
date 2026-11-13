@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QPointer>
@@ -932,15 +933,17 @@ bool ActivateTarouPopup(QWidget* owner) {
 }
 
 bool CloseTarouPopup(QWidget* owner) {
-  bool found = false;
+  std::vector<QPointer<PopupWindow>> matching;
   for (const auto& entry : PopupWindows()) {
     auto* window = entry.second.data();
     if (window && window->IsTarouFor(owner)) {
-      found = true;
-      if (!window->closing()) window->close();
+      matching.push_back(window);
     }
   }
-  return found;
+  for (const auto& window : matching) {
+    if (window && !window->closing()) window->close();
+  }
+  return !matching.empty();
 }
 
 void RefreshTarouPopupDocking(QWidget* owner) {

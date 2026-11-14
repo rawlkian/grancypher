@@ -46,6 +46,7 @@
 #include "grancypher/host/bookmark_actions.h"
 #include "grancypher/host/bookmark_visuals.h"
 #include "grancypher/host/host_log.h"
+#include "grancypher/host/nav_rail.h"
 
 namespace grancypher {
 namespace {
@@ -607,11 +608,28 @@ void FloatingBookmarks::BuildRows() {
 
   // 行数预算与旧版 RefreshBookmarks 完全一致：先保「书签」头行和「收藏」行，
   // 剩下的给书签；书签放不下时留一行做「更多」。
+  // 头行和收藏行的显隐、先后同样来自图标管理的「书签区」。
+  const auto hidden_tool = [this](const char* id) {
+    return std::find(settings_->hidden_tools.begin(),
+                     settings_->hidden_tools.end(), id) !=
+           settings_->hidden_tools.end();
+  };
+  const bool menu_allowed = !hidden_tool(kBookmarkMenuIconId);
+  const bool add_allowed = !hidden_tool(kAddBookmarkIconId);
+  const auto tool_order = NormalizeItemOrder(
+      settings_->tool_order, {kBookmarkMenuIconId, kAddBookmarkIconId});
+  const bool menu_first =
+      tool_order.empty() || tool_order.front() == kBookmarkMenuIconId;
+
   bool show_handle =
       settings_->bookmark_float_drag_handle_enabled && max_rows >= 3;
+  bool show_menu = menu_allowed;
   bool show_add =
-      max_rows - (show_handle ? 1 : 0) >= (total_pinned_ > 0 ? 3 : 2);
-  int fixed = 1 + (show_add ? 1 : 0) + (show_handle ? 1 : 0);
+      add_allowed &&
+      max_rows - (show_handle ? 1 : 0) >=
+          (show_menu ? 1 : 0) + 1 + (total_pinned_ > 0 ? 1 : 0);
+  int fixed = (show_menu ? 1 : 0) + (show_add ? 1 : 0) +
+              (show_handle ? 1 : 0);
   // 变量不能叫 slots —— 那是 Qt 的宏（Q_SLOTS），会被展开成空。
   int slot_count = std::max(0, max_rows - fixed);
   int visible =
@@ -619,7 +637,7 @@ void FloatingBookmarks::BuildRows() {
   if (total_pinned_ > 0 && slot_count == 0) {
     show_handle = false;
     show_add = false;
-    slot_count = std::max(1, max_rows - 1);
+    slot_count = std::max(1, max_rows - (show_menu ? 1 : 0));
     visible = total_pinned_ <= slot_count ? total_pinned_
                                           : std::max(0, slot_count - 1);
   }
@@ -640,8 +658,13 @@ void FloatingBookmarks::BuildRows() {
   if (show_handle && settings_->bookmark_float_drag_handle_on_top) {
     push(RowKind::kHandle, nullptr, 0);
   }
-  push(RowKind::kHeader, nullptr, 0);
-  if (show_add) {
+  if (show_add && !menu_first) {
+    push(RowKind::kAdd, nullptr, 0);
+  }
+  if (show_menu) {
+    push(RowKind::kHeader, nullptr, 0);
+  }
+  if (show_add && menu_first) {
     push(RowKind::kAdd, nullptr, 0);
   }
   for (int index = 0; index < visible; ++index) {

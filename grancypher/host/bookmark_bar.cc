@@ -34,6 +34,7 @@
 #include "grancypher/host/bookmark_actions.h"
 #include "grancypher/host/bookmark_visuals.h"
 #include "grancypher/host/host_log.h"
+#include "grancypher/host/nav_rail.h"
 
 namespace grancypher {
 namespace {
@@ -49,6 +50,10 @@ constexpr double kFullMaxWidth = 102;
 constexpr double kFullTextMaxWidth = 60;
 constexpr double kFullFontSize = 12;
 constexpr double kFullSpacing = 4;
+// 贴边栏的内边距。顶部/底部栏直接夹在标题栏和页面内容之间，没有这圈
+// 留白时图标会顶在边上；水平方向只留一点，太宽会和竖栏的缩进打架。
+constexpr double kBarPadX = 6;
+constexpr double kBarPadY = 4;
 // 单行横向滚动的步长：完整模式 106 / 图标模式 24。
 constexpr double kWheelStepFull = 106;
 constexpr double kWheelStepIcon = 24;
@@ -128,6 +133,27 @@ void BookmarkBar::SetScale(double scale) {
   Reload();
 }
 
+void BookmarkBar::ApplyIconSettings(const AppSettings& settings) {
+  const auto hidden = [&settings](const char* id) {
+    return std::find(settings.hidden_tools.begin(), settings.hidden_tools.end(),
+                     id) != settings.hidden_tools.end();
+  };
+  const bool show_menu = !hidden(kBookmarkMenuIconId);
+  const bool show_add = !hidden(kAddBookmarkIconId);
+  const auto order = NormalizeItemOrder(
+      settings.tool_order, {kBookmarkMenuIconId, kAddBookmarkIconId});
+  const bool menu_first =
+      order.empty() || order.front() == kBookmarkMenuIconId;
+  if (show_menu == show_menu_ && show_add == show_add_ &&
+      menu_first == menu_first_) {
+    return;
+  }
+  show_menu_ = show_menu;
+  show_add_ = show_add;
+  menu_first_ = menu_first;
+  Reload();
+}
+
 void BookmarkBar::SetDisplay(BookmarkFloatDisplay display) {
   if (display_ == display) {
     return;
@@ -193,9 +219,11 @@ void BookmarkBar::Layout() {
 
   const int row_h = Scaled(kRowHeight);
   const int cell = Scaled(kCell);
+  const int pad_x = Scaled(kBarPadX);
+  const int pad_y = Scaled(kBarPadY);
   const bool full = display_ == BookmarkFloatDisplay::kFull;
   // 完整模式的最大格子宽还要受可用宽度约束，别让一个书签把整条占满。
-  const int available = std::max(cell, width());
+  const int available = std::max(cell, width() - pad_x);
   const int icon_width = cell + Scaled(kIconMarginX) * 2;
   // 完整模式里除文字之外的那一圈：左右留白 + 图标 + 图标两侧间距。
   const int full_chrome = Scaled(kFullMarginX) * 2 + Scaled(kIcon) +
@@ -214,24 +242,29 @@ void BookmarkBar::Layout() {
   const QFontMetrics text_metrics(text_font);
 
   int row = 0;
-  int x = 0;
+  int x = pad_x;
   const auto append = [&](Item item, int width) {
     // 折行规则与旧版一致：只有 maxRows>1 才折，且当前行已经有东西。
-    if (max_rows_ > 1 && x > 0 && x + width > available) {
+    if (max_rows_ > 1 && !items_.empty() && x + width > available) {
       ++row;
-      x = 0;
+      x = pad_x;
     }
-    item.rect = QRectF(x, row * row_h, width, row_h);
+    item.rect = QRectF(x, pad_y + row * row_h, width, row_h);
     items_.push_back(item);
     x += width;
   };
 
-  Item open_item;
-  open_item.tool = 1;
-  append(open_item, icon_width);
-  Item add_item;
-  add_item.tool = 2;
-  append(add_item, icon_width);
+  // 书签区两个工具按钮的显隐和先后跟图标管理一致：竖栏、贴边栏、悬浮栏
+  // 读的是同一份 HiddenTools / ToolOrder。
+  for (int pass = 0; pass < 2; ++pass) {
+    const int tool = menu_first_ ? pass + 1 : 2 - pass;
+    if ((tool == 1 && !show_menu_) || (tool == 2 && !show_add_)) {
+      continue;
+    }
+    Item item;
+    item.tool = tool;
+    append(item, icon_width);
+  }
 
   for (const Bookmark* bookmark : store_->SidebarBookmarks()) {
     if (bookmark == nullptr) {
@@ -251,7 +284,8 @@ void BookmarkBar::Layout() {
     append(item, width);
   }
 
-  content_width_ = x;
+  // 右侧也留出同样的白：滚到底时最后一格不贴边。
+  content_width_ = x + pad_x;
   content_rows_ = row + 1;
 
   // 排查用：星标是书签栏的第一格，探测脚本照着这个坐标点它。
@@ -310,7 +344,7 @@ QRectF BookmarkBar::VisibleItemRect(int index) const {
 int BookmarkBar::PreferredHeight() const {
   const int row_h = Scaled(kRowHeight);
   const int rows = std::min(max_rows_, std::max(1, content_rows_));
-  return rows * row_h;
+  return rows * row_h + Scaled(kBarPadY) * 2;
 }
 
 QSize BookmarkBar::sizeHint() const {

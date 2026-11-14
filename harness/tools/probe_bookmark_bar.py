@@ -203,7 +203,8 @@ def run(binary, run_dir, port):
                           timeout=15)
         width, height = client_size(dialog)
         print("add dialog client:", (width, height), "scale:", scale)
-        assert 410 <= width / scale <= 460, (width, scale)
+        # 轻量对话框按 400 DIP 开窗（bookmark_add_dialog.cc 的 resize）。
+        assert 390 <= width / scale <= 430, (width, scale)
         assert 280 <= height / scale <= 340, (height, scale)
         capture_composed(dialog).save(run_dir / "add-bookmark-dialog.png")
         user32 = ctypes.WinDLL("user32")

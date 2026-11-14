@@ -58,6 +58,9 @@ class BookmarkBar : public QWidget {
   void SetDisplay(BookmarkFloatDisplay display);
   void SetMaxRows(int rows);
   void SetDragReorderEnabled(bool enabled);
+  // 「书签区」在图标管理里的显隐和顺序。竖栏、贴边栏、悬浮栏共用同一份
+  // ToolOrder / HiddenTools，三种形态必须表现一致。
+  void ApplyIconSettings(const AppSettings& settings);
   // 栏在窗口顶部时菜单往下弹，在底部时往上弹。
   void SetPopupBelow(bool below);
 
@@ -117,6 +120,9 @@ class BookmarkBar : public QWidget {
   int max_rows_ = 1;
   bool drag_reorder_enabled_ = true;
   bool popup_below_ = true;
+  bool show_menu_ = true;
+  bool show_add_ = true;
+  bool menu_first_ = true;
 
   std::function<void(const std::string&)> on_navigate_;
   std::function<void()> on_add_;

@@ -4004,7 +4004,13 @@ void ShellWindow::Build() {
         }
         return false;
       };
-      callbacks.apply = [&] { apply_sidebar(); };
+      callbacks.apply = [&] {
+        apply_sidebar();
+        // 「书签区」的显隐和顺序对贴边栏、悬浮栏同样生效。
+        if (apply_bookmark_bar) {
+          apply_bookmark_bar();
+        }
+      };
       icon_manager = new grancypher::IconManagerWindow(&settings, callbacks,
                                                        &window);
     }
@@ -4239,6 +4245,7 @@ void ShellWindow::Build() {
       bar->SetDisplay(settings.bookmark_embedded_display);
       bar->SetMaxRows(settings.bookmark_embedded_max_rows);
       bar->SetDragReorderEnabled(settings.bookmark_drag_reorder_enabled);
+      bar->ApplyIconSettings(settings);
       bar->Reload();
     }
     top_bar->setVisible(top);

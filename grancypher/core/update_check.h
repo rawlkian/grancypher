@@ -15,7 +15,7 @@
 namespace grancypher {
 
 // 当前程序版本，用于关于、环境报告和更新检查。
-inline constexpr char kAppVersion[] = "1.0.11";
+inline constexpr char kAppVersion[] = "1.0.12";
 
 // 更新仓库。和旧版同一个 Release 仓库。
 inline constexpr char kReleaseRepository[] = "rawlkian/grancypher-release";
@@ -42,6 +42,8 @@ struct UpdateAsset {
   std::string sha256;
   long long size = 0;
   bool installer = false;
+  // true 表示这是只含程序本体的增量包（不含 CEF），解压覆盖即可。
+  bool app_only = false;
 };
 
 struct AppRelease {
@@ -64,14 +66,35 @@ enum class UpdateParseOutcome {
   kInvalid,
 };
 
+// 从 libcef.dll 的 ProductVersion 里取运行时 key：
+// "156.0.14+g4fa4ab5+chromium-156.0.8078.48" -> "156.0.8078.48"。
+// 取不到合法的三段以上版本号时返回空串（调用方随后只找全量包）。
+std::string CefRuntimeKeyFromVersion(const std::string& product_version);
+
 // |architecture| 取 "x64" / "arm64"；|installer_installed| 为真时找 Setup，
 // 否则找 Portable。
+//
+// |cef_runtime_key| 非空时优先选
+// `Grancypher-App-<tag>-cef<key>-win-<arch>.zip`；没有或字段不合法就回退到
+// 全量包。App 包永远按便携包处理（installer=false），即使当前是安装版。
 UpdateParseOutcome ParseLatestRelease(const std::string& json,
                                       const AppVersion& current,
                                       const std::string& architecture,
                                       bool installer_installed,
+                                      const std::string& cef_runtime_key,
                                       AppRelease* release,
                                       std::string* error);
+
+// 老调用方不关心 App 包。
+inline UpdateParseOutcome ParseLatestRelease(const std::string& json,
+                                             const AppVersion& current,
+                                             const std::string& architecture,
+                                             bool installer_installed,
+                                             AppRelease* release,
+                                             std::string* error) {
+  return ParseLatestRelease(json, current, architecture, installer_installed,
+                            std::string(), release, error);
+}
 
 // 用户点过「跳过此版本」就不再提示同一个版本。|skipped| 是 settings 里
 // 存的字符串，可能为空或格式不对（格式不对视为没跳过）。

@@ -8,16 +8,23 @@ $stamp = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Chin
 $versionHeader = Get-Content -LiteralPath (Join-Path $repo 'grancypher/core/update_check.h') -Raw
 if ($versionHeader -notmatch 'kAppVersion\[\]\s*=\s*"([0-9.]+)"') { throw 'App version missing.' }
 $version = $Matches[1]
+$cefVersion = (Get-Item -LiteralPath (Join-Path $source 'libcef.dll')).VersionInfo.ProductVersion
+if ($cefVersion -match '(?i)chromium-([0-9]+(?:\.[0-9]+){2,})') { $cefKey = $Matches[1] }
+elseif ($cefVersion -match '^([0-9]+(?:\.[0-9]+){2,})') { $cefKey = $Matches[1] }
+else { throw "Cannot derive the CEF runtime key from libcef.dll ($cefVersion)." }
 $name = "Grancypher-v$version-Portable-win-x64-$stamp"
 $destination = Join-Path $repo "dist/$name"
 New-Item -ItemType Directory -Path $destination | Out-Null
 Copy-Item -LiteralPath (Join-Path $source $BinaryName) -Destination (Join-Path $destination 'Grancypher.exe')
-$runtime = @('crash_reporter.cfg',
-    'libcef.dll', 'chrome_elf.dll', 'icudtl.dat', 'resources.pak',
+# CEF runtime never changes between app releases; it stays out of the app-only
+# package. The in-app updater binds that package to this exact runtime key.
+$cefFiles = @('libcef.dll', 'chrome_elf.dll', 'icudtl.dat', 'resources.pak',
     'chrome_100_percent.pak', 'chrome_200_percent.pak', 'v8_context_snapshot.bin',
     'd3dcompiler_47.dll', 'dxcompiler.dll', 'vk_swiftshader.dll', 'vulkan-1.dll',
-    'vk_swiftshader_icd.json', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll',
-    'Qt6Network.dll', 'libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll')
+    'vk_swiftshader_icd.json')
+$appFiles = @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.dll',
+    'libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll')
+$runtime = @('crash_reporter.cfg') + $cefFiles + $appFiles
 foreach ($file in $runtime) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination $destination
 }
@@ -48,6 +55,19 @@ Prefix=.
 Plugins=.
 Translations=translations
 '@ | Set-Content -LiteralPath (Join-Path $destination 'qt.conf') -Encoding ascii
+# In-app update payload: same layout, app layer only.
+$appName = "Grancypher-App-v$version-cef$cefKey-win-x64"
+$appDestination = Join-Path $repo "dist/$appName"
+if (Test-Path -LiteralPath $appDestination) {
+    Remove-Item -LiteralPath $appDestination -Recurse -Force
+}
+Copy-Item -LiteralPath $destination -Destination $appDestination -Recurse
+foreach ($file in $cefFiles) {
+    Remove-Item -LiteralPath (Join-Path $appDestination $file) -Force
+}
+Remove-Item -LiteralPath (Join-Path $appDestination 'locales') -Recurse -Force
+# portable.flag would switch an installed build into portable mode.
+Remove-Item -LiteralPath (Join-Path $appDestination 'portable.flag') -Force
 @'
 Grancypher 绿色便携版（Windows x64）
 版本：__VERSION__
@@ -100,10 +120,16 @@ $hashes = Get-ChildItem -LiteralPath $destination -File -Recurse | Sort-Object F
 $hashes | Set-Content -LiteralPath (Join-Path $destination 'SHA256SUMS.txt') -Encoding utf8
 if (-not $StageOnly) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $archive = Join-Path (Split-Path $destination) "$name.zip"
-    [IO.Compression.ZipFile]::CreateFromDirectory($destination, $archive, [IO.Compression.CompressionLevel]::Optimal, $true)
-    $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$digest  $name.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
-    Write-Output $archive
+    foreach ($item in @(@($name, $destination), @($appName, $appDestination))) {
+        $archive = Join-Path (Split-Path $destination) "$($item[0]).zip"
+        if (Test-Path -LiteralPath $archive) {
+            Remove-Item -LiteralPath $archive -Force
+        }
+        [IO.Compression.ZipFile]::CreateFromDirectory($item[1], $archive, [IO.Compression.CompressionLevel]::Optimal, $true)
+        $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$digest  $($item[0]).zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+        Write-Output $archive
+    }
 }
 Write-Output $destination
+Write-Output $appDestination

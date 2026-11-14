@@ -555,7 +555,7 @@ done
   -L"${QT_LIB}" -lQt6Widgets -lQt6Gui -lQt6Network -lQt6Core \
   -luser32 -lgdi32 -lshell32 -ladvapi32 -lole32 -loleaut32 -luuid \
   -lcomctl32 -lcrypt32 -lrpcrt4 -lshlwapi -liphlpapi -lws2_32 -lwintrust -limm32 \
-  -lbcrypt \
+  -lbcrypt -lversion \
   -ld3d11 -ldxgi -ldwmapi -loleacc \
   -Wl,--stack,8388608 \
   -o "${BINARY}"

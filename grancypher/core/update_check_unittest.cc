@@ -18,6 +18,15 @@ AppVersion Version(int major, int minor, int build, int revision = 0) {
 const char kSha256[] =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+std::string AssetEntry(const std::string& name,
+                       const std::string& url,
+                       long long size,
+                       const std::string& digest) {
+  return std::string("{\"name\":\"") + name +
+         "\",\"browser_download_url\":\"" + url + "\",\"size\":" +
+         std::to_string(size) + ",\"digest\":\"" + digest + "\"}";
+}
+
 std::string ReleaseJson(const std::string& tag,
                         const std::string& asset_name,
                         const std::string& url,
@@ -27,10 +36,19 @@ std::string ReleaseJson(const std::string& tag,
                         bool prerelease = false) {
   return std::string("{\"draft\":") + (draft ? "true" : "false") +
          ",\"prerelease\":" + (prerelease ? "true" : "false") +
-         ",\"tag_name\":\"" + tag + "\",\"body\":\"更新说明\",\"assets\":[{" +
-         "\"name\":\"" + asset_name + "\",\"browser_download_url\":\"" + url +
-         "\",\"size\":" + std::to_string(size) + ",\"digest\":\"" + digest +
-         "\"}]}";
+         ",\"tag_name\":\"" + tag + "\",\"body\":\"更新说明\",\"assets\":[" +
+         AssetEntry(asset_name, url, size, digest) + "]}";
+}
+
+std::string MultiAssetReleaseJson(const std::string& tag,
+                                  const std::string& assets) {
+  return std::string("{\"draft\":false,\"prerelease\":false,\"tag_name\":\"") +
+         tag + "\",\"body\":\"更新说明\",\"assets\":[" + assets + "]}";
+}
+
+std::string DownloadUrl(const std::string& tag, const std::string& name) {
+  return "https://github.com/rawlkian/grancypher-release/releases/download/" +
+         tag + "/" + name;
 }
 
 TEST(UpdateCheckTest, ParsesVersionsWithOneToFourParts) {
@@ -119,6 +137,90 @@ TEST(UpdateCheckTest, PicksPortableAssetForCurrentArch) {
   EXPECT_EQ(release.asset.url, url);
   EXPECT_EQ(release.asset.sha256, kSha256);
   EXPECT_EQ(release.asset.size, 4096);
+  EXPECT_FALSE(release.asset.installer);
+}
+
+TEST(UpdateCheckTest, ExtractsCefRuntimeKeyFromProductVersion) {
+  EXPECT_EQ(CefRuntimeKeyFromVersion(
+                "156.0.14+g4fa4ab5+chromium-156.0.8078.48"),
+            "156.0.8078.48");
+  EXPECT_EQ(CefRuntimeKeyFromVersion("156.0.8078.48"), "156.0.8078.48");
+  EXPECT_EQ(CefRuntimeKeyFromVersion("Chromium-156.0.8078.48"),
+            "156.0.8078.48");
+  EXPECT_EQ(CefRuntimeKeyFromVersion("156.0.14 "), "156.0.14");
+  EXPECT_EQ(CefRuntimeKeyFromVersion(""), "");
+  EXPECT_EQ(CefRuntimeKeyFromVersion("156.0"), "");
+  EXPECT_EQ(CefRuntimeKeyFromVersion("not a version"), "");
+}
+
+TEST(UpdateCheckTest, PrefersAppAssetWhenCefKeyMatches) {
+  const std::string app_name =
+      "Grancypher-App-v0.5.7-cef156.0.8078.48-win-x64.zip";
+  const std::string full_name =
+      "Grancypher-v0.5.7-Setup-win-x64.exe";
+  const std::string json = MultiAssetReleaseJson(
+      "v0.5.7",
+      AssetEntry(full_name, DownloadUrl("v0.5.7", full_name), 8192,
+                 std::string("sha256:") + kSha256) +
+          "," +
+          AssetEntry(app_name, DownloadUrl("v0.5.7", app_name), 2048,
+                     std::string("sha256:") + kSha256));
+  AppRelease release;
+  std::string error;
+  ASSERT_EQ(ParseLatestRelease(json, Version(0, 5, 6), "x64",
+                               /*installer_installed=*/true,
+                               "156.0.8078.48", &release, &error),
+            UpdateParseOutcome::kUpdate);
+  ASSERT_TRUE(release.has_asset);
+  EXPECT_EQ(release.asset.name, app_name);
+  EXPECT_TRUE(release.asset.app_only);
+  // App 包即使当前是安装版也按便携包解压覆盖。
+  EXPECT_FALSE(release.asset.installer);
+  EXPECT_EQ(release.asset.size, 2048);
+}
+
+TEST(UpdateCheckTest, FallsBackToFullAssetWhenCefKeyMismatches) {
+  const std::string app_name =
+      "Grancypher-App-v0.5.7-cef156.0.8078.48-win-x64.zip";
+  const std::string full_name =
+      "Grancypher-v0.5.7-Setup-win-x64.exe";
+  const std::string json = MultiAssetReleaseJson(
+      "v0.5.7",
+      AssetEntry(app_name, DownloadUrl("v0.5.7", app_name), 2048,
+                 std::string("sha256:") + kSha256) +
+          "," +
+          AssetEntry(full_name, DownloadUrl("v0.5.7", full_name), 8192,
+                     std::string("sha256:") + kSha256));
+  AppRelease release;
+  std::string error;
+  ASSERT_EQ(ParseLatestRelease(json, Version(0, 5, 6), "x64",
+                               /*installer_installed=*/true, "156.0.9000.1",
+                               &release, &error),
+            UpdateParseOutcome::kUpdate);
+  ASSERT_TRUE(release.has_asset);
+  EXPECT_EQ(release.asset.name, full_name);
+  EXPECT_FALSE(release.asset.app_only);
+  EXPECT_TRUE(release.asset.installer);
+}
+
+TEST(UpdateCheckTest, InvalidAppAssetFallsBackToFullAsset) {
+  const std::string app_name =
+      "Grancypher-App-v0.5.7-cef156.0.8078.48-win-x64.zip";
+  const std::string full_name =
+      "Grancypher-v0.5.7-Portable-win-x64.zip";
+  const std::string json = MultiAssetReleaseJson(
+      "v0.5.7",
+      AssetEntry(app_name, DownloadUrl("v0.5.7", app_name), 2048, "") + "," +
+          AssetEntry(full_name, DownloadUrl("v0.5.7", full_name), 4096,
+                     std::string("sha256:") + kSha256));
+  AppRelease release;
+  std::string error;
+  ASSERT_EQ(ParseLatestRelease(json, Version(0, 5, 6), "x64", false,
+                               "156.0.8078.48", &release, &error),
+            UpdateParseOutcome::kUpdate);
+  ASSERT_TRUE(release.has_asset);
+  EXPECT_EQ(release.asset.name, full_name);
+  EXPECT_FALSE(release.asset.app_only);
   EXPECT_FALSE(release.asset.installer);
 }
 

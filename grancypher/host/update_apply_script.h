@@ -66,6 +66,24 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
         }
     }
+    # Old executable names (dev builds, disguise links) must follow the new
+    # build, or shortcuts and accelerators keep starting the stale file.
+    $targetExe = Join-Path $target $plan.Executable
+    $aliases = @($plan.PreviousExecutable, $plan.RunningExecutable) | Where-Object { $_ -and $_ -ne $plan.Executable } | Select-Object -Unique
+    foreach ($alias in $aliases) {
+        $aliasPath = Join-Path $target $alias
+        if (-not (Test-Path -LiteralPath $aliasPath)) { continue }
+        $same = $false
+        try { $same = ((Get-FileHash -LiteralPath $aliasPath).Hash -eq (Get-FileHash -LiteralPath $targetExe).Hash) } catch { }
+        if ($same) { continue }
+        try {
+            Remove-Item -LiteralPath $aliasPath -Force
+            New-Item -ItemType HardLink -Path $aliasPath -Target $targetExe -ErrorAction Stop | Out-Null
+        } catch {
+            try { Copy-Item -LiteralPath $targetExe -Destination $aliasPath -Force }
+            catch { Add-Content -LiteralPath (Join-Path $PSScriptRoot 'update-alias.log') -Value ("Alias update failed: $alias - " + $_.Exception.Message) }
+        }
+    }
 } catch {
     $failure = $_.Exception.Message
     $rollbackFailures = [Collections.Generic.List[string]]::new()

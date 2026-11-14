@@ -25,6 +25,15 @@
 #include <utility>
 #include <vector>
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winver.h>
+
 #include "grancypher/core/update_package.h"
 #include "grancypher/host/host_log.h"
 #include "grancypher/host/process_disguise.h"
@@ -89,6 +98,55 @@ QString AcceleratedDownloadUrl(const QString& direct_url) {
 }
 
 constexpr char kReleaseExecutable[] = "Grancypher.exe";
+
+// 本机 libcef.dll 的运行时 key（ProductVersion 里的 chromium 版本）。
+// 读不到就是空串，更新检查随后只找全量包。
+std::string LocalCefRuntimeKey() {
+  const QString path = QCoreApplication::applicationDirPath() +
+                       QStringLiteral("/libcef.dll");
+  const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+  DWORD ignored = 0;
+  const DWORD size = GetFileVersionInfoSizeW(native.c_str(), &ignored);
+  if (size == 0) {
+    return {};
+  }
+  std::vector<BYTE> buffer(size);
+  if (!GetFileVersionInfoW(native.c_str(), 0, size, buffer.data())) {
+    return {};
+  }
+  struct Translation {
+    WORD language;
+    WORD codepage;
+  };
+  Translation* translations = nullptr;
+  UINT translation_bytes = 0;
+  if (!VerQueryValueW(buffer.data(), L"\\VarFileInfo\\Translation",
+                      reinterpret_cast<LPVOID*>(&translations),
+                      &translation_bytes) ||
+      translation_bytes < sizeof(Translation)) {
+    return {};
+  }
+  const UINT count = translation_bytes / sizeof(Translation);
+  for (UINT i = 0; i < count; ++i) {
+    const QString sub_block = QString::asprintf(
+        "\\StringFileInfo\\%04x%04x\\ProductVersion",
+        translations[i].language, translations[i].codepage);
+    const std::wstring sub_block_wide = sub_block.toStdWString();
+    wchar_t* value = nullptr;
+    UINT value_bytes = 0;
+    if (!VerQueryValueW(buffer.data(), sub_block_wide.c_str(),
+                        reinterpret_cast<LPVOID*>(&value), &value_bytes) ||
+        value == nullptr || value_bytes <= sizeof(wchar_t)) {
+      continue;
+    }
+    const std::string key =
+        CefRuntimeKeyFromVersion(QString::fromWCharArray(value).toStdString());
+    if (!key.empty()) {
+      return key;
+    }
+  }
+  return {};
+}
 
 QString OriginalExecutableName() {
   const std::wstring original = grancypher::OriginalExecutableFileName();
@@ -249,22 +307,28 @@ void UpdateService::CheckAsync(std::function<void(UpdateCheckResult)> callback) 
 
     UpdateCheckResult result;
     std::string parse_error;
-    const UpdateParseOutcome outcome =
-        ParseLatestRelease(body, CurrentVersion(), ArchitectureName(),
-                           InstalledFromSetup(), &result.release, &parse_error);
+    const std::string cef_key = LocalCefRuntimeKey();
+    const UpdateParseOutcome outcome = ParseLatestRelease(
+        body, CurrentVersion(), ArchitectureName(), InstalledFromSetup(),
+        cef_key, &result.release, &parse_error);
     switch (outcome) {
       case UpdateParseOutcome::kNoUpdate:
         result.status = UpdateCheckResult::Status::kNoUpdate;
         LogApp(std::string("检查更新：已是最新（当前 ") + kAppVersion + "）");
         break;
-      case UpdateParseOutcome::kUpdate:
+      case UpdateParseOutcome::kUpdate: {
         result.status = UpdateCheckResult::Status::kUpdate;
+        std::string detail = "，无匹配资产";
+        if (result.release.has_asset) {
+          detail = result.release.asset.app_only ? "，使用程序包"
+                                                 : "，使用全量包";
+        }
         LogApp(std::string("检查更新：发现新版本 ") +
                FormatAppVersion(result.release.version) + "（tag " +
-               result.release.tag +
-               (result.release.has_asset ? "，有匹配资产" : "，无匹配资产") +
-               "）");
+               result.release.tag + detail + "）；本地 CEF " +
+               (cef_key.empty() ? std::string("未知") : cef_key));
         break;
+      }
       case UpdateParseOutcome::kInvalid:
         result.status = UpdateCheckResult::Status::kFailed;
         result.error = parse_error;
@@ -441,7 +505,10 @@ void UpdateService::StartDownloadAttempt(const QString& url) {
     }
     LogApp(std::string("更新包已下载并校验：") +
            download_path_.toStdString() +
-           (result.installer ? "（安装版）" : "（便携版，已解压）"));
+           (result.installer
+                ? "（安装版）"
+                : download_release_.asset.app_only ? "（程序包，已解压）"
+                                                   : "（便携版，已解压）"));
     FinishDownload(std::move(result), false);
   });
 

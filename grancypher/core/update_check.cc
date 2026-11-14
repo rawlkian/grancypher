@@ -87,7 +87,44 @@ std::string ExpectedAssetName(const std::string& tag,
          (installer ? ".exe" : ".zip");
 }
 
+// App 包只含程序本体，名字绑定 CEF 运行时 key。
+std::string ExpectedAppAssetName(const std::string& tag,
+                                 const std::string& architecture,
+                                 const std::string& cef_key) {
+  return "Grancypher-App-" + tag + "-cef" + cef_key + "-win-" +
+         architecture + ".zip";
+}
+
 }  // namespace
+
+std::string CefRuntimeKeyFromVersion(const std::string& product_version) {
+  std::string key = product_version;
+  const std::string lower = LowerAscii(product_version);
+  const size_t marker = lower.find("chromium-");
+  if (marker != std::string::npos) {
+    key = product_version.substr(marker + std::string("chromium-").size());
+  }
+  std::string trimmed;
+  for (char c : key) {
+    if ((c >= '0' && c <= '9') || c == '.') {
+      trimmed.push_back(c);
+    } else {
+      break;
+    }
+  }
+  while (!trimmed.empty() && trimmed.back() == '.') {
+    trimmed.pop_back();
+  }
+  int dots = 0;
+  for (char c : trimmed) {
+    dots += c == '.';
+  }
+  if (trimmed.empty() || trimmed.front() == '.' ||
+      trimmed.find("..") != std::string::npos || dots < 2) {
+    return std::string();
+  }
+  return trimmed;
+}
 
 bool ParseAppVersion(const std::string& text, AppVersion* out) {
   if (out == nullptr) {
@@ -147,6 +184,7 @@ UpdateParseOutcome ParseLatestRelease(const std::string& json,
                                       const AppVersion& current,
                                       const std::string& architecture,
                                       bool installer_installed,
+                                      const std::string& cef_runtime_key,
                                       AppRelease* release,
                                       std::string* error) {
   const auto set_error = [error](const char* message) {
@@ -198,7 +236,11 @@ UpdateParseOutcome ParseLatestRelease(const std::string& json,
     return UpdateParseOutcome::kNoUpdate;
   }
 
-  const std::string expected =
+  const std::string app_expected =
+      cef_runtime_key.empty()
+          ? std::string()
+          : ExpectedAppAssetName(*tag, architecture, cef_runtime_key);
+  const std::string full_expected =
       ExpectedAssetName(*tag, architecture, installer_installed);
   const std::string download_prefix =
       std::string("/") + kReleaseRepository + "/releases/download/";
@@ -220,6 +262,8 @@ UpdateParseOutcome ParseLatestRelease(const std::string& json,
     set_error("Release 缺少 assets");
     return UpdateParseOutcome::kInvalid;
   }
+  bool found_app = false;
+  bool found_full = false;
   for (const base::Value& item : *assets) {
     if (!item.is_dict()) {
       set_error("Release assets 项不是对象");
@@ -227,8 +271,17 @@ UpdateParseOutcome ParseLatestRelease(const std::string& json,
     }
     const base::Value::Dict& asset = item.GetDict();
     const std::string* name = asset.FindString("name");
-    if (name == nullptr ||
-        LowerAscii(*name) != LowerAscii(expected)) {
+    if (name == nullptr) {
+      continue;
+    }
+    const std::string lower_name = LowerAscii(*name);
+    bool app_only = false;
+    if (!found_app && !app_expected.empty() &&
+        lower_name == LowerAscii(app_expected)) {
+      app_only = true;
+    } else if (!found_full && lower_name == LowerAscii(full_expected)) {
+      app_only = false;
+    } else {
       continue;
     }
     const std::string* url = asset.FindString("browser_download_url");
@@ -265,8 +318,14 @@ UpdateParseOutcome ParseLatestRelease(const std::string& json,
     release->asset.url = *url;
     release->asset.sha256 = std::move(sha256);
     release->asset.size = size;
-    release->asset.installer = installer_installed;
-    break;
+    // App 包始终按便携包解压；只有全量包沿用安装形态。
+    release->asset.installer = app_only ? false : installer_installed;
+    release->asset.app_only = app_only;
+    if (app_only) {
+      found_app = true;
+      break;
+    }
+    found_full = true;
   }
 
   return UpdateParseOutcome::kUpdate;

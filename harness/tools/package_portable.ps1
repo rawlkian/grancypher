@@ -1,4 +1,4 @@
-# Clean runtime-only portable distribution. No profiles, logs or test fixtures.
+﻿# Clean runtime-only portable distribution. No profiles, logs or test fixtures.
 [CmdletBinding()]
 param([string]$BinaryName = 'grancypher_qt.exe', [switch]$StageOnly)
 $ErrorActionPreference = 'Stop'
@@ -93,8 +93,8 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 修复 1.0.13 程序内更新可能把程序文件解压成 0 字节、导致无法启动的问题。
-- 更新包解压改为逐文件校验大小并确认主程序有效，包损坏时中止更新。
+- 修复扩展侧栏（如太郎）在页面启动时错过适配、把侧栏自身当成当前页面，导致其他成员贡献度与 BOSS 状态不实时更新的问题。
+- 更新后关闭并重新打开一次太郎侧栏即可恢复；下次进入战斗时自动重连。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8

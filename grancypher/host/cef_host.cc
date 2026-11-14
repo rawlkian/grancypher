@@ -2340,6 +2340,21 @@ class RenderApp : public CefApp, public CefRenderProcessHandler {
       InjectExtensionUiShim(frame, context, ui->second);
       return;
     }
+    // 内核按 chrome.sidePanel 自己开的界面窗口不经过 CreateAuxBrowser，也就
+    // 没有 extra_info，上面那条路不会命中。这类窗口同样是扩展界面页，垫片
+    // 必须照样赶在 document-start 装上：晚到的角标轮询实测要 ~1 秒才投到
+    // （2026-11-15：侧栏页 282ms 挂载时哨兵还是 undefined），太郎会在这时把
+    // 侧栏自己的 tab id 记成「当前页面」，之后 debugger 永远 attach 到侧栏，
+    // 贡献度 / BOSS 状态一帧都收不到。
+    //
+    // 这里拿不到「用户在看的网页」URL（那只有外壳创建浏览器时才知道）。
+    // 传空串，垫片按「活动的非扩展界面 tab」自己挑。
+    if (frame->IsMain() &&
+        frame->GetURL().ToString().rfind("chrome-extension://", 0) == 0) {
+      const RenderExtensionUi extension_page{browser, std::string()};
+      InjectExtensionUiShim(frame, context, extension_page);
+      return;
+    }
     if (!IsShellPageFrame(frame)) return;
     const auto found = configs_.find(browser->GetIdentifier());
     if (found == configs_.end()) return;

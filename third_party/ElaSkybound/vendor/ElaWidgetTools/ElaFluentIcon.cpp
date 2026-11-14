@@ -13,21 +13,20 @@ bool PaintLegacyTool(QPainter& painter, ElaIconType::IconName icon,
     const QPainterPath path = unpinned && icon == ElaIconType::Thumbtack
         ? UnpinnedToolPath() : LegacyToolPath(forward ? ElaIconType::ArrowLeft : icon);
     if (path.isEmpty()) return false;
-    const QRectF source = path.boundingRect();
-    // 「收藏当前页」的轮廓是书签主体加右上方徽标。按自身包围盒缩放会把
-    // 书签主体压小、整体挤向左下，和旁边的普通书签对不齐；这里统一以
-    // 普通书签的轮廓作为缩放与对齐基准，徽标允许略微出框。
-    const QRectF reference = icon == ElaIconType::Star
-        ? LegacyToolPath(ElaIconType::BookBookmark).boundingRect() : source;
+    // 每个轮廓都按自己的包围盒缩进同一个小方块，长边贴齐、短边留白。
+    // 「收藏当前页」曾以普通书签的轮廓为基准缩放，好让书签主体和旁边
+    // 那格一样大，代价是加号徽标上下出框（同一条栏里就它高出一截）。
+    // 现在按自身包围盒算：徽标收在格内，主体比单独的书签图标小约 10%。
+    const QRectF frame = path.boundingRect();
     // The open-in-new-window square has more visual mass than the adjacent
     // rounded tools. Apply optical sizing without shrinking its hit target.
     const qreal opticalScale = icon == ElaIconType::WindowRestore ? 0.92 : 1.0;
-    const qreal scale = opticalScale * qMin(bounds.width() / reference.width(), bounds.height() / reference.height());
+    const qreal scale = opticalScale * qMin(bounds.width() / frame.width(), bounds.height() / frame.height());
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(bounds.center());
     painter.scale(forward ? -scale : scale, scale);
-    painter.translate(-reference.center());
+    painter.translate(-frame.center());
     painter.setPen(Qt::NoPen);
     painter.setBrush(color);
     painter.drawPath(path);

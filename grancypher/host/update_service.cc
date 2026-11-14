@@ -190,28 +190,56 @@ bool ExtractPortablePayload(const QString& archive,
     *error = "无法创建更新包解压目录。";
     return false;
   }
-  // QZipReader::extractAll 只会建 zip 里显式存在的目录条目，不会为
-  // `lib/Qt6Core.dll` 自动补 `lib/`。常见打包工具只写文件条目，直接
-  // extractAll 会解出第一个文件后失败（实测 Qt 6.8.3）。先按条目补目录。
+  // 不用 QZipReader::extractAll：它把 fileData() 的结果直接写盘，不检查
+  // 是否取到数据，取不到时留下一堆 0 字节文件还返回 true。fileData() 又按
+  // 条目的**原始**名字匹配，而 fileInfoList() 报的是转换过分隔符的路径：
+  // PowerShell 的 Compress-Archive 在条目名里写 `\`，于是每次查找都落空。
+  // 逐条解压，反斜杠名字再按原生分隔符重试，并逐个核对大小。
   for (const QZipReader::FileInfo& info : infos) {
     const QString target = staging_dir.filePath(info.filePath);
     if (info.isDir) {
-      QDir().mkpath(target);
-    } else {
-      QDir().mkpath(QFileInfo(target).absolutePath());
+      if (!QDir().mkpath(target)) {
+        *error = "无法创建更新包解压目录。";
+        return false;
+      }
+      continue;
     }
-  }
-  if (!reader.extractAll(staging) || reader.status() != QZipReader::NoError) {
-    *error = "解压更新包失败（磁盘空间不足或包已损坏）。";
-    return false;
+    QByteArray data = reader.fileData(info.filePath);
+    if (static_cast<qint64>(data.size()) != info.size) {
+      QByteArray native_data =
+          reader.fileData(QDir::toNativeSeparators(info.filePath));
+      if (static_cast<qint64>(native_data.size()) == info.size) {
+        data = std::move(native_data);
+      }
+    }
+    if (static_cast<qint64>(data.size()) != info.size) {
+      *error = "解压更新包失败（" + info.filePath.toStdString() +
+               " 大小不符，包已损坏）。";
+      return false;
+    }
+    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+      *error = "无法创建更新包解压目录。";
+      return false;
+    }
+    QFile file(target);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+      *error = "写入更新包文件失败（磁盘空间不足或无权限）。";
+      return false;
+    }
   }
   QDir root_dir(staging_dir);
   if (!prefix.empty()) {
     root_dir.setPath(staging_dir.filePath(QString::fromStdString(prefix)));
   }
   const QString exe_path = root_dir.filePath(executable_name);
-  if (!QFileInfo::exists(exe_path)) {
+  QFile exe_file(exe_path);
+  if (!exe_file.open(QIODevice::ReadOnly) || exe_file.size() <= 0) {
     *error = "解压后的更新包缺少 " + executable_name.toStdString() + "。";
+    return false;
+  }
+  if (exe_file.read(2) != "MZ") {
+    *error = "更新包中的 " + executable_name.toStdString() +
+             " 不是有效的可执行文件。";
     return false;
   }
   *payload_root = QDir::toNativeSeparators(root_dir.absolutePath());

@@ -93,7 +93,8 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 修复文件夹插件重载异常，太郎重载后可重新打开。
+- 修复 1.0.13 程序内更新可能把程序文件解压成 0 字节、导致无法启动的问题。
+- 更新包解压改为逐文件校验大小并确认主程序有效，包损坏时中止更新。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8
@@ -119,13 +120,29 @@ $hashes = Get-ChildItem -LiteralPath $destination -File -Recurse | Sort-Object F
 }
 $hashes | Set-Content -LiteralPath (Join-Path $destination 'SHA256SUMS.txt') -Encoding utf8
 if (-not $StageOnly) {
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     foreach ($item in @(@($name, $destination), @($appName, $appDestination))) {
         $archive = Join-Path (Split-Path $destination) "$($item[0]).zip"
         if (Test-Path -LiteralPath $archive) {
             Remove-Item -LiteralPath $archive -Force
         }
-        [IO.Compression.ZipFile]::CreateFromDirectory($item[1], $archive, [IO.Compression.CompressionLevel]::Optimal, $true)
+        # Do not use ZipFile.CreateFromDirectory: on .NET Framework it stores
+        # entry names with '\' separators, and QZipReader::fileData() matches
+        # entries by their raw name while reporting '/' paths, so such an
+        # update silently extracts to zero-byte files. Write entries with '/'.
+        # Keep the includeBaseDirectory layout: every entry sits under the
+        # package folder name.
+        $baseName = Split-Path -Leaf $item[1]
+        $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in Get-ChildItem -LiteralPath $item[1] -File -Recurse) {
+                $relative = $baseName + '/' + $file.FullName.Substring($item[1].Length + 1).Replace([char]92, [char]47)
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $relative, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+        } finally {
+            $zip.Dispose()
+        }
         $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $($item[0]).zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
         Write-Output $archive

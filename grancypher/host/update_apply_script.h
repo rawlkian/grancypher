@@ -26,10 +26,13 @@ Set-Content -LiteralPath (Join-Path $PSScriptRoot 'ready.flag') -Value 'ready'
 try {
     $previous = Get-Process -Id $plan.Pid -ErrorAction SilentlyContinue
     if ($previous -and -not $previous.WaitForExit(120000)) { throw 'Timed out waiting for Grancypher to close.' }
-    $processName = [IO.Path]::GetFileNameWithoutExtension($plan.Executable)
-    $executable = Join-Path $target $plan.Executable
-    foreach ($running in @(Get-Process -Name $processName -ErrorAction SilentlyContinue)) {
-        if ($running.Path -eq $executable) { throw 'Another Grancypher instance is still running. Close it and retry.' }
+    foreach ($name in (@($plan.Executable, $plan.PreviousExecutable, $plan.RunningExecutable) | Select-Object -Unique)) {
+        if (-not $name) { continue }
+        $processName = [IO.Path]::GetFileNameWithoutExtension($name)
+        $executable = Join-Path $target $name
+        foreach ($running in @(Get-Process -Name $processName -ErrorAction SilentlyContinue)) {
+            if ($running.Path -eq $executable) { throw 'Another Grancypher instance is still running. Close it and retry.' }
+        }
     }
     if ($plan.Installer) {
         $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $target + '"'), ('/LOG="' + (Join-Path $PSScriptRoot 'installer.log') + '"'))

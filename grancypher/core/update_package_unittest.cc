@@ -76,12 +76,11 @@ TEST(UpdatePackageTest, RejectsMultipleExecutables) {
   EXPECT_FALSE(error.empty());
 }
 
-TEST(UpdatePackageTest, ExeNameMustMatchRunningProgram) {
+TEST(UpdatePackageTest, AcceptsOfficialReleaseExecutable) {
   std::string error;
-  // 旧版 C# 包里的 Grancypher.exe 不能被当成可更新载荷。
-  EXPECT_FALSE(ValidateUpdatePayload({File("Grancypher.exe")},
-                                     "grancypher_qt.exe", nullptr, &error));
-  EXPECT_FALSE(error.empty());
+  EXPECT_TRUE(ValidateUpdatePayload({File("Grancypher.exe")},
+                                    "Grancypher.exe", nullptr, &error));
+  EXPECT_TRUE(error.empty());
 }
 
 TEST(UpdatePackageTest, RejectsFilesOutsideExecutableDirectory) {

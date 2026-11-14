@@ -88,9 +88,9 @@ QString AcceleratedDownloadUrl(const QString& direct_url) {
   return QStringLiteral("https://gh-proxy.org/") + direct_url;
 }
 
-QString CurrentExecutableName() {
-  // 伪装为 chrome.exe 时，更新包里仍然只有原始主程序；校验和重启都要用
-  // 原始文件名，否则会误报「更新包缺少 chrome.exe」。
+constexpr char kReleaseExecutable[] = "Grancypher.exe";
+
+QString OriginalExecutableName() {
   const std::wstring original = grancypher::OriginalExecutableFileName();
   if (!original.empty()) {
     return QString::fromStdWString(original);
@@ -433,7 +433,7 @@ void UpdateService::StartDownloadAttempt(const QString& url) {
       QString root;
       if (!ExtractPortablePayload(download_path_, QDir(download_dir_).filePath(
                                                     QStringLiteral("payload")),
-                                  CurrentExecutableName(), &root, &error)) {
+                                  QString::fromLatin1(kReleaseExecutable), &root, &error)) {
         FailDownload(error);
         return;
       }
@@ -602,7 +602,9 @@ UpdateApplyResult UpdateService::StartApply(const QString& package_path,
   plan.insert("Package", QDir::toNativeSeparators(package_info.absoluteFilePath()));
   plan.insert("Installer", installer);
   plan.insert("Profile", profile);
-  plan.insert("Executable", CurrentExecutableName());
+  plan.insert("Executable", QString::fromLatin1(kReleaseExecutable));
+  plan.insert("PreviousExecutable", OriginalExecutableName());
+  plan.insert("RunningExecutable", QFileInfo(QCoreApplication::applicationFilePath()).fileName());
   plan.insert("Payload", payload);
 
   QFile plan_file(QDir(directory).filePath("plan.json"));

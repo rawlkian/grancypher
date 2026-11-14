@@ -8,7 +8,7 @@ serves a stub "Setup" executable from a local HTTP server, and points
 replaced.
 
 The stub Setup behaves like an installer: on `/DIR=...` (quoted or bare) it
-copies itself over the sandbox `grancypher_qt.exe` and records its arguments;
+copies itself over the sandbox `Grancypher.exe` and records its arguments;
 when relaunched with `--profile` it writes `relaunched.txt`. The sandbox path
 contains a space so the probe also covers PowerShell's quote stripping. That
 lets the probe assert the whole path: installer detection, plan.Installer=true,
@@ -79,7 +79,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (!directory.empty()) {
     wchar_t self[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    const std::wstring target = directory + L"\\grancypher_qt.exe";
+    const std::wstring target = directory + L"\\Grancypher.exe";
     CopyFileW(self, target.c_str(), FALSE);
     SetCurrentDirectoryW(directory.c_str());
     std::wstring text = L"setup v2\r\n";
@@ -291,7 +291,7 @@ def main():
                 "utf-16-le", "replace")
             assert "/VERYSILENT" in setup_text, setup_text
             assert f"/DIR={sandbox}" in setup_text, setup_text
-            assert sha256(sandbox / "grancypher_qt.exe") == setup_digest
+            assert sha256(sandbox / "Grancypher.exe") == setup_digest
             relaunched = (sandbox / "relaunched.txt").read_bytes().decode(
                 "utf-16-le", "replace")
             assert "v2" in relaunched, relaunched

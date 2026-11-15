@@ -162,11 +162,12 @@ bool ValidateUpdatePayload(const std::vector<PayloadEntry>& entries,
       set_error("更新包条目大小非法: " + entry.name);
       return false;
     }
-    total_bytes += entry.size;
-    if (total_bytes > kMaxExtractedBytes) {
+    // 先比较再相加：直接把超大的 entry.size 加进 total_bytes 可能溢出。
+    if (entry.size > kMaxExtractedBytes - total_bytes) {
       set_error("更新包解压大小超出限制");
       return false;
     }
+    total_bytes += entry.size;
     std::string normalized = NormalizeSlashes(entry.name);
     const bool is_dir =
         entry.is_dir || (!normalized.empty() && normalized.back() == '/');

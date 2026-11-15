@@ -48,8 +48,8 @@ namespace {
 constexpr int kWindowWidth = 480;
 constexpr int kWindowHeight = 500;
 constexpr int kTitleBarHeight = 30;
-// 与设置页卡片一致：圆角 10、分节标题 15px、正文 14px、说明 12px。
-constexpr int kLabelPixelSize = 14;
+// 与设置页卡片一致：圆角 10、分节标题 15px、正文 13px、说明 12px。
+constexpr int kLabelPixelSize = 13;
 constexpr int kHintPixelSize = 12;
 constexpr int kSectionPixelSize = 15;
 
@@ -617,19 +617,31 @@ void AboutWindow::HandleDownloadResult(const UpdateDownloadResult& result) {
   }
   const QString profile =
       hooks_.profile_name ? hooks_.profile_name() : QString();
-  const UpdateApplyResult applied = updates_->StartApply(
-      result.package_path, result.payload_root, result.installer, profile);
-  if (!applied.started) {
-    QMessageBox::warning(this, Tr("安装更新失败"),
-                         QString::fromStdString(applied.error));
-    status_->setText(Tr("安装更新失败：") +
-                     QString::fromStdString(applied.error));
-    return;
-  }
-  LogApp("关于窗口：更新脚本已就绪，关闭主窗口");
-  if (hooks_.close_for_update) {
-    hooks_.close_for_update();
-  }
+  status_->setText(Tr("正在启动更新…"));
+  check_button_->setEnabled(false);
+  install_button_->setEnabled(false);
+  const QPointer<AboutWindow> self(this);
+  updates_->StartApply(
+      result.package_path, result.payload_root, result.installer, profile,
+      [self](const UpdateApplyResult& applied) {
+        if (!self) {
+          return;
+        }
+        self->check_button_->setEnabled(true);
+        self->install_button_->setEnabled(true);
+        if (!applied.started) {
+          QMessageBox::warning(
+              self, Tr("安装更新失败"),
+              QString::fromStdString(applied.error));
+          self->status_->setText(Tr("安装更新失败：") +
+                                 QString::fromStdString(applied.error));
+          return;
+        }
+        LogApp("关于窗口：更新脚本已就绪，关闭主窗口");
+        if (self->hooks_.close_for_update) {
+          self->hooks_.close_for_update();
+        }
+      });
 }
 
 void AboutWindow::CancelDownload() {

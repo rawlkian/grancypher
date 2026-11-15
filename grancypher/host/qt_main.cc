@@ -58,6 +58,7 @@
 //
 // 编译：bash grancypher/host/build_qt.sh
 
+#include <winsock2.h>
 #include <windows.h>
 #include <d3d11.h>
 
@@ -87,6 +88,7 @@
 #include <QtGui/QRegion>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QSaveFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMetaObject>
@@ -198,20 +200,6 @@ using grancypher::Narrow;
 
 constexpr char kWindowTitle[] = "Grancypher";
 constexpr char kHomeUrl[] = "https://game.granbluefantasy.jp/";
-
-// UTF-8 → UTF-16。host_log.h 只给了 Narrow（反方向），这里补一个。
-std::wstring Widen(const std::string& text) {
-  if (text.empty()) {
-    return std::wstring();
-  }
-  const int needed = ::MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                                           static_cast<int>(text.size()),
-                                           nullptr, 0);
-  std::wstring out(static_cast<size_t>(needed), L'\0');
-  ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                        out.data(), needed);
-  return out;
-}
 
 // 同一配置的实例互斥量 / 激活事件名。
 //
@@ -2171,6 +2159,7 @@ struct ShellWindow {
   grancypher::WindowGeometry geometry;
   MainSurfaceWindow window;
   QWidget* page = nullptr;
+  QHBoxLayout* root = nullptr;
   QVBoxLayout* outer = nullptr;
   QWidget* center = nullptr;
   QHBoxLayout* body = nullptr;
@@ -2446,11 +2435,17 @@ void ShellWindow::Build() {
 
   // ---- 内容区 ----
   //
-  // 纵向三段：顶部书签栏 / 游戏区 + 竖栏 / 底部书签栏。
+  // 横向两栏：竖栏贯通整页高度，右边才是「顶部书签栏 / 游戏区 / 底部书签栏」
+  // 纵向三段。交汇处（窗口四角附近）归竖栏，书签栏只铺到竖栏边上——竖栏本身
+  // 就是窗口边缘的一部分，被书签栏横切一刀会很怪。
   // 书签栏只在 BookmarkBarMode 是 Top / Bottom 时显示，其余形态两条都隐藏
   // （Integrated 把书签铺进竖栏书签段，Floating 是独立的悬浮窗）。
   page = new QWidget(&window);
-  outer = new QVBoxLayout(page);
+  root = new QHBoxLayout(page);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(0);
+  outer = new QVBoxLayout();
+  root->addLayout(outer, 1);
   // 内容顶到窗口边：游戏区和竖栏就是窗口表面本身，四角由窗口圆角裁掉，
   // 不再在内部留一圈浅色沟槽把内容围成一张卡片。
   outer->setContentsMargins(0, 0, 0, 0);
@@ -2524,12 +2519,16 @@ void ShellWindow::Build() {
                   state.address_bar_address_width);
     object.insert(QStringLiteral("address_bar_address_visible"),
                   state.address_bar_address_visible);
-    QFile file(shell_ui_path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // QSaveFile 先写临时文件再改名，关窗时断电不会留下半个 JSON。
+    QSaveFile file(shell_ui_path);
+    if (!file.open(QIODevice::WriteOnly)) {
       LogApp("保存界面状态失败: " + shell_ui_path.toStdString());
       return;
     }
-    file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
+    if (file.write(QJsonDocument(object).toJson(QJsonDocument::Indented)) < 0 ||
+        !file.commit()) {
+      LogApp("保存界面状态失败: " + shell_ui_path.toStdString());
+    }
   };
 
   shell_ui = load_shell_ui();
@@ -2994,8 +2993,8 @@ void ShellWindow::Build() {
   // 三段（书签 / 工具 / 导航）的上下顺序、各段高度比例、整条栏的宽度、
   // 靠左还是靠右，全部由 settings 决定，实现在 host/nav_rail.cc。
   // 这里只负责往段里塞按钮，以及把「拖动分隔条」的结果写回 settings.json。
-  rail = new grancypher::NavRail(center);
-  body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
+  rail = new grancypher::NavRail(page);
+  root->insertWidget(settings.sidebar_on_left ? 0 : root->count(), rail);
 
   // 竖栏按钮：纯图标，ElaIconButton 自己画 hover 底色和字体图标。
   // 图标统一换成 Fluent（nav_rail.cc 里做），尺寸按 SidebarWidth 缩放。
@@ -3931,10 +3930,10 @@ void ShellWindow::Build() {
     split->SetSidebarOnLeft(settings.sidebar_on_left);
     // 左右切换：QBoxLayout 里换一下插入位置就行，不用重建控件。
     //
-    // Keep the rail at the outer edge, including when both it and the
-    // extension panel are on the right: game panes, extension panel, rail.
-    body->removeWidget(rail);
-    body->insertWidget(settings.sidebar_on_left ? 0 : body->count(), rail);
+    // 竖栏挂在横向根布局上，贯通整页高度；书签栏/游戏区那一列独立排在
+    // 它旁边，所以交汇处永远是竖栏，扩展侧边栏只影响中间那一列。
+    root->removeWidget(rail);
+    root->insertWidget(settings.sidebar_on_left ? 0 : root->count(), rail);
     if (ext_side->is_open() && is_tarou_panel(ext_side->url()))
       place_extension_sidebar(true);
     window.setMinimumWidth(settings.sidebar_width + kMinGameWidth + 2);
@@ -4059,28 +4058,21 @@ void ShellWindow::Build() {
     if (url.empty()) {
       return;
     }
-    std::string title = browser->GetMainFrame()->GetName().ToString();
-    if (title.empty()) {
-      title = url;
-    }
-    // 旧版用 uri.Host 当默认标题（没有 host 时才退回页面标题）。
+    // 名称默认优先用站点 host；只有 host 为空（about:、扩展页）才退回
+    // 网址。CefFrame 没有标题接口，GetName() 是 frame name，不是标题。
     const QString host = QUrl(QString::fromStdString(url)).host();
     std::string created_id;
     if (!grancypher::ShowAddBookmarkDialog(
-            &window, &store, host.isEmpty() ? title : host.toStdString(), url,
+            &window, &store, host.isEmpty() ? url : host.toStdString(), url,
             &created_id)) {
       return;
     }
-    std::string save_error;
-    if (!grancypher::SaveBookmarks(base::FilePath(bookmarks_path),
-                                   store.bookmarks(), &save_error)) {
-      LogApp("保存书签失败: " + save_error);
-    } else {
-      LogApp("已保存书签: " + url + " id=" + created_id);
+    // 与管理器 / 侧栏共用同一条落盘路径：写文件、刷新界面、同步
+    // settings.json 里的书签备份。
+    if (on_bookmarks_changed) {
+      on_bookmarks_changed();
     }
-    if (apply_bookmark_bar) {
-      apply_bookmark_bar();
-    }
+    LogApp("已保存书签: " + url + " id=" + created_id);
   };
 
   // 悬浮面板。只有切到 Floating 时才创建，切走只隐藏不销毁——
@@ -4091,6 +4083,10 @@ void ShellWindow::Build() {
     if (!grancypher::SaveBookmarks(base::FilePath(bookmarks_path),
                                    store.bookmarks(), &save_error)) {
       LogApp("保存书签失败: " + save_error);
+    } else {
+      // settings.json 里的那份备份必须跟上，否则 bookmarks.json 损坏时
+      // 回退读到的是上一次在设置页保存时的旧树。
+      settings.bookmarks = store.bookmarks();
     }
     if (apply_bookmark_bar) {
       apply_bookmark_bar();
@@ -4654,30 +4650,31 @@ void ShellWindow::Build() {
           dialog_guard->close();
           LogApp("更新包已就绪：" + result.package_path.toStdString());
 
-          const auto apply_downloaded =
-              [&](const grancypher::UpdateDownloadResult& ready) -> bool {
+          // 启动更新脚本后由事件循环等 ready.flag（最多 10 秒），不阻塞
+          // UI；否则拉 PowerShell 慢的时候整个窗口会假死。
+          const auto start_apply = [this, result] {
             std::string save_error;
             if (!grancypher::SaveSettings(base::FilePath(settings_path),
                                           settings, &save_error)) {
               LogApp("安装前保存设置失败: " + save_error);
             }
-            const grancypher::UpdateApplyResult applied =
-                update_service->StartApply(
-                    ready.package_path, ready.payload_root, ready.installer,
-                    QString::fromStdString(profile_name));
-            if (!applied.started) {
-              QMessageBox::warning(
-                  &window, QString::fromUtf8("安装更新失败"),
-                  QString::fromStdString(applied.error));
-              LogApp("启动更新失败: " + applied.error);
-              if (has_pending_release) {
-                show_pending_entry();
-              }
-              return false;
-            }
-            LogApp("更新脚本已就绪，关闭主窗口");
-            window.close();
-            return true;
+            update_service->StartApply(
+                result.package_path, result.payload_root, result.installer,
+                QString::fromStdString(profile_name),
+                [this](const grancypher::UpdateApplyResult& applied) {
+                  if (!applied.started) {
+                    QMessageBox::warning(
+                        &window, QString::fromUtf8("安装更新失败"),
+                        QString::fromStdString(applied.error));
+                    LogApp("启动更新失败: " + applied.error);
+                    if (has_pending_release) {
+                      show_pending_entry();
+                    }
+                    return;
+                  }
+                  LogApp("更新脚本已就绪，关闭主窗口");
+                  window.close();
+                });
           };
 
           if (update_test_mode == "apply") {
@@ -4685,7 +4682,7 @@ void ShellWindow::Build() {
               LogApp("调试：apply 测试需要 GRANCYPHER_UPDATE_TARGET");
               return;
             }
-            apply_downloaded(result);
+            start_apply();
             return;
           }
           if (update_test_mode == "download") {
@@ -4711,7 +4708,7 @@ void ShellWindow::Build() {
             }
             return;
           }
-          apply_downloaded(result);
+          start_apply();
         });
   };
 
@@ -6766,8 +6763,12 @@ int WINAPI WinMain(HINSTANCE instance,
                                               &native_error)) {
       const base::FilePath native_path(
           profile_directory + L"\\Default\\Bookmarks");
+      // 内核可能在任意时刻读这个文件；直接 WriteFile 会留下半个 JSON。
+      QSaveFile mirror(QString::fromStdWString(native_path.value()));
+      const qint64 size = static_cast<qint64>(native_json.size());
       if (!base::CreateDirectory(native_path.DirName()) ||
-          base::WriteFile(native_path, native_json) < 0) {
+          !mirror.open(QIODevice::WriteOnly) ||
+          mirror.write(native_json.data(), size) != size || !mirror.commit()) {
         LogApp("写原生书签镜像失败: " + Narrow(native_path.value()));
       } else {
         LogApp("原生书签镜像: " + std::to_string(store.bookmarks().size()) +

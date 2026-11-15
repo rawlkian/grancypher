@@ -12,6 +12,7 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/uuid.h"
 
 namespace grancypher {
 
@@ -283,6 +284,27 @@ std::optional<base::Value::Dict> ReadJsonDict(const base::FilePath& path,
   return parsed;
 }
 
+// 先写临时文件再改名。直接 WriteFile 会在崩溃或断电时留下半个 JSON，
+// 下次启动整份设置被当成损坏、回退默认值。与 profile_manager 的写入
+// 方式保持一致（那里也是临时文件 + base::Move 覆盖）。
+bool WriteFileAtomically(const base::FilePath& path,
+                         const std::string& contents) {
+  std::string suffix = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  suffix.erase(std::remove(suffix.begin(), suffix.end(), '-'), suffix.end());
+  const base::FilePath temp = path.DirName().AppendASCII(
+      path.BaseName().AsUTF8Unsafe() + "." + suffix + ".tmp");
+  if (base::WriteFile(temp, contents) !=
+      static_cast<int>(contents.size())) {
+    base::DeleteFile(temp);
+    return false;
+  }
+  if (!base::Move(temp, path)) {
+    base::DeleteFile(temp);
+    return false;
+  }
+  return true;
+}
+
 bool WriteJsonDict(const base::FilePath& path,
                    const base::Value::Dict& dict,
                    std::string* error) {
@@ -293,7 +315,7 @@ bool WriteJsonDict(const base::FilePath& path,
       *error = "JSON 序列化失败";
     return false;
   }
-  if (!base::WriteFile(path, json)) {
+  if (!WriteFileAtomically(path, json)) {
     if (error)
       *error = "写入失败：" + path.AsUTF8Unsafe();
     return false;
@@ -1069,7 +1091,7 @@ bool SaveBookmarks(const base::FilePath& path,
       *error = "JSON 序列化失败";
     return false;
   }
-  if (!base::WriteFile(path, json)) {
+  if (!WriteFileAtomically(path, json)) {
     if (error)
       *error = "写入失败：" + path.AsUTF8Unsafe();
     return false;

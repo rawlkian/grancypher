@@ -370,9 +370,7 @@ void BookmarkBar::paintEvent(QPaintEvent* event) {
   // 一道横线。
 
   const int row_h = Scaled(kRowHeight);
-  const int cell = Scaled(kCell);
   const int icon_side = Scaled(kIcon);
-  const int corner = Scaled(kCorner);
   const bool dark = DarkMode();
   // 星标和加号跟竖栏里那两个固定行一致，用强调色而不是正文色。
   const QColor accent = ElaThemeColor(eTheme->getThemeMode(), PrimaryNormal);

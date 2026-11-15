@@ -1,5 +1,8 @@
 // Copyright 2026 Grancypher. All rights reserved.
 
+// browser_cdp.h 要用 winsock2，而 Windows 要求它先于 windows.h。
+#include <winsock2.h>
+
 #include "grancypher/host/extension_badge.h"
 
 #include <algorithm>

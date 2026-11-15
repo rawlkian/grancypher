@@ -66,7 +66,7 @@ namespace {
 
 // 与设置对话框一致的字号。ElaText 的默认像素是 28，不显式指定会大得离谱。
 constexpr int kLabelPixelSize = 13;
-constexpr int kHintPixelSize = 11;
+constexpr int kHintPixelSize = 12;
 
 // 图标预览槽在没有图标时画虚线框，不然那块区域看起来像「丢了控件」。
 // 颜色随主题走，深色主题下不会留一圈浅蓝虚线。
@@ -567,7 +567,7 @@ void BookmarkManagerWindow::BuildUi() {
   folder_layout->setContentsMargins(0, 0, 0, 0);
   folder_layout->setSpacing(10);
   folder_combo_ = new ElaComboBox(folder_row);
-  sidebar_check_ = new ElaCheckBox(QString::fromUtf8("显示在侧边栏"), folder_row);
+  sidebar_check_ = new ElaCheckBox(QString::fromUtf8("显示在侧栏"), folder_row);
   folder_layout->addWidget(folder_combo_, 1);
   form->addRow(label("文件夹"), folder_row);
   form->addRow(QString(), sidebar_check_);
@@ -1093,8 +1093,9 @@ void BookmarkManagerWindow::Delete() {
   for (auto* button : {remove, cancel}) button->setFixedSize(88, 30);
   cancel->setDefault(true);
   actions->addStretch();
-  actions->addWidget(remove);
+  // 与全应用其它对话框一致：取消在左，主按钮在右。
   actions->addWidget(cancel);
+  actions->addWidget(remove);
   layout->addLayout(actions);
   QObject::connect(remove, &QAbstractButton::clicked, &box, &QDialog::accept);
   QObject::connect(cancel, &QAbstractButton::clicked, &box, &QDialog::reject);

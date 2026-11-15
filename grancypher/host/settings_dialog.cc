@@ -114,8 +114,9 @@ constexpr int kDialogHeight = 660;
 constexpr int kNavWidth = 172;
 constexpr int kDialogMinWidth = 640;
 constexpr int kDialogMinHeight = 420;
-constexpr int kLabelPixelSize = 14;
+constexpr int kLabelPixelSize = 13;
 constexpr int kHintPixelSize = 12;
+constexpr int kSectionPixelSize = 15;
 
 // The visual order runs from bottom (left) to top (right).
 // Keep three permanent slots: dragging only rotates their contents. Native list
@@ -449,12 +450,6 @@ PageParts MakePage(QWidget* parent) {
   parts.column->setContentsMargins(22, 12, 22, 20);
   parts.column->setSpacing(0);
   return parts;
-}
-
-// 下拉框的选项文案。顺序必须与 core/app_settings.h 里的枚举一致。
-QStringList SidebarSectionNames() {
-  return {QString::fromUtf8("书签"), QString::fromUtf8("工具"),
-          QString::fromUtf8("导航")};
 }
 
 // 配置页 / 扩展页 / 脚本页的列表。Ela 没有现成的「带边框列表卡片」，
@@ -1021,7 +1016,7 @@ void SettingsDialog::AddSection(QVBoxLayout* column,
   heading_row->setContentsMargins(0, 0, 0, 0);
   heading_row->setSpacing(8);
   heading_row->addWidget(new SectionMarker(heading), 0, Qt::AlignVCenter);
-  auto* label = new ElaText(title, kLabelPixelSize + 1, heading);
+  auto* label = new ElaText(title, kSectionPixelSize, heading);
   label->setIsBold(true);
   heading_row->addWidget(label, 0, Qt::AlignVCenter);
   heading_row->addStretch(1);
@@ -2289,11 +2284,11 @@ void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
     buttons->addWidget(button);
   }
   column->addLayout(buttons);
-  auto* protection = new ElaText(QString::fromUtf8("勾选后可批量删除；当前、运行中、默认启动及初始配置受保护。"), 11, column->parentWidget());
+  auto* protection = new ElaText(QString::fromUtf8("勾选后可批量删除；当前、运行中、默认启动及初始配置受保护。"), kHintPixelSize, column->parentWidget());
   protection->setTextStyle(ElaTextType::Caption);
   protection->setIsWrapAnywhere(true);
   column->addWidget(protection);
-  profile_hint_ = new ElaText(QString(), 11, column->parentWidget());
+  profile_hint_ = new ElaText(QString(), kHintPixelSize, column->parentWidget());
   profile_hint_->setTextStyle(ElaTextType::Caption);
   profile_hint_->setWordWrap(false);
   profile_hint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -2543,7 +2538,7 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
 
   // 顺序与 BookmarkBarMode 枚举一致：Integrated / Floating / Top / Bottom。
   AddCombo(column, QString::fromUtf8("书签栏形态"), QString(),
-           {QString::fromUtf8("内嵌（竖栏菜单）"), QString::fromUtf8("悬浮窗"),
+           {QString::fromUtf8("内嵌（侧栏菜单）"), QString::fromUtf8("悬浮窗"),
             QString::fromUtf8("窗口顶部"), QString::fromUtf8("窗口底部")},
            reinterpret_cast<int*>(&settings_->bookmark_bar_mode));
 

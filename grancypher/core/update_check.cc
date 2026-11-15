@@ -50,7 +50,10 @@ bool ReadInt64(const base::Value::Dict& dict,
     return true;
   }
   if (const std::optional<double> value = dict.FindDouble(key)) {
-    if (*value <= 0.0) {
+    // 超出 int64 范围的 double 直接转换是未定义行为；先判界再转。
+    if (*value <= 0.0 ||
+        *value >=
+            static_cast<double>(std::numeric_limits<int64_t>::max())) {
       return false;
     }
     *out = static_cast<int64_t>(*value);

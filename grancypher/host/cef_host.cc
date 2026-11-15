@@ -1,5 +1,8 @@
 // Copyright 2026 Grancypher. All rights reserved.
 
+// browser_cdp.h 要用 winsock2，而 Windows 要求它先于 windows.h。
+#include <winsock2.h>
+
 #include "grancypher/host/cef_host.h"
 
 #include <algorithm>
@@ -356,13 +359,6 @@ void FinishWindowRemoval(ShellWindowId window) {
     notify();
   }
   if (g_windows.empty()) {
-    CefQuitMessageLoop();
-  }
-}
-
-// 所有窗口都关完时退出内核消息循环。多窗口时关掉一个不影响其他窗口。
-void QuitOnceNoWindowsLeft() {
-  if (g_closing || g_windows.empty()) {
     CefQuitMessageLoop();
   }
 }

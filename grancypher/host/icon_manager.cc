@@ -211,7 +211,7 @@ void IconManagerWindow::BuildUi() {
   tool_rows_ = add_group(groups, QString::fromUtf8("工具区"),
                          SidebarSection::kTools, 1);
   auto* footer = new QHBoxLayout;
-  auto* status = new ElaText(QString::fromUtf8("点击保存后生效；取消或关闭将放弃本次修改。"), 11, this);
+  auto* status = new ElaText(QString::fromUtf8("点击保存后生效；取消或关闭将放弃本次修改。"), kHintPixelSize, this);
   status->setTextStyle(ElaTextType::Caption);
   status->setIsWrapAnywhere(true);
   footer->addWidget(status, 1);

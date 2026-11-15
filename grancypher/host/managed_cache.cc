@@ -490,13 +490,6 @@ bool HeaderRequestsNoStore(const CefResponse::HeaderMap& headers) {
          lower.find("private") != std::string::npos;
 }
 
-bool HeaderHasValue(CefRefPtr<CefResponse> response, const char* name) {
-  std::string value;
-  CefResponse::HeaderMap headers;
-  response->GetHeaderMap(headers);
-  return HasHeaderValue(headers, name, &value) && !value.empty();
-}
-
 bool RequestIsEligible(CefRefPtr<CefRequest> request,
                        bool allow_range,
                        std::string* url) {

@@ -241,9 +241,9 @@ bool EditBookmarkDialog(QWidget* parent, Bookmark* bookmark) {
     root->addWidget(new ElaText(QString::fromUtf8(label), &dialog));
     root->addWidget(field);
   };
-  add_row("标题", title_edit);
+  add_row("名称", title_edit);
   if (!bookmark->is_folder) {
-    add_row("地址", url_edit);
+    add_row("网址", url_edit);
   }
   add_row("图标文字", text_edit);
   add_row("图标图片", source_edit);
@@ -368,7 +368,7 @@ void ShowBookmarkContextMenu(
   }
 
   AddBookmarkOpenActions(menu, store, bookmark_id);
-  QAction* hide = menu->addAction(QString::fromUtf8("从侧边栏隐藏"));
+  QAction* hide = menu->addAction(QString::fromUtf8("从侧栏隐藏"));
   QObject::connect(hide, &QAction::triggered, menu,
                    [store, bookmark_id, on_changed] {
                      const Bookmark* existing = store->Find(bookmark_id);

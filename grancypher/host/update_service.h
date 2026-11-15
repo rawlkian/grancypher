@@ -79,11 +79,13 @@ class UpdateService : public QObject {
 
   // 写 plan.json / ApplyUpdate.ps1，用 Windows PowerShell 拉起更新脚本。
   // 脚本会先等本进程退出，再替换文件并带 --profile 重启。
-  // 同步等待 ready.flag（最多 10 秒），返回后调用方应立即退出。
-  UpdateApplyResult StartApply(const QString& package_path,
-                               const QString& payload_root,
-                               bool installer,
-                               const QString& profile);
+  // ready.flag 在事件循环里等（最多 10 秒），回调只触发一次；started 为
+  // true 时调用方应立即退出。
+  void StartApply(const QString& package_path,
+                  const QString& payload_root,
+                  bool installer,
+                  const QString& profile,
+                  std::function<void(UpdateApplyResult)> callback);
 
  private:
   void Finish(UpdateCheckResult result);
@@ -95,6 +97,9 @@ class UpdateService : public QObject {
   void FinishDownload(UpdateDownloadResult result, bool cleanup);
   void FailDownload(const std::string& message, bool retry_direct = false);
   void CleanupDownloadFiles();
+
+  void PollApplyReady();
+  void FinishApply(UpdateApplyResult result);
 
   QNetworkAccessManager* network_ = nullptr;
   QNetworkReply* reply_ = nullptr;
@@ -112,6 +117,12 @@ class UpdateService : public QObject {
   QString download_direct_fallback_;
   UpdateProgress download_progress_;
   std::function<void(UpdateDownloadResult)> download_callback_;
+
+  QTimer* apply_timer_ = nullptr;
+  QString apply_ready_path_;
+  QString apply_directory_;
+  int apply_ticks_ = 0;
+  std::function<void(UpdateApplyResult)> apply_callback_;
 };
 
 }  // namespace grancypher

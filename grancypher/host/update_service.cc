@@ -5,7 +5,6 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -14,7 +13,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
-#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
@@ -653,27 +651,37 @@ void UpdateService::CancelDownload() {
   FinishDownload(std::move(result), true);
 }
 
-UpdateApplyResult UpdateService::StartApply(const QString& package_path,
-                                            const QString& payload_root,
-                                            bool installer,
-                                            const QString& profile) {
-  UpdateApplyResult result;
+void UpdateService::StartApply(const QString& package_path,
+                               const QString& payload_root,
+                               bool installer,
+                               const QString& profile,
+                               std::function<void(UpdateApplyResult)> callback) {
+  if (apply_timer_ != nullptr && apply_timer_->isActive()) {
+    UpdateApplyResult result;
+    result.error = "更新程序已在启动中。";
+    if (callback) callback(std::move(result));
+    return;
+  }
+  const auto fail = [&callback](const std::string& message) {
+    UpdateApplyResult result;
+    result.error = message;
+    if (callback) callback(std::move(result));
+  };
   const QFileInfo package_info(package_path);
   const QString directory = package_info.absolutePath();
   const QString script_path = QDir(directory).filePath("ApplyUpdate.ps1");
 
   QFile script_file(script_path);
   if (!script_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    result.error = "无法写入更新脚本：" +
-                   script_file.errorString().toStdString() + "（" +
-                   directory.toStdString() + "）";
-    return result;
+    fail("无法写入更新脚本：" + script_file.errorString().toStdString() + "（" +
+         directory.toStdString() + "）");
+    return;
   }
   const QByteArray script(kUpdateApplyScript,
                           static_cast<int>(sizeof(kUpdateApplyScript) - 1));
   if (script_file.write(script) != script.size()) {
-    result.error = "更新脚本写入不完整。";
-    return result;
+    fail("更新脚本写入不完整。");
+    return;
   }
   script_file.close();
 
@@ -704,10 +712,15 @@ UpdateApplyResult UpdateService::StartApply(const QString& package_path,
 
   QFile plan_file(QDir(directory).filePath("plan.json"));
   if (!plan_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    result.error = "无法写入更新计划：" + plan_file.errorString().toStdString();
-    return result;
+    fail("无法写入更新计划：" + plan_file.errorString().toStdString());
+    return;
   }
-  plan_file.write(QJsonDocument(plan).toJson(QJsonDocument::Compact));
+  const QByteArray plan_json =
+      QJsonDocument(plan).toJson(QJsonDocument::Compact);
+  if (plan_file.write(plan_json) != plan_json.size()) {
+    fail("更新计划写入不完整。");
+    return;
+  }
   plan_file.close();
 
   QFile::remove(QDir(directory).filePath("ready.flag"));
@@ -718,8 +731,8 @@ UpdateApplyResult UpdateService::StartApply(const QString& package_path,
           .filePath(QStringLiteral(
               "System32/WindowsPowerShell/v1.0/powershell.exe"));
   if (!QFileInfo::exists(powershell)) {
-    result.error = "找不到系统 PowerShell，无法安装更新。";
-    return result;
+    fail("找不到系统 PowerShell，无法安装更新。");
+    return;
   }
   QString command = QStringLiteral("& '") +
                     QString(script_path).replace(QLatin1Char('\''),
@@ -734,26 +747,62 @@ UpdateApplyResult UpdateService::StartApply(const QString& package_path,
 
   qint64 pid = 0;
   if (!QProcess::startDetached(powershell, arguments, directory, &pid)) {
-    result.error = "无法启动更新程序（PowerShell）。";
-    return result;
+    fail("无法启动更新程序（PowerShell）。");
+    return;
   }
   LogApp("已启动更新脚本（pid " + std::to_string(pid) + "）：" +
          directory.toStdString());
 
-  // 脚本一开头就写 ready.flag；等它出现说明 plan.json 已被读走，可以退出。
-  QElapsedTimer elapsed;
-  elapsed.start();
-  const QString ready_path = QDir(directory).filePath("ready.flag");
-  while (elapsed.elapsed() < 10000) {
-    if (QFile::exists(ready_path)) {
-      result.started = true;
-      LogApp("更新脚本已就绪，等待本程序退出");
-      return result;
-    }
-    QThread::msleep(50);
+  // 脚本一开头就写 ready.flag；出现说明 plan.json 已被读走，可以退出。
+  // 用定时器而不是 sleep：Windows 上拉 PowerShell 可能要几秒，阻塞
+  // UI 线程会让窗口假死，用户还可能因此点关闭。
+  apply_ready_path_ = QDir(directory).filePath("ready.flag");
+  apply_directory_ = directory;
+  apply_ticks_ = 0;
+  apply_callback_ = std::move(callback);
+  if (apply_timer_ == nullptr) {
+    apply_timer_ = new QTimer(this);
+    apply_timer_->setInterval(50);
+    QObject::connect(apply_timer_, &QTimer::timeout, this,
+                     &UpdateService::PollApplyReady);
   }
-  result.error = "启动更新程序超时。更新文件保留在：" + directory.toStdString();
-  return result;
+  apply_timer_->start();
+}
+
+void UpdateService::PollApplyReady() {
+  if (QFile::exists(apply_ready_path_)) {
+    UpdateApplyResult result;
+    result.started = true;
+    LogApp("更新脚本已就绪，等待本程序退出");
+    FinishApply(std::move(result));
+    return;
+  }
+  if (++apply_ticks_ > 200) {  // 50ms × 200 ≈ 10 秒
+    UpdateApplyResult result;
+    result.error = "启动更新程序超时。更新文件保留在：" +
+                   apply_directory_.toStdString();
+    FinishApply(std::move(result));
+  }
+}
+
+void UpdateService::FinishApply(UpdateApplyResult result) {
+  if (apply_timer_ != nullptr) {
+    apply_timer_->stop();
+  }
+  apply_ticks_ = 0;
+  apply_ready_path_.clear();
+  apply_directory_.clear();
+  // 回调可能关闭主窗口并销毁本对象；它又是从定时器信号里来的，不能在
+  // 信号处理过程中直接析构自己，挪到下一轮事件循环。
+  std::function<void(UpdateApplyResult)> callback = std::move(apply_callback_);
+  apply_callback_ = nullptr;
+  if (callback) {
+    QTimer::singleShot(0, this,
+                       [callback = std::move(callback),
+                        result = std::move(result)]() mutable {
+                         callback(std::move(result));
+                       });
+  }
 }
 
 }  // namespace grancypher

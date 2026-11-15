@@ -30,7 +30,7 @@ namespace grancypher {
 namespace {
 
 constexpr int kBodyPixelSize = 13;
-constexpr int kHintPixelSize = 11;
+constexpr int kHintPixelSize = 12;
 constexpr int kWindowWidth = 460;
 constexpr int kSideMargin = 16;
 constexpr int kCardPadding = 16;

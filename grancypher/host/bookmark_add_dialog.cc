@@ -25,7 +25,7 @@ namespace grancypher {
 namespace {
 
 constexpr int kLabelPixelSize = 13;
-constexpr int kHintPixelSize = 11;
+constexpr int kHintPixelSize = 12;
 
 }  // namespace
 
@@ -92,7 +92,7 @@ bool ShowAddBookmarkDialog(QWidget* parent,
   root->addLayout(form);
 
   auto* sidebar_check =
-      new ElaCheckBox(QString::fromUtf8("显示在侧边栏"), &dialog);
+      new ElaCheckBox(QString::fromUtf8("显示在侧栏"), &dialog);
   sidebar_check->setChecked(true);
   root->addWidget(sidebar_check);
 

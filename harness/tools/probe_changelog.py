@@ -1,6 +1,7 @@
 """Update changelog: version-gated startup popup, opt-out persistence, About entry."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from probe_popup_window import top_level_windows
 
 
 ROOT = Path(__file__).resolve().parents[2]
+VERSION = re.search(r'kAppVersion\[\]\s*=\s*"([0-9.]+)"',
+                    (ROOT / 'grancypher/core/update_check.h').read_text(encoding='utf-8'))[1]
 TITLE = "更新日志"
 ABOUT_TITLE = "关于"
 
@@ -26,7 +29,16 @@ def main():
     run = Path(tempfile.mkdtemp(prefix="grancypher_changelog_",
                                 dir=ROOT / "tmp"))
     driver = run / "driver.ps1"
-    driver.write_text(DRIVER, encoding="utf-8-sig")
+    driver.write_text(DRIVER + r'''
+if($Mode -eq 'text') {
+ foreach($element in $found.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)) {
+  $pattern=$null
+  if($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$pattern)) {
+   Write-Output $pattern.DocumentRange.GetText(-1)
+  }
+ }
+}
+''', encoding="utf-8-sig")
     profile = run / "Grancypher/Profiles/Changelog"
     profile.mkdir(parents=True)
     settings_file = profile / "settings.json"
@@ -85,15 +97,17 @@ def main():
         # ---- 1. upgrade user: popup appears; plain OK does not opt out ----
         launch()
         wait_for(lambda: open_title(TITLE), timeout=40)
-        wait_for(lambda: "更新日志：已打开 1.0.6" in log_text(), timeout=10)
+        wait_for(lambda: "更新日志：已打开 " + VERSION in log_text(), timeout=10)
         listing = ui()
         assert "|下次更新前不再弹出" in listing, listing
         assert "|确定" in listing, listing
+        body = ui("text", TITLE)
+        assert VERSION in body and "新窗口" in body and "配置管理" in body, body
         assert ui("state", "下次更新前不再弹出").strip() == "True|Off"
         ui("invoke", "确定")
         wait_for(lambda: not open_title(TITLE), timeout=10)
         assert json.loads(settings_file.read_text(
-            encoding="utf-8")).get("ChangelogSeenVersion", "") != "1.0.6"
+            encoding="utf-8")).get("ChangelogSeenVersion", "") != VERSION
         print("PASS: upgrade popup shown")
         shutdown()
 
@@ -105,7 +119,7 @@ def main():
         ui("invoke", "确定")
         wait_for(lambda: not open_title(TITLE), timeout=10)
         wait_for(lambda: json.loads(settings_file.read_text(
-            encoding="utf-8")).get("ChangelogSeenVersion") == "1.0.6",
+            encoding="utf-8")).get("ChangelogSeenVersion") == VERSION,
             timeout=10)
         print("PASS: unchecked keeps prompting, opt-out saved")
         shutdown()
@@ -125,13 +139,13 @@ def main():
         wait_for(lambda: "ControlType.Button|更新日志" in ui(), timeout=15)
         ui("invoke", "更新日志")
         wait_for(lambda: open_title(TITLE), timeout=15)
-        wait_for(lambda: "更新日志：已打开 1.0.6" in log_text(), timeout=10)
+        wait_for(lambda: "更新日志：已打开 " + VERSION in log_text(), timeout=10)
         listing = ui()
         assert "|下次更新前不再弹出" not in listing, listing
         ui("invoke", "确定")
         wait_for(lambda: not open_title(TITLE), timeout=10)
         assert json.loads(settings_file.read_text(
-            encoding="utf-8")).get("ChangelogSeenVersion") == "1.0.6"
+            encoding="utf-8")).get("ChangelogSeenVersion") == VERSION
         print("PASS: About entry reopens changelog")
         shutdown()
         print("Artifacts:", run)

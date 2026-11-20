@@ -71,6 +71,12 @@ bool g_context_menus_disabled = true;
 GameFitMode g_game_fit_mode = GameFitMode::kAutomatic;
 
 void ApplyGameFitMode(const CefRefPtr<CefFrame>& frame);
+bool IsShellPageFrame(CefRefPtr<CefFrame> frame);
+void ApplyBrowserPageFlag(CefRefPtr<CefBrowser> browser,
+                          const char* message_name, bool enabled,
+                          const std::string& script);
+void ApplyBrowserScrollbars(CefRefPtr<CefBrowser> browser,
+                            CefRefPtr<DevToolsChannel> channel, bool hidden);
 
 // 游戏窗口静音（A14）。browser 还没建时先记期望值，OnAfterCreated 里补。
 bool g_audio_muted = false;
@@ -1367,7 +1373,7 @@ class HostClient : public CefClient,
       }
       LogCef("副游戏浏览器已创建 id=" +
               std::to_string(browser->GetIdentifier()));
-      SetScrollbarsHidden(g_hide_scrollbars);
+      ApplyBrowserScrollbars(browser, g_secondary_channel, g_hide_scrollbars);
       return;
     }
 
@@ -1426,7 +1432,7 @@ class HostClient : public CefClient,
       }
     }
 
-    SetScrollbarsHidden(g_hide_scrollbars);
+    ApplyBrowserScrollbars(browser, g_channel, g_hide_scrollbars);
 
     // 页面消息通道同理，只挂主 browser。
     //
@@ -1745,14 +1751,23 @@ class HostClient : public CefClient,
       EndStartupBackground();
       // A replacement renderer starts with the browser's original extra_info.
       // Refresh both its cached flags and the current document after navigation.
-      SetElementDraggingEnabled(g_element_dragging);
-      SetContextMenusDisabled(g_context_menus_disabled);
+      // Navigation refreshes only this browser. Broadcasting emulation/style
+      // changes here also touches resized games in other shell windows.
+      ApplyBrowserPageFlag(browser, "Grancypher.ElementDragging", g_element_dragging,
+                           BuildElementDraggingScript(g_element_dragging));
+      ApplyBrowserPageFlag(browser, "Grancypher.ContextMenus", g_context_menus_disabled,
+                           BuildContextMenuScript(g_context_menus_disabled));
       ApplyGameFitMode(frame);
+      // Emulation state may be lost across navigation; restore this pane only.
+      ApplyBrowserScrollbars(browser, secondary_ ? g_secondary_channel : g_channel,
+                             g_hide_scrollbars);
+      if (IsShellPageFrame(frame)) {
+        frame->ExecuteJavaScript(BuildScrollbarStyleScript(g_dark_scrollbars),
+                                 frame->GetURL(), 0);
+      }
       LogCef(std::string(secondary_ ? "副窗格" : "主窗格") +
               "主框架加载完成 status=" + std::to_string(http_status_code));
       if (secondary_) {
-        SetGameScrollbarTheme(g_dark_scrollbars);
-        SetScrollbarsHidden(g_hide_scrollbars);
         ObserveManagedCacheAddress(ManagedPaneSlot(window_, 1),
                                    frame->GetURL().ToString());
         NoteManagedCacheNavigation(ManagedPaneSlot(window_, 1), false);
@@ -1761,10 +1776,6 @@ class HostClient : public CefClient,
         ReapplyIdentityDialogGuardIfVisible(window_);
         return;
       }
-      // 滚动条可见性是 Emulation 域的设置，不保证跨导航存活，每次加载完
-      // 重新压一遍。旧版也是在 NavigationCompleted 里重做的。
-      SetScrollbarsHidden(g_hide_scrollbars);
-      SetGameScrollbarTheme(g_dark_scrollbars);
       // 扩展加载挂在第一次加载完成上：那时 CDP 端点一定已经起来了。
       // 回调自己负责幂等（只装一次），这里每次都调。
       if (g_main_frame_loaded) {
@@ -2520,6 +2531,10 @@ bool InitializeCef(HINSTANCE instance,
     return true;
   }
 
+  g_hide_scrollbars = config.hide_page_scrollbars;
+  g_element_dragging = config.element_dragging_enabled;
+  g_context_menus_disabled = config.context_menus_disabled;
+
   CefMainArgs main_args(instance);
 
   CefSettings settings;
@@ -2608,9 +2623,6 @@ ShellWindowId CreateShellWindowBrowser(HWND parent,
 
   g_embed_mode = ReadEmbedMode();
   g_popup_mode = ReadPopupMode();
-  g_hide_scrollbars = config.hide_page_scrollbars;
-  g_element_dragging = config.element_dragging_enabled;
-  g_context_menus_disabled = config.context_menus_disabled;
 
   const ShellWindowId window = g_next_window_id++;
   WindowState state;
@@ -2754,9 +2766,6 @@ bool CreateShellWindowSecondary(ShellWindowId window,
 
   g_secondary_parent = parent;
   g_secondary_bounds = bounds;
-  g_hide_scrollbars = config.hide_page_scrollbars;
-  g_element_dragging = config.element_dragging_enabled;
-  g_context_menus_disabled = config.context_menus_disabled;
 
   // 和主窗格同一个嵌法（Chrome + SetAsChild）。嵌入模式的环境变量只影响
   // 主窗格的诊断对比，副窗格固定用默认模式。
@@ -3309,43 +3318,52 @@ void SetGameScrollbarTheme(bool dark) {
   });
 }
 
-void SetScrollbarsHidden(bool hidden) {
-  // 设置必须在 browser 创建前也能记住；所有窗口导航后都重新应用。
-  g_hide_scrollbars = hidden;
-  ForEachGameBrowser([hidden](const CefRefPtr<CefBrowser>& browser) {
-    if (!browser) {
-      return;
-    }
-    std::vector<CefString> identifiers;
-    browser->GetFrameIdentifiers(identifiers);
-    for (const auto& identifier : identifiers) {
-      auto frame = browser->GetFrameByIdentifier(identifier);
-      if (!IsShellPageFrame(frame)) continue;
-      // Update each renderer (including out-of-process frames), so later
-      // contexts inherit the latest state instead of the creation-time value.
-      auto message = CefProcessMessage::Create("Grancypher.ScrollbarsHidden");
-      message->GetArgumentList()->SetBool(0, hidden);
-      frame->SendProcessMessage(PID_RENDERER, message);
-      frame->ExecuteJavaScript(BuildScrollbarVisibilityScript(hidden), frame->GetURL(), 0);
+namespace {
+
+void ApplyBrowserPageFlag(CefRefPtr<CefBrowser> browser,
+                          const char* message_name, bool enabled,
+                          const std::string& script) {
+  if (!browser) return;
+  std::vector<CefString> identifiers;
+  browser->GetFrameIdentifiers(identifiers);
+  for (const auto& identifier : identifiers) {
+    auto frame = browser->GetFrameByIdentifier(identifier);
+    if (!IsShellPageFrame(frame)) continue;
+    auto message = CefProcessMessage::Create(message_name);
+    message->GetArgumentList()->SetBool(0, enabled);
+    frame->SendProcessMessage(PID_RENDERER, message);
+    frame->ExecuteJavaScript(script, frame->GetURL(), 0);
+  }
+}
+
+void ApplyBrowserScrollbars(CefRefPtr<CefBrowser> browser,
+                            CefRefPtr<DevToolsChannel> channel, bool hidden) {
+  if (!browser) return;
+  ApplyBrowserPageFlag(browser, "Grancypher.ScrollbarsHidden", hidden,
+                       BuildScrollbarVisibilityScript(hidden));
+  if (!channel) return;
+  auto params = CefDictionaryValue::Create();
+  params->SetBool("hidden", hidden);
+  channel->Send("Emulation.setScrollbarsHidden", params,
+                [hidden](bool ok, const std::string& json) {
+    if (!ok) {
+      LogCef(std::string("设置滚动条可见性失败: ") + json);
+    } else {
+      LogCef(hidden ? "已隐藏页面滚动条" : "已显示页面滚动条");
     }
   });
-  for (auto& entry : g_windows) {
-    WindowScope scope(entry.first);
-    for (const auto& channel : {g_channel, g_secondary_channel}) {
-      if (!channel) continue;
-      CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
-      params->SetBool("hidden", hidden);
-      channel->Send(
-        "Emulation.setScrollbarsHidden", params,
-        [hidden](bool ok, const std::string& json) {
-          if (!ok) {
-            LogCef(std::string("设置滚动条可见性失败: ") + json);
-          } else {
-            LogCef(hidden ? "已隐藏页面滚动条" : "已显示页面滚动条");
-          }
-        });
-    }
-  }
+}
+
+}  // namespace
+
+void SetScrollbarsHidden(bool hidden) {
+  // Explicit settings changes still update all windows. Browser creation and
+  // navigation use ApplyBrowserScrollbars for just the browser being loaded.
+  g_hide_scrollbars = hidden;
+  ForEachGameBrowser([hidden](const CefRefPtr<CefBrowser>& browser) {
+    ApplyBrowserScrollbars(browser, browser == g_browser ? g_channel : g_secondary_channel,
+                           hidden);
+  });
 }
 
 namespace {
@@ -3356,19 +3374,7 @@ void BroadcastPageFlag(const char* message_name, bool enabled,
                        const std::string& script) {
   ForEachGameBrowser([message_name, enabled, &script](
                          const CefRefPtr<CefBrowser>& browser) {
-    if (!browser) {
-      return;
-    }
-    std::vector<CefString> identifiers;
-    browser->GetFrameIdentifiers(identifiers);
-    for (const auto& identifier : identifiers) {
-      auto frame = browser->GetFrameByIdentifier(identifier);
-      if (!IsShellPageFrame(frame)) continue;
-      auto message = CefProcessMessage::Create(message_name);
-      message->GetArgumentList()->SetBool(0, enabled);
-      frame->SendProcessMessage(PID_RENDERER, message);
-      frame->ExecuteJavaScript(script, frame->GetURL(), 0);
-    }
+    ApplyBrowserPageFlag(browser, message_name, enabled, script);
   });
 }
 

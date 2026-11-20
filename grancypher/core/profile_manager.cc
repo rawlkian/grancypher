@@ -44,6 +44,7 @@ constexpr const char* kReservedNames[] = {
     "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
 
 constexpr std::string_view kLocationSuffix = ".location.json";
+constexpr auto kProfileOrderFile = FILE_PATH_LITERAL("profile-order.json");
 
 void SetError(std::string* error, std::string message) {
   if (error) {
@@ -687,6 +688,68 @@ std::vector<std::string> ProfileManager::List() const {
   // Default 固定第一，其余大小写不敏感排序。
   std::stable_sort(names.begin() + 1, names.end(), CaseInsensitiveLess);
   return names;
+}
+
+std::vector<std::string> ProfileManager::ListInDisplayOrder() const {
+  auto remaining = List();
+  base::Value::Dict document;
+  if (!ReadJsonDict(ProfileRoot().Append(kProfileOrderFile), &document)) {
+    return remaining;
+  }
+  const auto* saved_order = document.FindList("Order");
+  if (!saved_order) {
+    return remaining;
+  }
+
+  std::vector<std::string> ordered;
+  for (const auto& entry : *saved_order) {
+    if (!entry.is_string()) {
+      continue;
+    }
+    auto profile = std::ranges::find_if(remaining, [&](const auto& name) {
+      return EqualsIgnoreCase(name, entry.GetString());
+    });
+    if (profile != remaining.end()) {
+      ordered.push_back(std::move(*profile));
+      remaining.erase(profile);
+    }
+  }
+  ordered.insert(ordered.end(), remaining.begin(), remaining.end());
+  return ordered;
+}
+
+bool ProfileManager::MoveInDisplayOrder(const std::string& identity,
+                                        bool up,
+                                        std::string* error) {
+  auto lease = AcquireStartupLease(error);
+  if (!lease) {
+    return false;
+  }
+  auto order = ListInDisplayOrder();
+  const auto profile = std::ranges::find(order, identity);
+  if (profile == order.end()) {
+    SetError(error, "账户配置不存在。");
+    return false;
+  }
+  if ((up && profile == order.begin()) ||
+      (!up && std::next(profile) == order.end())) {
+    return true;
+  }
+
+  std::iter_swap(profile, profile + (up ? -1 : 1));
+  base::Value::List entries;
+  for (const auto& name : order) {
+    entries.Append(name);
+  }
+  base::Value::Dict document;
+  document.Set("Order", std::move(entries));
+  const auto root = ProfileRoot();
+  if (!base::CreateDirectory(root) ||
+      !WriteJsonAtomically(root.Append(kProfileOrderFile), document)) {
+    SetError(error, "无法保存配置顺序。");
+    return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------

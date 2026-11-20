@@ -219,6 +219,8 @@ class SettingsDialog : public ElaDialog {
   ElaPushButton* profile_launch_button_ = nullptr;
   ElaPushButton* profile_rename_button_ = nullptr;
   ElaPushButton* profile_default_button_ = nullptr;
+  ElaPushButton* profile_move_up_button_ = nullptr;
+  ElaPushButton* profile_move_down_button_ = nullptr;
   // 「数据」页备份/还原的即时结果。不用弹窗打断，留在页面上方便对照。
   ElaText* data_status_ = nullptr;
   // 「清除浏览器数据」的状态行（E8）。

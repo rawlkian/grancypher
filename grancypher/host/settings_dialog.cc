@@ -2250,6 +2250,12 @@ void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
   profile_selection_status_->setWordWrap(false);
   selection->addWidget(profile_select_all_);
   selection->addStretch();
+  profile_move_up_button_ =
+      new ElaPushButton(QString::fromUtf8("上移"), card);
+  profile_move_down_button_ =
+      new ElaPushButton(QString::fromUtf8("下移"), card);
+  selection->addWidget(profile_move_up_button_);
+  selection->addWidget(profile_move_down_button_);
   selection->addWidget(profile_selection_status_);
   contents->addLayout(selection);
   profile_list_ = new QListWidget(card);
@@ -2268,6 +2274,26 @@ void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
     const auto selected = profile_list_->selectedItems();
     return selected.isEmpty() ? profile_list_->currentItem() : selected.first();
   };
+  auto move_profile = [this, picked_item](bool up) {
+    auto* item = picked_item();
+    if (!item) {
+      return;
+    }
+    std::string error;
+    if (!profiles_->MoveInDisplayOrder(
+            item->data(Qt::UserRole).toString().toStdString(), up, &error)) {
+      QMessageBox::warning(this, windowTitle(), Tr(error.c_str()));
+      return;
+    }
+    ReloadProfileList();
+    if (auto* moved = profile_list_->currentItem()) {
+      profile_list_->scrollToItem(moved);
+    }
+  };
+  QObject::connect(profile_move_up_button_, &QAbstractButton::clicked, this,
+                   [move_profile] { move_profile(true); });
+  QObject::connect(profile_move_down_button_, &QAbstractButton::clicked, this,
+                   [move_profile] { move_profile(false); });
   auto* buttons = new QHBoxLayout;
   buttons->setSpacing(8);
   auto* launch_button = profile_launch_button_ = new ElaPushButton(QString::fromUtf8("启动此配置"), column->parentWidget());
@@ -2435,7 +2461,7 @@ void SettingsDialog::ReloadProfileList() {
   profile_list_->setProperty("_grancypher_i18n_profile_rows", true);
   profile_list_->clear();
   const std::string startup = profiles_->StartupProfileName();
-  for (const auto& id : profiles_->List()) {
+  for (const auto& id : profiles_->ListInDisplayOrder()) {
     const QString name = QString::fromStdString(profiles_->DisplayName(id).value_or(id));
     const bool running = profiles_->IsInUse(id);
     const bool deletable = id != profile_name_ && id != ProfileManager::kDefaultProfile && id != startup && !running;
@@ -2524,6 +2550,10 @@ void SettingsDialog::UpdateProfileActions() {
   profile_delete_button_->setEnabled(checked > 0);
   const auto selected = profile_list_->selectedItems();
   auto* item = selected.isEmpty() ? profile_list_->currentItem() : selected.first();
+  const int row = item ? profile_list_->row(item) : -1;
+  profile_move_up_button_->setEnabled(row > 0);
+  profile_move_down_button_->setEnabled(
+      row >= 0 && row + 1 < profile_list_->count());
   profile_launch_button_->setEnabled(item != nullptr);
   profile_rename_button_->setEnabled(item != nullptr);
   profile_default_button_->setEnabled(item && item->data(Qt::UserRole).toString().toStdString() != profiles_->StartupProfileName());

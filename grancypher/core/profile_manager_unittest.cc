@@ -103,6 +103,27 @@ TEST_F(ProfileManagerTest, ListAlwaysContainsDefaultFirst) {
   EXPECT_EQ(ProfileManager::kDefaultProfile, profiles[0]);
 }
 
+TEST_F(ProfileManagerTest, DisplayOrderPersistsAcrossMovesAndProfileChanges) {
+  ProfileManager manager = MakeManager();
+  std::string error;
+  ASSERT_TRUE(manager.Create("Work", AppLanguage::kEnglish, &error)) << error;
+  const std::vector<std::string> initial{"Default", "Work"};
+  EXPECT_EQ(initial, manager.ListInDisplayOrder());
+  ASSERT_TRUE(manager.MoveInDisplayOrder("Work", true, &error)) << error;
+  const std::vector<std::string> work_first{"Work", "Default"};
+  EXPECT_EQ(work_first, MakeManager().ListInDisplayOrder());
+  EXPECT_EQ(initial, MakeManager().List());
+
+  ASSERT_TRUE(manager.MoveInDisplayOrder("Work", false, &error)) << error;
+  EXPECT_EQ(initial, MakeManager().ListInDisplayOrder());
+  ASSERT_TRUE(manager.Create("Alpha", AppLanguage::kEnglish, &error)) << error;
+  const std::vector<std::string> added{"Default", "Work", "Alpha"};
+  EXPECT_EQ(added, MakeManager().ListInDisplayOrder());
+  ASSERT_TRUE(manager.Delete("Work", /*delete_cache=*/false, &error)) << error;
+  const std::vector<std::string> removed{"Default", "Alpha"};
+  EXPECT_EQ(removed, MakeManager().ListInDisplayOrder());
+}
+
 TEST_F(ProfileManagerTest, CreateWritesLegacyCompatibleLayout) {
   ProfileManager manager = MakeManager();
   std::string error;

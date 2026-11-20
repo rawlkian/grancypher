@@ -124,6 +124,10 @@ class ProfileManager {
   // ---- 枚举 ----
   // Default 永远排第一，其余按身份名的大小写不敏感序。
   std::vector<std::string> List() const;
+  std::vector<std::string> ListInDisplayOrder() const;
+  bool MoveInDisplayOrder(const std::string& identity,
+                          bool up,
+                          std::string* error);
 
   // ---- 路径 ----
   base::FilePath ProfileDirectory(const std::string& name) const;

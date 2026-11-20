@@ -581,6 +581,7 @@
 {"该账户配置已存在。", "此帳戶設定檔已存在。", "This profile already exists.", "このプロファイルは既に存在します。"},
 {"默认配置不能删除。", "預設設定檔不能刪除。", "The default profile cannot be deleted.", "既定のプロファイルは削除できません。"},
 {"账户配置不存在。", "帳戶設定檔不存在。", "The profile does not exist.", "プロファイルが存在しません。"},
+{"无法保存配置顺序。", "無法儲存設定檔順序。", "Could not save the profile order.", "プロファイルの並び順を保存できませんでした。"},
 {"账户正在使用或文件不可访问，无法删除。", "帳戶使用中或檔案無法存取，不能刪除。", "The profile is in use or inaccessible and cannot be deleted.", "プロファイルが使用中、またはファイルにアクセスできないため削除できません。"},
 {"无法启动新的浏览器窗口。", "無法啟動新的瀏覽器視窗。", "Could not start a new browser window.", "新しいブラウザーウィンドウを起動できません。"},
 {"配置、Cookies 与缓存", "設定檔、Cookie 與快取", "Profiles, cookies and cache", "プロファイル・Cookie・キャッシュ"},

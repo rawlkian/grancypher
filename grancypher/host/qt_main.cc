@@ -175,6 +175,7 @@
 #include "grancypher/host/game_fit_math.h"
 #include "grancypher/host/global_hotkey.h"
 #include "grancypher/host/host_log.h"
+#include "grancypher/host/performance_timing.h"
 #include "grancypher/host/low_usage.h"
 #include "grancypher/host/managed_cache.h"
 #include "grancypher/host/mouse_shortcut.h"
@@ -305,6 +306,10 @@ class BrowserViewport : public QWidget {
     setAttribute(Qt::WA_NativeWindow);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setAutoFillBackground(true);
+    resize_timer_.setSingleShot(true);
+    resize_timer_.setTimerType(Qt::PreciseTimer);
+    resize_timer_.setInterval(8);
+    connect(&resize_timer_, &QTimer::timeout, this, [this] { ResizeBrowser(); });
     // Match CEF's initial surface so creating the browser doesn't flash from
     // the light shell background to black before the first page frame.
     const auto apply = [this] {
@@ -340,15 +345,14 @@ class BrowserViewport : public QWidget {
     return rect;
   }
 
-  // 子类（副窗格）改这个就能把 resize 通知到自己的 browser。
-  virtual void ResizeBrowser() {
-    if (secondary_) {
-      grancypher::ResizeSecondaryGameBrowser(pixel_bounds());
-      return;
+  void SetShellWindow(grancypher::ShellWindowId id) { shell_window_id_ = id; }
+
+  void SetSplitterDragging(bool dragging) {
+    splitter_dragging_ = dragging;
+    if (!dragging && resize_timer_.isActive()) {
+      resize_timer_.stop();
+      ResizeBrowser();
     }
-    // 内核还没建好时也要把尺寸记下来：启动时先开分屏的话，主视口会在
-    // OnAfterCreated 之前就缩到半宽，OnAfterCreated 会用这份缓存对齐窗口。
-    grancypher::ResizeCefBrowser(pixel_bounds());
   }
 
   // A12：这个视口挂的是主窗格还是副窗格。主窗格关闭、副窗格提升之后，
@@ -362,10 +366,29 @@ class BrowserViewport : public QWidget {
   }
   void resizeEvent(QResizeEvent* event) override {
     QWidget::resizeEvent(event);
-    ResizeBrowser();
+    if (splitter_dragging_) {
+      if (!resize_timer_.isActive()) resize_timer_.start();
+    } else {
+      ResizeBrowser();
+    }
   }
 
  private:
+  void ResizeBrowser() {
+    if (!shell_window_id_) return;
+    static grancypher::PerformanceTiming timing("browser_resize");
+    timing.Measure([&] {
+      if (secondary_) {
+        grancypher::ResizeShellWindowSecondary(shell_window_id_, pixel_bounds());
+      } else {
+        grancypher::ResizeShellWindowBrowser(shell_window_id_, pixel_bounds());
+      }
+    });
+  }
+
+  QTimer resize_timer_;
+  grancypher::ShellWindowId shell_window_id_ = 0;
+  bool splitter_dragging_ = false;
   bool secondary_ = false;
   QColor initial_background_{14, 15, 17};
 };
@@ -391,6 +414,18 @@ class GamePaneHandle : public QSplitterHandle {
         event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)
       update();
     return result;
+  }
+  void mousePressEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton) {
+      SetViewportsDragging(true);
+    }
+    QSplitterHandle::mousePressEvent(event);
+  }
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    QSplitterHandle::mouseReleaseEvent(event);
+    if (event->button() == Qt::LeftButton) {
+      SetViewportsDragging(false);
+    }
   }
   void paintEvent(QPaintEvent*) override {
     QPainter painter(this);
@@ -423,6 +458,13 @@ class GamePaneHandle : public QSplitterHandle {
                             grip / 2, grip / 2);
   }
  private:
+  void SetViewportsDragging(bool dragging) {
+    for (int i = 0; i < splitter()->count(); ++i) {
+      static_cast<BrowserViewport*>(splitter()->widget(i))
+          ->SetSplitterDragging(dragging);
+    }
+  }
+
   bool pressed_ = false;
 };
 
@@ -543,6 +585,17 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
       grancypher::LogApp("Page corner creation failed: " + std::to_string(::GetLastError()));
       return;
     }
+    const auto position_corner = [&] {
+      ::SetWindowPos(corner_window_, HWND_TOP,
+          sidebar_on_left_ ? client.right - pixels : 0, client.bottom - pixels,
+          pixels, pixels, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    };
+    const QColor color = grancypher::ui::Role(ElaThemeType::WindowBase);
+    if (corner_pixels_ == pixels && corner_color_ == color &&
+        corner_sidebar_on_left_ == sidebar_on_left_) {
+      position_corner();
+      return;
+    }
     QImage image(pixels * 4, pixels * 4, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     {
@@ -559,7 +612,7 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
       outside.cubicTo(pixels, k * pixels, k * pixels, pixels, 0, pixels);
       outside.lineTo(pixels, pixels);
       outside.closeSubpath();
-      painter.fillPath(outside, grancypher::ui::Role(ElaThemeType::WindowBase));
+      painter.fillPath(outside, color);
     }
     image = image.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     BITMAPINFO info = {};
@@ -582,14 +635,17 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
     POINT source = {};
     SIZE size = {pixels, pixels};
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    ::UpdateLayeredWindow(corner_window_, nullptr, nullptr, &size, dc, &source,
-                          0, &blend, ULW_ALPHA);
+    const bool updated = ::UpdateLayeredWindow(
+        corner_window_, nullptr, nullptr, &size, dc, &source, 0, &blend, ULW_ALPHA);
     ::SelectObject(dc, previous);
     ::DeleteObject(bitmap);
     ::DeleteDC(dc);
-    ::SetWindowPos(corner_window_, HWND_TOP,
-        sidebar_on_left_ ? client.right - pixels : 0, client.bottom - pixels,
-        pixels, pixels, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (updated) {
+      corner_pixels_ = pixels;
+      corner_color_ = color;
+      corner_sidebar_on_left_ = sidebar_on_left_;
+      position_corner();
+    }
   }
 
   // 只有两栏时才钳制；回到单窗口要把下限清掉，否则主窗格再也缩不窄。
@@ -610,9 +666,12 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
  protected:
   QSplitterHandle* createHandle() override { return new GamePaneHandle(this); }
   void resizeEvent(QResizeEvent* event) override {
-    QSplitter::resizeEvent(event);
-    UpdatePaneMinimums();
-    UpdatePageCorner();
+    static grancypher::PerformanceTiming timing("splitter_resize");
+    timing.Measure([&] {
+      QSplitter::resizeEvent(event);
+      UpdatePaneMinimums();
+      UpdatePageCorner();
+    });
   }
 
   bool eventFilter(QObject* watched, QEvent* event) override {
@@ -625,6 +684,9 @@ class PaneSplitter : public grancypher::SystemCursorSplitter {
   int minimum_ = -1;
   bool sidebar_on_left_ = true;
   HWND corner_window_ = nullptr;
+  int corner_pixels_ = 0;
+  QColor corner_color_;
+  bool corner_sidebar_on_left_ = true;
 };
 
 // ---------------------------------------------------------------------------
@@ -3287,7 +3349,7 @@ void ShellWindow::Build() {
     };
     menu->addAction(QString::fromUtf8("当前账户：") + label(profile_name))->setEnabled(false);
     menu->addSeparator();
-    for (const auto& id : profiles.List()) {
+    for (const auto& id : profiles.ListInDisplayOrder()) {
       auto* submenu = menu->addMenu(label(id));
       QObject::connect(submenu->addAction(QString::fromUtf8("启动此配置")),
           &QAction::triggered, &window, [id] {
@@ -5301,6 +5363,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   LogApp("外壳窗口已创建: id=" + std::to_string(window_id));
   // 从这一行起本窗口的上报只走自己的控制器，不再和别的窗口抢那一个全局
   // 观察者槽（原因见 BindShellWindow 的注释）。
+  viewport->SetShellWindow(window_id);
   game_fit.BindShellWindow(window_id);
 
   grancypher::SetGameAudioMuted(settings.mute_game_windows);
@@ -5414,6 +5477,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
         ? std::max(1, (original_game_width - split->handleWidth()) / 2)
         : std::max(original_game_width, game_fit.RequiredPaneWidthDip(viewport));
     auto* second = new BrowserViewport(center);
+    second->SetShellWindow(window_id);
     second->SetSecondary(true);
     split->insertWidget(settings.split_view_new_pane_on_left ? 0 : 1, second);
     second->show();
@@ -7102,10 +7166,25 @@ int WINAPI WinMain(HINSTANCE instance,
   // CEF 的消息泵。4ms 一次：CefDoMessageLoopWork 空闲时立刻返回，忙的时候
   // 自己会做几十毫秒的活儿，不需要我们再排队。
   QTimer pump_timer;
+  grancypher::PerformanceTiming pump_dispatch("cef_pump_interval");
+  grancypher::PerformanceTiming pump_work("cef_pump_work");
+  grancypher::PerformanceTiming::Clock::time_point last_pump;
   pump_timer.setTimerType(Qt::PreciseTimer);
   pump_timer.setInterval(4);
-  QObject::connect(&pump_timer, &QTimer::timeout,
-                   [] { grancypher::PumpCefMessageLoop(); });
+  QObject::connect(&pump_timer, &QTimer::timeout, [&] {
+    if (!grancypher::HostLogEnabled()) {
+      last_pump = {};
+      grancypher::PumpCefMessageLoop();
+      return;
+    }
+    const auto start = grancypher::PerformanceTiming::Clock::now();
+    grancypher::PumpCefMessageLoop();
+    pump_work.Record(start, grancypher::PerformanceTiming::Clock::now());
+    if (last_pump != grancypher::PerformanceTiming::Clock::time_point{}) {
+      pump_dispatch.Record(last_pump, start);
+    }
+    last_pump = start;
+  });
   pump_timer.start();
 
   // 托管缓存的后台节拍：回写落盘、预取计划、后台下载、前台忙碌窗口都在
@@ -7131,6 +7210,8 @@ int WINAPI WinMain(HINSTANCE instance,
   // 插件已经退出，用旧版二进制也能复现。趁事件循环和 QStyle 都还在，先
   // 显式删掉（ShellWindow::Release）。
   pump_timer.stop();
+  pump_dispatch.Report();
+  pump_work.Report();
   cache_timer.stop();
 
   // notify_closed 排队、但事件循环停下前来不及回收的窗口。

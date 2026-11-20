@@ -89,7 +89,7 @@ def wait_for(predicate, timeout=60):
     raise TimeoutError("Timed out waiting for dual-pane fit")
 
 
-def find_top_windows(pid):
+def find_top_windows(pid, class_prefix="Qt"):
     user32 = ctypes.WinDLL("user32")
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND,
@@ -106,7 +106,7 @@ def find_top_windows(pid):
         if owner.value == pid:
             name = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, name, 256)
-            if name.value.startswith("Qt"):
+            if name.value.startswith(class_prefix):
                 rect = wintypes.RECT()
                 user32.GetWindowRect(hwnd, ctypes.byref(rect))
                 area = (rect.right - rect.left) * (rect.bottom - rect.top)
@@ -129,9 +129,9 @@ def enable_dpi_awareness():
         pass
 
 
-def close_window(pid):
-    windows = find_top_windows(pid)
-    assert windows, "No Qt window to close"
+def close_window(pid, class_prefix="Qt"):
+    windows = find_top_windows(pid, class_prefix)
+    assert windows, "No host window to close"
     user32 = ctypes.WinDLL("user32")
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT,
                                   wintypes.WPARAM, wintypes.LPARAM]

@@ -51,9 +51,13 @@ if($Mode -eq 'toggle') {$found.GetCurrentPattern([System.Windows.Automation.Togg
 if($Mode -eq 'state') {Write-Output ($found.Current.IsEnabled.ToString()+'|'+$found.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString())}
 if($Mode -eq 'select') {$found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()}
 if($Mode -eq 'input') {
- $edit=$all | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit} | Select-Object -First 1
+ $editCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)
+ $edit=$found.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$editCondition)
  if(-not $edit) {throw 'Missing edit field'}
- $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+ $pattern=$edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+ $pattern.SetValue($Value)
+ Start-Sleep -Milliseconds 200
+ if($pattern.Current.Value -ne $Value) {throw ('Input value mismatch: '+$pattern.Current.Value)}
 }
 '''
 
@@ -111,6 +115,18 @@ def main():
             assert text in controls, controls
         assert 'ControlType.Button|应用' not in controls, controls
         assert 'ControlType.CheckBox|全选可删除项' in controls, controls
+        ui('select', 'DisposableA')
+        ui('invoke', '上移')
+        order_file = data / 'Profiles' / 'profile-order.json'
+        wait_for(lambda: order_file.exists())
+        assert json.loads(order_file.read_text())['Order'] == [
+            'DisposableA', 'Default', 'DisposableB', 'ProfileUi']
+        controls = ui()
+        assert controls.index('ControlType.ListItem|DisposableA') < controls.index(
+            'ControlType.ListItem|Default'), controls
+        ui('invoke', '下移')
+        wait_for(lambda: json.loads(order_file.read_text())['Order'][0] == 'Default')
+        print('PASS: moving a profile refreshes the list and preserves selection')
         click_check('Default')
         assert '已勾选 0 项' in ui()
         click_check('DisposableA')

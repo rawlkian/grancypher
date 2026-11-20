@@ -40,6 +40,7 @@
 #include "grancypher/core/cache_range.h"
 #include "grancypher/core/cache_versions.h"
 #include "grancypher/host/host_log.h"
+#include "grancypher/host/performance_timing.h"
 
 namespace grancypher {
 namespace {
@@ -2642,7 +2643,10 @@ void ManagedCacheService::StartDownloads() {
       PageSafetyBlocked()) {
     return;
   }
-  for (;;) {
+  // A stale queue can contain many disk hits or retries. Leave the remainder
+  // for the next tick so it cannot monopolize the browser UI thread.
+  constexpr int kMaxJobsPerTick = 8;
+  for (int examined = 0; examined < kMaxJobsPerTick; ++examined) {
     DownloadJob job;
     {
       std::lock_guard<std::mutex> lock(download_mutex_);
@@ -2901,8 +2905,10 @@ void ManagedCacheService::Tick() {
     return;
   }
   const int64_t now = NowMs();
-  StartDownloads();
-  SweepPendingCaptures();
+  static thread_local PerformanceTiming downloads("cache_start_downloads");
+  static thread_local PerformanceTiming captures("cache_sweep_captures");
+  downloads.Measure([this] { StartDownloads(); });
+  captures.Measure([this] { SweepPendingCaptures(); });
   if (now - last_prefetch_ms_ >= 5000 &&
       !prefetch_queued_.exchange(true)) {
     last_prefetch_ms_ = now;

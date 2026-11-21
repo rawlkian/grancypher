@@ -102,7 +102,7 @@ if($Mode -eq 'text') {
         assert "|下次更新前不再弹出" in listing, listing
         assert "|确定" in listing, listing
         body = ui("text", TITLE)
-        assert VERSION in body and "新窗口" in body and "配置管理" in body, body
+        assert VERSION in body and "新窗口" in body and "老板键" in body, body
         assert ui("state", "下次更新前不再弹出").strip() == "True|Off"
         ui("invoke", "确定")
         wait_for(lambda: not open_title(TITLE), timeout=10)

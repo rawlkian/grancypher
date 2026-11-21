@@ -23,8 +23,8 @@
 // 窗口) 判断。好处是天然跨 DPI、窗口移动/缩放不用同步坐标，也不会把地址栏、
 // 竖栏、悬浮书签栏上的点击当成游戏手势。
 //
-// 只有「本窗口在前台」时才拦：设置对话框是独立顶层窗口，它在前台时主窗口
-// 的钩子自动失效，用户仍能在设置里用右键/侧键录绑定。
+// 任一本程序游戏外壳在前台、指针命中本监听器的游戏区域时才拦。
+// 每个外壳使用独立钩子线程；设置或其他对话框在前台时放行，便于录制绑定。
 //
 // 按下与抬起必须成对吞掉：只吞按下的话，页面会收到一个孤立的 WM_*BUTTONUP。
 
@@ -59,7 +59,7 @@ class MouseShortcutListener {
   MouseShortcutListener(const MouseShortcutListener&) = delete;
   MouseShortcutListener& operator=(const MouseShortcutListener&) = delete;
 
-  // |root_window|：主窗口，用来判断前台；|viewport|：游戏区窗口，用来判断
+  // |root_window|：注册的游戏外壳；|viewport|：包含所有窗格的游戏区，用来判断
   // 指针是否落在游戏里。|on_pressed| 在钩子线程上调用，**不能直接碰 Qt**，
   // 调用方应自行排队到 UI 线程。失败时返回 false 并写 |error|。
   bool Start(HWND root_window,

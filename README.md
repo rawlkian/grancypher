@@ -8,7 +8,7 @@
 安装向导沿用首次启动界面的蓝天飞艇插画、品牌图标与蓝色标题，提供中英文文案。
 版本号统一读取 `grancypher/core/update_check.h`，两种发行包均附带 SHA-256 校验文件。
 
-当前版本为 **1.0.18**。更新内容见 [发布说明](docs/releases/v1.0.18.md)。
+当前版本为 **1.0.19**。更新内容见 [发布说明](docs/releases/v1.0.19.md)。
 
 Grancypher 的重写工程：以**预编译 CEF / Chromium** 为内核，重做一个面向《碧蓝幻想》的 Windows 桌面游戏浏览器。
 

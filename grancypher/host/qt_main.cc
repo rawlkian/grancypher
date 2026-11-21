@@ -174,6 +174,7 @@
 #include <QtCore/QAbstractNativeEventFilter>
 #include "grancypher/host/game_fit_math.h"
 #include "grancypher/host/global_hotkey.h"
+#include "grancypher/host/boss_visibility.h"
 #include "grancypher/host/host_log.h"
 #include "grancypher/host/performance_timing.h"
 #include "grancypher/host/low_usage.h"
@@ -2331,7 +2332,7 @@ struct ShellWindow {
   std::function<void()> sync_store_extensions;
   std::function<std::vector<std::string>()> enabled_extension_folders;
   std::function<void()> start_badge_watcher;
-  std::function<bool(const std::string&)> run_shortcut;
+  std::function<bool(const std::string&, std::optional<POINT>)> run_shortcut;
   std::function<void(const std::string&)> add_shortcut;
   std::function<void()> refresh_mouse_shortcuts;
   std::function<void(const std::string&)> navigate;
@@ -2393,6 +2394,7 @@ struct ShellWindow {
   inline static std::vector<ShellWindow*> s_instances;
   inline static bool s_extensions_load_started = false;
   static ShellWindow* ActiveInstance();
+  static ShellWindow* HoveredInstance(POINT point, int* pane);
   static ShellWindow* FindInstance(grancypher::ShellWindowId window_id);
   void OnMainFrameLoaded();
   void RefreshAfterExtensionLoad();
@@ -5915,7 +5917,26 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   // 每次比对都读 settings 的当前值，不缓存：设置界面改完立刻生效。
   // 绑定以 ShortcutBindings 列表为准，旧式标量由
   // EffectiveShortcutBindings 现场迁移，所以老 settings.json 也能直接用。
-  run_shortcut = [&](const std::string& gesture) -> bool {
+  run_shortcut = [&](const std::string& gesture, std::optional<POINT> pointer) -> bool {
+    POINT point{};
+    if (pointer) point = *pointer;
+    else if (!::GetCursorPos(&point)) return false;
+    int pane = 0;
+    ShellWindow* target = HoveredInstance(point, &pane);
+    if (!target) {
+      // Consume configured page gestures even without a hover target, otherwise
+      // Chromium can execute its focused-page fallback (for example F5).
+      const auto pressed = grancypher::NormalizeShortcutGesture(gesture);
+      if (pressed == "F12") return true;
+      for (const auto& binding : grancypher::EffectiveShortcutBindings(settings))
+        if (binding.gesture == pressed && binding.action != grancypher::shortcut_actions::kBossKey)
+          return true;
+      return false;
+    }
+    if (target != this) return target->run_shortcut(gesture, point);
+    grancypher::ActivateShellWindow(window_id);
+    switch_active_pane(pane);
+    grancypher::SetShellWindowActivePane(window_id, pane);
     if (gesture.empty()) {
       return false;
     }
@@ -6039,7 +6060,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
       !test_gesture.empty()) {
     QTimer::singleShot(3000, &window, [this, test_gesture] {
       LogApp("调试：模拟快捷键 " + test_gesture);
-      run_shortcut(test_gesture);
+      run_shortcut(test_gesture, std::nullopt);
     });
   }
 
@@ -6080,7 +6101,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     shortcut->setContext(Qt::WindowShortcut);
     const std::string gesture = binding;
     QObject::connect(shortcut.get(), &QShortcut::activated, &window,
-                     [this, gesture] { run_shortcut(gesture); });
+                     [this, gesture] { run_shortcut(gesture, std::nullopt); });
     window_shortcuts.push_back(std::move(shortcut));
   };
 
@@ -6094,12 +6115,14 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   // 放行，用户才能在里面录制鼠标绑定。
   std::string mouse_shortcut_error;
   if (!mouse_shortcuts.Start(
-          reinterpret_cast<HWND>(window.winId()), viewport->native_handle(),
+          reinterpret_cast<HWND>(window.winId()), reinterpret_cast<HWND>(split->winId()),
           [&](const std::string& gesture) {
             // 回调跑在钩子线程，不能直接碰 Qt；排队回 UI 线程再执行动作。
+            POINT point{};
+            ::GetCursorPos(&point);
             QMetaObject::invokeMethod(
                 &window,
-                [this, gesture] { run_shortcut(gesture); },
+                [this, gesture, point] { run_shortcut(gesture, point); },
                 Qt::QueuedConnection);
           },
           &mouse_shortcut_error)) {
@@ -6195,6 +6218,32 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
 ShellWindow::~ShellWindow() {
   s_instances.erase(std::remove(s_instances.begin(), s_instances.end(), this),
                     s_instances.end());
+}
+
+ShellWindow* ShellWindow::HoveredInstance(POINT point, int* pane) {
+  if (QApplication::activeModalWidget()) return nullptr;
+  const HWND foreground = ::GetForegroundWindow();
+  bool shell_foreground = false;
+  for (auto* instance : s_instances)
+    if (!instance->closing && foreground == reinterpret_cast<HWND>(instance->window.winId()))
+      shell_foreground = true;
+  // Settings, address inputs and other applications retain their own input.
+  if (!shell_foreground || IsTextInputWidget(QApplication::focusWidget())) return nullptr;
+  const HWND hit = ::WindowFromPoint(point);
+  if (!hit) return nullptr;
+  for (auto* instance : s_instances) {
+    if (instance->closing || !instance->window.isVisible()) continue;
+    BrowserViewport* panes[] = {instance->viewport, instance->secondary_viewport};
+    for (int index = 0; index < 2; ++index) {
+      if (!panes[index] || !panes[index]->isVisible()) continue;
+      const HWND view = panes[index]->native_handle();
+      if (hit == view || ::IsChild(view, hit)) {
+        *pane = index;
+        return instance;
+      }
+    }
+  }
+  return nullptr;
 }
 
 ShellWindow* ShellWindow::ActiveInstance() {
@@ -7013,6 +7062,7 @@ int WINAPI WinMain(HINSTANCE instance,
   QWidget hotkey_window;
   hotkey_window.setWindowTitle(QStringLiteral("GrancypherHotkey"));
   HWND boss_window = reinterpret_cast<HWND>(hotkey_window.winId());
+  grancypher::BossVisibility boss_visibility(boss_window);
   std::vector<std::unique_ptr<grancypher::GlobalHotkey>> boss_hotkeys;
   auto rebind_boss_keys = [&] {
     for (const std::unique_ptr<grancypher::GlobalHotkey>& hotkey :
@@ -7042,40 +7092,8 @@ int WINAPI WinMain(HINSTANCE instance,
       if (hotkey->Register(
               boss_window, binding.gesture,
               [&] {
-                // 老板键是整进程一个开关：设置是共享的，所以所有外壳窗口
-                // 一起藏、一起恢复。只藏当前窗口会留下一串同类窗口。
-                bool any_visible = false;
-                for (ShellWindow* window : shells) {
-                  if (!window->closing && window->window.isVisible()) {
-                    any_visible = true;
-                    break;
-                  }
-                }
-                int affected = 0;
-                for (ShellWindow* window : shells) {
-                  if (window->closing) {
-                    continue;
-                  }
-                  if (any_visible) {
-                    window->window.hide();
-                  } else {
-                    window->window.show();
-                  }
-                  ++affected;
-                }
-                if (!any_visible) {
-                  // 恢复时只把原本活动的那一个拉到前台，别挨个抢焦点。
-                  ShellWindow* focus = active_shell();
-                  if (focus == nullptr || focus->closing) {
-                    focus = shells.empty() ? nullptr : shells.front();
-                  }
-                  if (focus != nullptr && !focus->closing) {
-                    focus->window.raise();
-                    focus->window.activateWindow();
-                  }
-                }
-                LogApp(std::string(any_visible ? "老板键：已隐藏 " : "老板键：已恢复 ") +
-                       std::to_string(affected) + " 个窗口");
+                boss_visibility.Toggle();
+                LogApp("老板键：已切换全部程序窗口的可见性");
               },
               &hotkey_error)) {
         LogApp("老板键已注册: " + binding.gesture);
@@ -7143,7 +7161,7 @@ int WINAPI WinMain(HINSTANCE instance,
   grancypher::SetKeyboardShortcutHandler([](const std::string& gesture) {
     ShellWindow* window = ShellWindow::ActiveInstance();
     return window != nullptr && window->run_shortcut &&
-           window->run_shortcut(gesture);
+           window->run_shortcut(gesture, std::nullopt);
   });
 
   if (!shell->Start(config)) {

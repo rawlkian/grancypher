@@ -10,8 +10,8 @@
 namespace grancypher {
 namespace {
 
-// 同一时刻只允许一个钩子。低层钩子的回调是静态函数，靠这个指针转回实例。
-std::atomic<MouseShortcutListener*> g_instance{nullptr};
+// Each shell owns a hook thread; callbacks run on that installing thread.
+thread_local MouseShortcutListener* g_instance = nullptr;
 
 std::string Trim(const std::string& text) {
   size_t begin = 0;
@@ -202,18 +202,13 @@ bool MouseShortcutListener::Start(
     }
     return false;
   }
-  MouseShortcutListener* expected = nullptr;
-  if (!g_instance.compare_exchange_strong(expected, this)) {
-    if (error != nullptr) {
-      *error = "已有一个鼠标快捷键监听在运行";
-    }
-    return false;
-  }
 
   root_window_ = root_window;
+  ::SetPropW(root_window_, L"GrancypherShortcutRoot", reinterpret_cast<HANDLE>(1));
   viewport_ = viewport;
   on_pressed_ = std::move(on_pressed);
   stopping_.store(false, std::memory_order_release);
+  { std::lock_guard<std::mutex> lock(mutex_); consumed_.clear(); }
 
   std::promise<std::string> promise;
   std::future<std::string> future = promise.get_future();
@@ -246,11 +241,11 @@ void MouseShortcutListener::Stop() {
   if (thread_.joinable()) {
     thread_.join();
   }
+  if (root_window_) ::RemovePropW(root_window_, L"GrancypherShortcutRoot");
   thread_id_ = 0;
   hook_ = nullptr;
   running_.store(false, std::memory_order_release);
-  MouseShortcutListener* expected = this;
-  g_instance.compare_exchange_strong(expected, nullptr);
+
 }
 
 void MouseShortcutListener::SetBindings(
@@ -267,6 +262,7 @@ void MouseShortcutListener::SetBindings(
 }
 
 void MouseShortcutListener::ThreadMain(std::promise<std::string> ready) {
+  g_instance = this;
   thread_id_ = ::GetCurrentThreadId();
   // 先建消息队列：Stop() 的 WM_QUIT 才有地方落。
   MSG message;
@@ -276,6 +272,7 @@ void MouseShortcutListener::ThreadMain(std::promise<std::string> ready) {
                               &MouseShortcutListener::HookProc,
                               ::GetModuleHandleW(nullptr), 0);
   if (hook_ == nullptr) {
+    g_instance = nullptr;
     ready.set_value("SetWindowsHookEx 失败，错误码 " +
                     std::to_string(::GetLastError()));
     return;
@@ -293,6 +290,7 @@ void MouseShortcutListener::ThreadMain(std::promise<std::string> ready) {
     ::DispatchMessageW(&message);
   }
 
+  g_instance = nullptr;
   ::UnhookWindowsHookEx(hook_);
   hook_ = nullptr;
   running_.store(false, std::memory_order_release);
@@ -303,7 +301,7 @@ LRESULT CALLBACK MouseShortcutListener::HookProc(int code,
                                                  LPARAM lparam) {
   if (code == HC_ACTION) {
     MouseShortcutListener* self =
-        g_instance.load(std::memory_order_acquire);
+        g_instance;
     if (self != nullptr &&
         !self->stopping_.load(std::memory_order_acquire)) {
       const auto* data = reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
@@ -338,9 +336,12 @@ bool MouseShortcutListener::HandleMessage(WPARAM message,
     return false;
   }
 
-  // 只有主窗口在前台才拦。设置对话框是独立顶层窗口，它在前台时这里直接
+  // 仅当任一本程序游戏外壳位于前台时拦截。设置对话框在前台时这里直接
   // 放行，用户才能继续在设置里录制鼠标绑定。
-  if (::GetForegroundWindow() != root_window_) {
+  DWORD foreground_pid = 0;
+  ::GetWindowThreadProcessId(::GetForegroundWindow(), &foreground_pid);
+  if (foreground_pid != ::GetCurrentProcessId() ||
+      !::GetPropW(::GetForegroundWindow(), L"GrancypherShortcutRoot")) {
     return false;
   }
 
@@ -352,6 +353,13 @@ bool MouseShortcutListener::HandleMessage(WPARAM message,
     return false;
   }
 
+  bool page = false;
+  for (HWND current = hit; current && current != viewport_; current = ::GetParent(current)) {
+    wchar_t name[128]{};
+    ::GetClassNameW(current, name, 128);
+    if (std::wstring(name).starts_with(L"Chrome_")) { page = true; break; }
+  }
+  if (!page) return false;
   const std::string gesture = GestureFromState(button);
   {
     std::lock_guard<std::mutex> lock(mutex_);

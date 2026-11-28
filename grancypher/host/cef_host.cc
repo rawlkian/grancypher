@@ -490,6 +490,8 @@ std::string GestureFromKeyEvent(const CefKeyEvent& event) {
     return text + "F" + std::to_string(code - VK_F1 + 1);
   }
   switch (code) {
+    case VK_OEM_3:
+      return text + "`";
     case VK_SPACE:
       return text + "Space";
     case VK_ESCAPE:

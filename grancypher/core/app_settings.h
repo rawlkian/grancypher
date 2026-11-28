@@ -168,6 +168,7 @@ struct BrowserExtensionEntry {
   F(Int, BookmarkEmbeddedMaxRows, bookmark_embedded_max_rows, 1)      \
   F(Bool, BookmarkFloatShowIcons, bookmark_float_show_icons, true)    \
   F(Bool, BookmarkFloatDocked, bookmark_float_docked, true)           \
+  F(Bool, BookmarkFloatFollowOwner, bookmark_float_follow_owner, false) \
   F(Bool, BookmarkFloatDragHandleEnabled,                             \
     bookmark_float_drag_handle_enabled, true)                         \
   F(Bool, BookmarkFloatDragHandleOnTop,                               \

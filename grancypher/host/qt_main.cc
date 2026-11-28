@@ -1153,9 +1153,9 @@ class GameFitController : public grancypher::PageMessageObserver {
     }
   }
 
-  void RequestFitAfterSplit(bool sidebar_on_left) {
+  void RequestFitAfterSplit(bool keep_right_edge) {
     if (ScheduleAutoFit(0, &grancypher::AppSettings::auto_fit_after_split_close)) {
-      split_close_anchor_right_ = !sidebar_on_left;
+      split_close_anchor_right_ = keep_right_edge;
     }
   }
 
@@ -5383,6 +5383,8 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
 
   const auto remove_closed_pane = [this](BrowserViewport* old) {
     QTimer::singleShot(0, old, [this, old] {
+      // Keep the outer edge of the surviving pane, even after swapping sides.
+      const bool keep_right_edge = split->indexOf(old) == 0;
       // Reserve the surviving pane's current width before QSplitter gives it
       // the whole slot. The asynchronous page fit can refine the result later.
       if (!closing && !secondary_viewport && split->count() == 2 &&
@@ -5390,7 +5392,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
           !window.isMinimized() && !window.isMaximized() && !window.isFullScreen()) {
         const int chrome_width = window.width() - split->width();
         const int target = std::max(window.minimumWidth(), chrome_width + viewport->width());
-        ResizeGameWindowWidth(&window, target, !settings.sidebar_on_left);
+        ResizeGameWindowWidth(&window, target, keep_right_edge);
         // The native frame has resized, but Qt can defer the child layout.
         // Apply the new slot width before hiding the old pane.
         split->resize(target - chrome_width, split->height());
@@ -5404,7 +5406,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
         // Give it the full splitter slot before requesting a CSS measurement.
         split->setSizes({split->width()});
         grancypher::ResizeShellWindowBrowser(window_id, viewport->pixel_bounds());
-        game_fit.RequestFitAfterSplit(settings.sidebar_on_left);
+        game_fit.RequestFitAfterSplit(keep_right_edge);
       }
     });
   };

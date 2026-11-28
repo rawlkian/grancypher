@@ -2602,6 +2602,10 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("贴边吸附"), QString(),
             &settings_->bookmark_float_docked);
 
+  AddToggle(column, Tr("跟随主窗口移动"),
+            Tr("关闭贴边吸附后，拖动主窗口时仍保持书签栏的相对位置。"),
+            &settings_->bookmark_float_follow_owner);
+
   AddToggle(column, QString::fromUtf8("那一侧放不下时自动换边"), QString(),
             &settings_->auto_flip_docked_panels);
 

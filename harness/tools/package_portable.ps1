@@ -93,7 +93,9 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 修复数字 1 左边的反引号键（`）绑定为速达键后，在游戏页面按下无反应的问题。已有绑定会直接生效。
+- 悬浮书签栏新增「跟随主窗口移动」。关闭贴边吸附后开启，可保持书签栏与主窗口的相对位置。
+- 修复反复开关双视图时窗口逐次偏移的问题。
+- 更新日志改为紧凑窗口，只展示当前版本。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8

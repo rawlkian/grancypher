@@ -42,6 +42,7 @@
 #define GRANCYPHER_HOST_FLOATING_BOOKMARKS_H_
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -129,6 +130,7 @@ class FloatingBookmarks : public QWidget {
   void BeginDrag(const QPoint& global);
   void UpdateDrag(const QPoint& global);
   void EndDrag();
+  void StoreCurrentOffset(const QRect& owner_bounds);
   void BeginResize(const QPoint& global);
   void UpdateResize(const QPoint& global);
   void EndResize();
@@ -175,6 +177,7 @@ class FloatingBookmarks : public QWidget {
   bool resize_start_left_ = false;
   bool has_positioned_ = false;
   bool last_docked_ = true;
+  std::optional<QPoint> follow_owner_native_origin_;
   QPointF drag_start_offset_;
   QPoint bookmark_drag_start_;
   bool bookmark_dragging_ = false;

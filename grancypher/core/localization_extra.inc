@@ -58,6 +58,8 @@
 {"贴在主窗口哪一侧", "貼在主視窗哪一側", "Which side of the main window", "メインウィンドウのどちら側に付けるか"},
 {"「反向」= 贴在侧栏的对面：侧栏在左就贴右。", "「反向」= 貼在側欄的對面：側欄在左就貼右。", "\"Reverse\" = the opposite side of the sidebar: sidebar on the left means the panel goes right.", "「反対側」= サイドバーの反対側に付けます。サイドバーが左なら右に付きます。"},
 {"贴边吸附", "貼邊吸附", "Snap to edge", "端に吸着"},
+{"跟随主窗口移动", "跟隨主視窗移動", "Move with the main window", "メインウィンドウと一緒に移動"},
+{"关闭贴边吸附后，拖动主窗口时仍保持书签栏的相对位置。", "關閉貼邊吸附後，拖曳主視窗時仍保持書籤列的相對位置。", "When snap to edge is off, keep the bookmark bar in the same position relative to the main window as you drag it.", "端への吸着がオフでも、メインウィンドウをドラッグするとブックマークバーの相対位置を保ちます。"},
 {"关掉之后拖动把手会变成自由摆放。", "關掉之後拖曳把手會變成自由擺放。", "When off, dragging the handle places the panel freely.", "オフにするとハンドルのドラッグで自由に配置できます。"},
 {"那一侧放不下时自动换边", "那一側放不下時自動換邊", "Flip sides when there is no room", "反対側に収まらないときは自動で入れ替え"},
 {"只在贴边吸附时生效。", "只在貼邊吸附時生效。", "Only applies when snap to edge is on.", "端への吸着がオンのときのみ有効です。"},

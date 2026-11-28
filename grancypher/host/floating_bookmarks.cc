@@ -702,13 +702,27 @@ void FloatingBookmarks::SetPanelWidth(int value) {
 }
 
 void FloatingBookmarks::FollowOwnerNative() {
-  if (!settings_ || !settings_->bookmark_float_docked || !owner_ || !isVisible() || !owner_->internalWinId()) return;
+  if (!settings_ || !owner_ || !isVisible() ||
+      (!settings_->bookmark_float_docked && !settings_->bookmark_float_follow_owner)) return;
   RECT owner{}, panel{};
-  const HWND hwnd = reinterpret_cast<HWND>(winId());
-  if (!GetWindowRect(reinterpret_cast<HWND>(owner_->internalWinId()), &owner) || !GetWindowRect(hwnd, &panel)) return;
-  const int px = dock_left_ ? owner.left - (panel.right - panel.left) : owner.right;
-  const int py = std::clamp<int>(owner.top + qRound(settings_->bookmark_float_offset_y),
-                            static_cast<int>(owner.top), std::max<int>(owner.top, owner.bottom - (panel.bottom - panel.top)));
+  const HWND owner_hwnd = reinterpret_cast<HWND>(owner_->internalWinId());
+  const HWND hwnd = reinterpret_cast<HWND>(internalWinId());
+  if (IsIconic(owner_hwnd) || !GetWindowRect(owner_hwnd, &owner) ||
+      !GetWindowRect(hwnd, &panel)) return;
+
+  int px = panel.left;
+  int py = panel.top;
+  if (settings_->bookmark_float_docked) {
+    px = dock_left_ ? owner.left - (panel.right - panel.left) : owner.right;
+    py = std::clamp<int>(owner.top + qRound(settings_->bookmark_float_offset_y),
+                        owner.top, std::max<int>(owner.top, owner.bottom - (panel.bottom - panel.top)));
+  } else {
+    const QPoint origin(owner.left, owner.top);
+    const QPoint delta = origin - follow_owner_native_origin_.value_or(origin);
+    follow_owner_native_origin_ = origin;
+    px += delta.x();
+    py += delta.y();
+  }
   if (panel.left != px || panel.top != py)
     SetWindowPos(hwnd, nullptr, px, py, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
@@ -754,11 +768,23 @@ void FloatingBookmarks::RepositionInternal(bool rebuild_rows, bool animate) {
   const bool compact = settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons;
   const bool preferred = settings_->bookmark_float_side == BookmarkFloatSide::kLeft ||
       (settings_->bookmark_float_side == BookmarkFloatSide::kOpposite && !settings_->sidebar_on_left);
-  // Legacy offsets are physical pixels. Keep that representation on disk.
-  if (!docked && last_docked_ && has_positioned_) {
-    settings_->bookmark_float_offset_x =
-        (x() - owner.left() + (compact && dock_left_ ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
-    settings_->bookmark_float_offset_y = (y() - owner.top()) * dpi;
+  const bool follow = !docked && settings_->bookmark_float_follow_owner && owner_;
+  RECT owner_native{};
+  const HWND owner_hwnd = owner_ ? reinterpret_cast<HWND>(owner_->internalWinId()) : nullptr;
+  const bool have_native_origin = follow && !IsIconic(owner_hwnd) &&
+                                  GetWindowRect(owner_hwnd, &owner_native);
+  const bool start_following = have_native_origin && !follow_owner_native_origin_;
+  if (have_native_origin)
+    follow_owner_native_origin_ = QPoint(owner_native.left, owner_native.top);
+  else if (!follow)
+    follow_owner_native_origin_.reset();
+
+  // Start following from the floating panel's current position.
+  const bool capture_free_offset = start_following && has_positioned_ &&
+                                   !last_docked_ && isVisible();
+  if (!docked && has_positioned_ && (last_docked_ || capture_free_offset)) {
+    StoreCurrentOffset(owner);
+    if (capture_free_offset && on_settings_changed_) on_settings_changed_();
   } else if (!docked && !has_positioned_ && settings_->bookmark_float_offset_x == 0) {
     settings_->bookmark_float_offset_x =
         ((preferred ? owner.left() - RestingWidth() + 2 : owner.right() - 1) - owner.left()) * dpi;
@@ -1252,18 +1278,20 @@ void FloatingBookmarks::EndDrag() {
   if (settings_ == nullptr) {
     return;
   }
-  // 落点写成「相对主窗口的偏移」，这样主窗口移动时面板跟着走。
-  const QRect owner_box =
-      owner_ != nullptr ? owner_->frameGeometry() : QRect(0, 0, 0, 0);
-  const qreal dpi = owner_ ? owner_->devicePixelRatioF() : devicePixelRatioF();
-  if (!settings_->bookmark_float_docked)
-    settings_->bookmark_float_offset_x = (pos().x() - owner_box.left() +
-        (settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons && dock_left_
-             ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
-  settings_->bookmark_float_offset_y = (pos().y() - owner_box.top()) * dpi;
+  StoreCurrentOffset(owner_ ? owner_->frameGeometry() : QRect());
   if (on_settings_changed_) {
     on_settings_changed_();
   }
+}
+
+void FloatingBookmarks::StoreCurrentOffset(const QRect& owner_bounds) {
+  // Legacy offsets are physical pixels. In compact mode use the collapsed strip.
+  const qreal dpi = owner_ ? owner_->devicePixelRatioF() : devicePixelRatioF();
+  if (!settings_->bookmark_float_docked)
+    settings_->bookmark_float_offset_x = (x() - owner_bounds.left() +
+        (settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons && dock_left_
+             ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
+  settings_->bookmark_float_offset_y = (y() - owner_bounds.top()) * dpi;
 }
 
 void FloatingBookmarks::BeginResize(const QPoint& global) {

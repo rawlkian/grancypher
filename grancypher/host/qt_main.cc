@@ -70,6 +70,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <string>
@@ -469,11 +470,11 @@ class GamePaneHandle : public QSplitterHandle {
   bool pressed_ = false;
 };
 
-class TarouSidebarHandle : public QWidget {
+class ExtensionSidebarHandle : public QWidget {
  public:
-  TarouSidebarHandle(QWidget* parent, QWidget* panel, std::function<void(int)> resize_panel)
+  ExtensionSidebarHandle(QWidget* parent, QWidget* panel, std::function<void(int)> resize_panel)
       : QWidget(parent), panel_(panel), resize_panel_(std::move(resize_panel)) {
-    setObjectName(QStringLiteral("TarouSidebarHandle"));
+    setObjectName(QStringLiteral("ExtensionSidebarHandle"));
     setAttribute(Qt::WA_NativeWindow);
     setFixedWidth(8);
     setCursor(Qt::SizeHorCursor);
@@ -2050,24 +2051,35 @@ struct ShellWindow {
     const bool left = tarou &&
         settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
     body->removeWidget(ext_side);
-    body->removeWidget(tarou_sidebar_handle);
+    body->removeWidget(extension_sidebar_handle);
     const int split_index = body->indexOf(split);
     body->insertWidget(left ? split_index : split_index + 1, ext_side);
-    body->insertWidget(body->indexOf(split) + (left ? 0 : 1), tarou_sidebar_handle);
-    tarou_sidebar_handle->SetPanelOnLeft(left);
+    body->insertWidget(body->indexOf(split) + (left ? 0 : 1), extension_sidebar_handle);
+    extension_sidebar_handle->SetPanelOnLeft(left);
   }
 
-  QRect without_tarou_sidebar(QRect bounds) const {
-    const QRect& before = tarou_sidebar_before_expand;
-    const QRect& after = tarou_sidebar_after_expand;
+  QRect without_extension_sidebar(QRect bounds) const {
+    const QRect& before = sidebar_before_expand;
+    const QRect& after = sidebar_after_expand;
     if (!before.isValid()) return bounds;
     bounds.setWidth(std::max(window.minimumWidth(),
                              bounds.width() - (after.width() - before.width())));
-    if (bounds.x() == after.x()) bounds.moveLeft(before.x());
+    bounds.translate(before.x() - after.x(), 0);
     return bounds;
   }
 
-  void resize_tarou_sidebar(int requested_width) {
+  void record_sidebar_frame_change(const QRect& before) {
+    if (!sidebar_before_expand.isValid()) {
+      sidebar_before_expand = before;
+      sidebar_after_expand = before;
+    }
+    sidebar_after_expand.translate(window.x() - before.x(), 0);
+    sidebar_after_expand.setWidth(sidebar_after_expand.width() +
+                                  window.width() - before.width());
+    TrackNormalGeometry();
+  }
+
+  void resize_extension_sidebar(int requested_width) {
     const bool fixed_frame = window.isMaximized() || window.isFullScreen();
     const int old_width = ext_side->width();
     const int room = fixed_frame
@@ -2078,7 +2090,8 @@ struct ShellWindow {
     const int delta = width - old_width;
     if (delta == 0) return;
 
-    tarou_sidebar_width = width;
+    const bool tarou = is_tarou_panel(ext_side->url());
+    (tarou ? tarou_sidebar_width : extension_sidebar_width) = width;
     if (fixed_frame) {
       ext_side->setFixedWidth(width);
       body->activate();
@@ -2087,20 +2100,15 @@ struct ShellWindow {
 
     const QRect before(window.pos(), window.size());
     const auto pane_widths = split->sizes();
-    const bool left = settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
+    const bool left = tarou &&
+        settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
     ext_side->setFixedWidth(width);
     window.resize(before.width() + delta, before.height());
     if (!left) window.move(before.x() - delta, before.y());
     body->activate();
     split->setSizes(pane_widths);
 
-    if (!tarou_sidebar_before_expand.isValid()) {
-      tarou_sidebar_before_expand = before;
-      tarou_sidebar_after_expand = before;
-    }
-    tarou_sidebar_after_expand.translate(window.x() - before.x(), 0);
-    tarou_sidebar_after_expand.setWidth(tarou_sidebar_after_expand.width() +
-                                      window.width() - before.width());
+    record_sidebar_frame_change(before);
   }
 
   void open_side_panel(const QString& folder, bool toggle = true,
@@ -2181,7 +2189,7 @@ struct ShellWindow {
     const bool tarou = is_tarou_panel(url);
     place_extension_sidebar(tarou);
     ext_side->SetHeaderVisible(!tarou);
-    ext_side->setFixedWidth(tarou ? tarou_sidebar_width : kSidePanelWidth);
+    ext_side->setFixedWidth(tarou ? tarou_sidebar_width : extension_sidebar_width);
     ext_side->Open(url, title, tarou ? tarou_panel_style_script(QUrl(url)) : std::string());
     LogApp("扩展侧边栏已展开: " + url.toStdString() + "（" +
            std::to_string(tabs.size()) + " 个可用 tab）");
@@ -2242,14 +2250,15 @@ struct ShellWindow {
   BrowserViewport* secondary_viewport = nullptr;
   grancypher::ExtensionView* ext_popup = nullptr;
   grancypher::ExtensionView* ext_side = nullptr;
-  TarouSidebarHandle* tarou_sidebar_handle = nullptr;
+  ExtensionSidebarHandle* extension_sidebar_handle = nullptr;
   int tarou_sidebar_width = kSidePanelWidth;
+  int extension_sidebar_width = kSidePanelWidth;
   QString tarou_background_file;
   QDateTime tarou_background_modified;
   qint64 tarou_background_file_size = -1;
   QByteArray tarou_background_data;
-  QRect tarou_sidebar_before_expand;
-  QRect tarou_sidebar_after_expand;
+  QRect sidebar_before_expand;
+  QRect sidebar_after_expand;
   grancypher::NavRail* rail = nullptr;
   grancypher::SidebarBookmarks* rail_bookmarks = nullptr;
   IdentityDialogController identity_dialog;
@@ -2705,12 +2714,12 @@ void ShellWindow::Build() {
   ext_side = new grancypher::ExtensionView(
       center, grancypher::ExtensionView::Kind::kSidePanel);
   ext_side->setObjectName(QStringLiteral("ExtensionSidePanel"));
-  ext_side->setFixedWidth(320);
+  ext_side->setFixedWidth(kSidePanelWidth);
   body->addWidget(ext_side);
-  tarou_sidebar_handle = new TarouSidebarHandle(center, ext_side,
-      [this](int width) { resize_tarou_sidebar(width); });
-  body->addWidget(tarou_sidebar_handle);
-  tarou_sidebar_handle->hide();
+  extension_sidebar_handle = new ExtensionSidebarHandle(center, ext_side,
+      [this](int width) { resize_extension_sidebar(width); });
+  body->addWidget(extension_sidebar_handle);
+  extension_sidebar_handle->hide();
   ext_popup->hide();
   ext_side->hide();
 
@@ -3830,6 +3839,33 @@ void ShellWindow::Build() {
         LogApp("调试：点击第二个侧栏 tab");
         tabs[1]->click();
         QTimer::singleShot(2500, &window, [&] {
+          const QPoint local = extension_sidebar_handle->rect().center();
+          const QPoint global = extension_sidebar_handle->mapToGlobal(local);
+          const int width = ext_side->width();
+          const auto pane_widths = split->sizes();
+          QMouseEvent press(QEvent::MouseButtonPress, local, global,
+                            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+          QCoreApplication::sendEvent(extension_sidebar_handle, &press);
+          const auto move_handle = [&](int offset) {
+            const QPoint position = global + QPoint(offset, 0);
+            QMouseEvent move(QEvent::MouseMove,
+                             extension_sidebar_handle->mapFromGlobal(position),
+                             position, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(extension_sidebar_handle, &move);
+          };
+          move_handle(-64);
+          const int widened_width = ext_side->width();
+          const auto widened_panes = split->sizes();
+          move_handle(0);
+          LogApp("调试：侧栏拖动宽度 " + std::to_string(width) + " → " +
+                 std::to_string(widened_width) + " → " + std::to_string(ext_side->width()) +
+                 "，游戏区 " + std::to_string(pane_widths.value(0)) + " → " +
+                 std::to_string(widened_panes.value(0)) + " → " +
+                 std::to_string(split->sizes().value(0)));
+          const bool widened = widened_width == width + 64 && widened_panes == pane_widths;
+          LogApp(extension_sidebar_handle->isVisible() && widened &&
+                         ext_side->width() == width && split->sizes() == pane_widths
+                     ? "扩展侧边栏拖动自检 PASS" : "扩展侧边栏拖动自检 FAIL");
           LogApp("调试：切换后侧栏 URL = " + ext_side->url().toStdString());
         });
       });
@@ -4374,68 +4410,55 @@ void ShellWindow::Build() {
       [this](bool width_changed) { game_fit.OnWindowDragFinished(width_changed); });
   ext_side->SetBeforeRevealHandler([&] {
     body->activate();
-    if (is_tarou_panel(ext_side->url())) {
-      const QRect before(window.pos(), window.size());
-      const auto pane_widths = split->sizes();
-      if (!window.isMaximized() && !window.isFullScreen()) {
-        const int added = ext_side->width() + tarou_sidebar_handle->width();
-        window.resize(before.width() + added, before.height());
-        int x = before.x();
-        if (settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft)
-          x -= added;
-        if (const QScreen* screen = window.screen()) {
-          const QRect available = screen->availableGeometry();
-          x = std::max(available.left(), std::min(x, available.right() - window.width() + 1));
-        }
-        window.move(x, before.y());
-        tarou_sidebar_before_expand = before;
-        tarou_sidebar_after_expand = QRect(window.pos(), window.size());
-      }
-      tarou_sidebar_handle->show();
-      ext_side->show();
-      body->activate();
-      split->setSizes(pane_widths);
-      return;
-    }
-    QList<int> required;
-    int games_width = 0;
+    const bool tarou = is_tarou_panel(ext_side->url());
+    const bool left = tarou &&
+        settings.tarou_sidebar_side == grancypher::TarouSidebarSide::kLeft;
+    const QRect before(window.pos(), window.size());
+    auto pane_widths = split->sizes();
+    const int fixed_width = split->width() -
+        std::accumulate(pane_widths.cbegin(), pane_widths.cend(), 0);
+    int games_width = fixed_width;
     for (int i = 0; i < split->count(); ++i) {
-      const int width = game_fit.RequiredPaneWidthDip(split->widget(i));
-      required.append(width);
-      games_width += width;
-    }
-    games_width += std::max(0, split->count() - 1) * split->handleWidth();
-    const int chrome_width = window.width() - split->width();
-    const int needed = chrome_width + games_width + ext_side->width();
-    if (!window.isMaximized() && !window.isFullScreen() && needed > window.width()) {
-      window.resize(needed, window.height());
-      const QScreen* screen = window.screen();
-      if (screen) {
-        const QRect available = screen->availableGeometry();
-        const int rightmost = available.right() - window.width() + 1;
-        window.move(std::max(available.left(), std::min(window.x(), rightmost)), window.y());
+      if (!tarou) {
+        pane_widths[i] = std::max(pane_widths[i],
+                                 game_fit.RequiredPaneWidthDip(split->widget(i)));
       }
+      games_width += pane_widths[i];
     }
-    // Commit the right-hand slot before restoring each pane's own allocation.
+    const int needed = before.width() - split->width() + games_width +
+                       ext_side->width() + extension_sidebar_handle->width();
+    if (!window.isMinimized() && !window.isMaximized() && !window.isFullScreen()) {
+      window.resize(needed, before.height());
+      int x = left ? before.right() + 1 - window.width() : before.x();
+      if (const QScreen* screen = window.screen()) {
+        const QRect work = screen->availableGeometry();
+        x = std::clamp(x, work.left(), std::max(work.left(),
+                                               work.right() + 1 - window.width()));
+      }
+      window.move(x, before.y());
+      record_sidebar_frame_change(before);
+    }
+    extension_sidebar_handle->show();
     ext_side->show();
     body->activate();
-    split->setSizes(required);
+    split->setSizes(pane_widths);
     LogApp("侧边栏预留游戏宽度 " + std::to_string(games_width) +
            "，窗口目标宽度 " + std::to_string(needed));
   });
 
   ext_side->SetClosedHandler([&] {
-    tarou_sidebar_handle->hide();
-    const bool expanded = tarou_sidebar_before_expand.isValid();
-    const QRect restore = without_tarou_sidebar(QRect(window.pos(), window.size()));
-    tarou_sidebar_before_expand = {};
-    tarou_sidebar_after_expand = {};
+    extension_sidebar_handle->hide();
+    const bool expanded = sidebar_before_expand.isValid();
+    const QRect restore = without_extension_sidebar(QRect(window.pos(), window.size()));
+    sidebar_before_expand = {};
+    sidebar_after_expand = {};
     if (!closing && expanded && !window.isMinimized() &&
         !window.isMaximized() && !window.isFullScreen()) {
       body->activate();
       window.resize(restore.size());
       if (window.pos() != restore.topLeft()) window.move(restore.topLeft());
     }
+    if (!closing) TrackNormalGeometry();
     LogApp("扩展侧边栏已关闭");
   });
 
@@ -6339,7 +6362,7 @@ void ShellWindow::TrackNormalGeometry() {
   } else {
     last_normal_geometry = window.geometry();
   }
-  last_normal_geometry = without_tarou_sidebar(last_normal_geometry);
+  last_normal_geometry = without_extension_sidebar(last_normal_geometry);
 }
 
 void ShellWindow::RefreshAfterExtensionLoad() {

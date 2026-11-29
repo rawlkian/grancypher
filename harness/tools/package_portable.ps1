@@ -93,9 +93,8 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 悬浮书签栏新增「跟随主窗口移动」。关闭贴边吸附后开启，可保持书签栏与主窗口的相对位置。
-- 修复反复开关双视图时窗口逐次偏移的问题。
-- 更新日志改为紧凑窗口，只展示当前版本。
+- 修复太郎和普通扩展侧栏反复开关时的窗口偏移。收起侧栏后保留期间手动拖动的距离。
+- 普通扩展侧栏支持拖动分隔条调整宽度。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8

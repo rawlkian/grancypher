@@ -11,6 +11,7 @@ import time
 from probe_bookmark_bar import find_window, window_rect
 from probe_sidebar_bookmarks import capture_composed
 from probe_dual_pane_fit import enable_dpi_awareness, window_scale
+from probe_popup_window import user32, wait_for
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,11 +80,17 @@ def main():
         process = subprocess.Popen([str(args.binary.resolve()),"--profile","Surfaces"],
             cwd=work,env=env,stdout=output,stderr=output,creationflags=subprocess.CREATE_NO_WINDOW)
         try:
+            log = work / "grancypher_host.log"
+            wait_for(lambda: log.exists() and "主窗格主框架加载完成" in
+                     log.read_text(encoding="utf-8", errors="replace"))
+            root = wait_for(lambda: find_window(process.pid, "Grancypher"))
+            original_frame = window_rect(root)
             deadline = time.monotonic() + 40
             while time.monotonic() < deadline:
                 log = work / "grancypher_host.log"
                 text = log.read_text(encoding="utf-8",errors="replace") if log.exists() else ""
                 if "切换后侧栏 URL" in text:
+                    assert "扩展侧边栏拖动自检 PASS" in text, text[-2500:]
                     hwnd = find_panel(process.pid,"Panel Beta")
                     assert hwnd, "Side panel title did not follow selected extension"
                     root = find_window(process.pid,"Grancypher")
@@ -105,14 +112,22 @@ def main():
                     assert visible.top <= rect[1] < rect[1] + rect[3] <= visible.bottom, rect
                     assert not find_window(process.pid, "Panel Beta"), "Side panel is a floating window"
                     capture_composed(root).save(work / "side-panel.png")
-                    user32 = ctypes.WinDLL("user32")
-                    user32.PostMessageW.argtypes = [wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
+                    # A user move while the sidebar is open must survive the close.
+                    dx, dy = -42, 24
+                    x, y, _, _ = window_rect(root)
+                    assert user32.SetWindowPos(root, None, x + dx, y + dy, 0, 0, 0x15)
                     # Click the embedded close button, rather than closing the main HWND.
                     from probe_sidebar_bookmarks import post_click
-                    post_click(hwnd, rect[2] - 16, 16)
+                    scale = window_scale(hwnd)
+                    post_click(hwnd, rect[2] - round(19 * scale), round(17 * scale))
                     time.sleep(0.6)
                     assert not find_panel(process.pid,"Panel Beta"), "Panel close failed"
-                    print("PASS: shared side-panel title bar, tab switching, geometry and close")
+                    expected_frame = (original_frame[0] + dx, original_frame[1] + dy,
+                                      original_frame[2], original_frame[3])
+                    closed_frame = window_rect(root)
+                    assert max(abs(a - b) for a, b in zip(expected_frame, closed_frame)) <= 2, (
+                        original_frame, expected_frame, closed_frame)
+                    print("PASS: side-panel switching and divider resize; closing preserves the user move")
                     print("Artifacts:",work)
                     return
                 time.sleep(0.4)

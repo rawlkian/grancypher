@@ -28,11 +28,14 @@ inline FloatingBookmarkPlacement PlaceFloatingBookmarks(
   if (docked && auto_flip) {
     const int available = left ? owner_left - work_left + overlap : work_right - owner_right + overlap;
     width = std::max(icon_width, std::min(width, available));
+  } else if (!docked) {
+    // The collapsed left strip lives at the right edge of the window mask.
+    width = std::min(width, work_width);
   }
   int x = docked ? (left ? owner_left - width + overlap
                          : owner_right - overlap) : owner_left + offset_x;
   // Free compact panels persist the collapsed strip's position as their anchor.
-  if (!docked && compact && left) x -= width - icon_width;
+  if (!docked && compact && left) x -= std::max(0, width - icon_width);
   int y = owner_top + offset_y;
   if (docked) y = std::clamp(y, owner_top, std::max(owner_top, owner_top + owner_height - height));
   // A docked panel must stay outside its owner even if neither side fits.

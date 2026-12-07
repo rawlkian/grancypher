@@ -461,6 +461,14 @@ TEST(FloatingBookmarkTest, FreeCompactLeftKeepsRightAnchorWhenExpanding) {
   EXPECT_EQ(collapsed.x + collapsed.width, expanded.x + expanded.width);
 }
 
+TEST(FloatingBookmarkTest, FreeCompactLeftStripFitsNarrowWorkArea) {
+  const auto p = PlaceFloatingBookmarks(0, 0, 320, 500, 0, 0, 320, 600,
+      720, 200, 88, 720, 2000, 30, true, false, true, true);
+  EXPECT_TRUE(p.left);
+  EXPECT_EQ(0, p.x);
+  EXPECT_EQ(320, p.x + p.width);
+}
+
 TEST(FloatingBookmarkTest, NeitherSideFitsChoosesMoreSpaceAndLimitsWidth) {
   auto p = PlaceFloatingBookmarks(400, 100, 350, 500, 0, 0, 800, 800,
       500, 200, 44, 500, 0, 0, false, true, true, false);

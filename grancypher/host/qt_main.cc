@@ -4360,6 +4360,8 @@ void ShellWindow::Build() {
            (integrated ? "显示（聚合模式）" : "隐藏（书签栏有自己的入口）"));
 
     if (floating_mode) {
+      // Create the tool window once the native owner has its final startup frame.
+      if (!window.isVisible() && floating == nullptr) return;
       if (floating == nullptr) {
         floating = new grancypher::FloatingBookmarks(&window);
         floating->SetStore(&store);

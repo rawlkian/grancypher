@@ -30,9 +30,8 @@ namespace {
 
 // 每次发版替换这段正文，只保留 kAppVersion 对应的更新说明。
 constexpr char kCurrentReleaseNotes[] =
-    "<p><b>扩展侧栏</b>　修复太郎和普通扩展侧栏反复开关后主窗口偏移的问题。"
-    "收起侧栏时恢复窗口宽度，并保留期间手动拖动的距离。</p>"
-    "<p><b>侧栏宽度</b>　普通扩展侧栏也可以拖动分隔条调整宽度。</p>";
+    "<p><b>悬浮书签栏</b>　修复关闭吸附贴边后，重启时书签栏可能移出屏幕的问题。"
+    "在窄屏或高缩放下，悬浮栏会按屏幕可用空间恢复位置和宽度。</p>";
 
 class ChangelogWindow : public ShellDialog {
  public:

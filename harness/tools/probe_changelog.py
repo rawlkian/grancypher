@@ -102,7 +102,7 @@ if($Mode -eq 'text') {
         assert "|下次更新前不再弹出" in listing, listing
         assert "|确定" in listing, listing
         body = ui("text", TITLE)
-        assert VERSION in body and "扩展侧栏" in body and "太郎" in body, body
+        assert VERSION in body and "悬浮书签栏" in body and "吸附贴边" in body, body
         version_headings = re.findall(r"(?m)^(\d+\.\d+\.\d+)(?: [^\d\s]+)?[^\S\n]*$", body)
         assert version_headings == [VERSION], body
         assert ui("state", "下次更新前不再弹出").strip() == "True|Off"

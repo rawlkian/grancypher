@@ -81,7 +81,7 @@ QString ElideTitle(const QString& title, const QFont& font, double max_width) {
 
 bool DarkMode() { return eTheme->getThemeMode() == ElaThemeType::Dark; }
 
-QRect DockOwnerBounds(QWidget* owner) {
+QRect OwnerBounds(QWidget* owner) {
   RECT bounds{};
   // The custom native frame can disagree with Qt's cached frame margins.
   if (GetWindowRect(reinterpret_cast<HWND>(owner->winId()), &bounds))
@@ -475,7 +475,7 @@ bool FloatingBookmarks::OnResizeGrip(const QPointF& point) const {
 
 QRect FloatingBookmarks::DockSpan() const {
   if (!settings_ || !owner_) return {};
-  const QRect owner = DockOwnerBounds(owner_);
+  const QRect owner = OwnerBounds(owner_);
   const int occupied = panel_width_;
   const qreal dpi = owner_->devicePixelRatioF();
   const qreal tolerance = 8 / dpi;
@@ -758,8 +758,7 @@ void FloatingBookmarks::RepositionInternal(bool rebuild_rows, bool animate) {
   if (!settings_) return;
   int height = 2;
   for (const Row& row : rows_) height += qRound(row.rect.height());
-  const QRect owner = owner_ ? (settings_->bookmark_float_docked ? DockOwnerBounds(owner_) : owner_->frameGeometry())
-                             : QRect(0, 0, 800, 600);
+  const QRect owner = owner_ ? OwnerBounds(owner_) : QRect(0, 0, 800, 600);
   QScreen* screen = QGuiApplication::screenAt(owner.center());
   if (!screen) screen = QGuiApplication::primaryScreen();
   const QRect work = screen ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
@@ -1278,7 +1277,7 @@ void FloatingBookmarks::EndDrag() {
   if (settings_ == nullptr) {
     return;
   }
-  StoreCurrentOffset(owner_ ? owner_->frameGeometry() : QRect());
+  StoreCurrentOffset(owner_ ? OwnerBounds(owner_) : QRect());
   if (on_settings_changed_) {
     on_settings_changed_();
   }
@@ -1290,7 +1289,7 @@ void FloatingBookmarks::StoreCurrentOffset(const QRect& owner_bounds) {
   if (!settings_->bookmark_float_docked)
     settings_->bookmark_float_offset_x = (x() - owner_bounds.left() +
         (settings_->bookmark_float_display == BookmarkFloatDisplay::kIcons && dock_left_
-             ? width() - Scaled(kMinIconWidth) : 0)) * dpi;
+             ? std::max(0, width() - Scaled(kMinIconWidth)) : 0)) * dpi;
   settings_->bookmark_float_offset_y = (y() - owner_bounds.top()) * dpi;
 }
 

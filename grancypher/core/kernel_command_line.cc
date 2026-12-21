@@ -114,10 +114,14 @@ std::vector<std::string> BuildKernelSwitches(const AppSettings& settings,
     }
   }
 
-  // 代理三模式。系统模式不加任何开关，交给内核读系统代理设置；
-  // 手动/PAC 的地址不合法时同样不传开关，而不是传一个 Chromium 会报错的值。
+  // 代理四模式。系统模式不加任何开关，交给内核读系统代理设置；
+  // 直接连接显式关掉代理；手动/PAC 的地址不合法时不传开关，而不是传一个
+  // Chromium 会报错的值。
   switch (settings.proxy_mode) {
     case ProxyMode::kSystem:
+      break;
+    case ProxyMode::kDirect:
+      list.Add("--no-proxy-server");
       break;
     case ProxyMode::kManual:
       if (IsValidProxyServer(settings.manual_proxy)) {

@@ -22,9 +22,8 @@ namespace {
 constexpr const char* kBrowserUserAgentModeNames[] = {"Default",
                                                       "AndroidChrome",
                                                       "IosSafari"};
-// 0.6 起取消 Direct：它等于内核默认行为（不加任何代理开关）。
-// 旧配置里的 "Direct" 会被 ReadEnum 回落到默认值 kSystem。
-constexpr const char* kProxyModeNames[] = {"System", "Manual", "Pac"};
+// 顺序必须与旧版一致（System / Direct / Manual / Pac），Direct 写回 "Direct"。
+constexpr const char* kProxyModeNames[] = {"System", "Direct", "Manual", "Pac"};
 constexpr const char* kBookmarkBarModeNames[] = {"Integrated", "Floating",
                                                  "Top", "Bottom"};
 constexpr const char* kBookmarkFloatSideNames[] = {"Opposite", "Left",
@@ -424,12 +423,6 @@ bool AcceptsString(const base::Value& value) {
   return value.is_string();
 }
 
-// 已取消的枚举值。接管旧配置时仍要认，否则整份 settings.json 会被判无效。
-bool IsRetiredEnumValue(const std::string& key, const std::string& value) {
-  // 0.6 起取消「直连」：它等同于内核默认行为，读入时按系统代理处理。
-  return key == "ProxyMode" && value == "Direct";
-}
-
 bool RejectSettingsField(std::string* error, const std::string& key) {
   if (error) {
     *error = "字段 " + key + " 的类型或取值无效。";
@@ -469,7 +462,7 @@ bool ValidateSettingsDocument(const base::Value::Dict& dict,
           break;                                                  \
         }                                                         \
       }                                                           \
-      if (!known_value && !IsRetiredEnumValue(key, text))         \
+      if (!known_value)                                           \
         return RejectSettingsField(error, key);                   \
     } else if (!value.is_int()) {                                 \
       return RejectSettingsField(error, key);                     \

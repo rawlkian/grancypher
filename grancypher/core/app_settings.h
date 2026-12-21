@@ -43,7 +43,7 @@ enum class TarouDockMode { kNone, kLeft, kRight };
 enum class TarouOpenMode { kSidebar, kPopup };
 enum class GameFitMode { kAutomatic, kCompact, kStandard };
 enum class TarouSidebarSide { kLeft, kRight };
-enum class ProxyMode { kSystem, kManual, kPac };
+enum class ProxyMode { kSystem, kDirect, kManual, kPac };
 enum class BrowserUserAgentMode { kDefault, kAndroidChrome, kIosSafari };
 enum class ExtensionSiteAccess {
   kRequestedSites,

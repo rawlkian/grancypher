@@ -11,18 +11,18 @@
 # 换 UI 到 Qt 之后，整个进程只有一个编译器，所以这份也必须用 MinGW GCC 编。
 #
 # 用法：bash grancypher/host/build_cef_wrapper_mingw.sh
-# 产物：$CEF_WRAPPER_MINGW（默认 D:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a）
+# 产物：$CEF_WRAPPER_MINGW（默认 C:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a）
 
 set -euo pipefail
 
-MINGW_BIN="${MINGW_BIN:-D:/Qt/Tools/mingw1310_64/bin}"
+MINGW_BIN="${MINGW_BIN:-C:/Qt/Tools/mingw1310_64/bin}"
 export PATH="${MINGW_BIN}:${PATH}"
 CXX="${MINGW_BIN}/g++.exe"
 AR="${MINGW_BIN}/ar.exe"
 
-CEF_ROOT="${CEF_ROOT:-D:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal}"
-CEF_WRAPPER_MINGW="${CEF_WRAPPER_MINGW:-D:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a}"
-OBJ_DIR="${OBJ_DIR:-D:/GrancypherToolchain/wrapper-obj}"
+CEF_ROOT="${CEF_ROOT:-C:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal}"
+CEF_WRAPPER_MINGW="${CEF_WRAPPER_MINGW:-C:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a}"
+OBJ_DIR="${OBJ_DIR:-C:/GrancypherToolchain/wrapper-obj}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CERT_SOURCE="${CEF_ROOT}/libcef_dll/wrapper/cef_certificate_util_win.cc"
 

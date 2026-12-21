@@ -231,20 +231,18 @@ TEST_F(AppSettingsTest, UnknownEnumFallsBackToDefault) {
   EXPECT_EQ(ColorMode::kLight, settings->color_mode);
 }
 
-// 0.6 取消了「直连」模式：它本来就等于内核默认行为（不加任何代理开关）。
-// 旧配置读入时按系统代理处理，写回后自动迁移成 "System"。
-TEST_F(AppSettingsTest, RetiredDirectProxyMigratesToSystem) {
+TEST_F(AppSettingsTest, DirectProxyRoundTrips) {
   const base::FilePath path = Path("settings.json");
   ASSERT_TRUE(base::WriteFile(path, R"({"ProxyMode": "Direct"})"));
 
   std::string error;
   std::optional<AppSettings> settings = LoadSettings(path, &error);
   ASSERT_TRUE(settings.has_value()) << error;
-  EXPECT_EQ(ProxyMode::kSystem, settings->proxy_mode);
+  EXPECT_EQ(ProxyMode::kDirect, settings->proxy_mode);
 
   ASSERT_TRUE(SaveSettings(path, *settings, &error)) << error;
   EXPECT_NE(std::string::npos,
-            ReadFile(path).find("\"ProxyMode\": \"System\""));
+            ReadFile(path).find("\"ProxyMode\": \"Direct\""));
 }
 
 TEST_F(AppSettingsTest, UnknownKeysSurviveRoundTrip) {
@@ -678,9 +676,7 @@ TEST_F(AppSettingsTest, ValidateSettingsDocumentMatchesLegacyRules) {
   EXPECT_TRUE(ValidateSettingsDocument(*nullable, &error)) << error;
 }
 
-// 接管旧配置时，"Direct" 仍然是合法值（读入后迁移为系统代理），
-// 不能因为新版没有这个模式就把整份配置判无效。
-TEST_F(AppSettingsTest, ValidateSettingsDocumentAcceptsRetiredProxyMode) {
+TEST_F(AppSettingsTest, ValidateSettingsDocumentAcceptsDirectProxyMode) {
   std::string error;
   auto dict = base::JSONReader::ReadDict(R"({"ProxyMode": "Direct"})",
                                          base::JSON_PARSE_RFC);

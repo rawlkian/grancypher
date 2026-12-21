@@ -21,8 +21,8 @@ def main():
     run = Path(tempfile.mkdtemp(prefix='grancypher_managers_layout_'))
     driver = run / 'driver.ps1'
     driver.write_text(DRIVER, encoding='utf-8-sig')
-    pages = {'game': '游戏', 'general': '常规'}
-    for mode in (sys.argv[2:] or ('icons', 'game', 'general')):
+    pages = {'game': '游戏', 'general': '常规', 'tarou': '太郎'}
+    for mode in (sys.argv[2:] or ('icons', 'game', 'general', 'tarou')):
         folder = run / mode / 'Grancypher/Profiles/Layout'
         folder.mkdir(parents=True)
         settings_file = folder / 'settings.json'
@@ -52,12 +52,7 @@ def main():
             if mode == 'icons':
                 assert ui('state', '后退').strip() == 'True|On'
                 ui('toggle', '后退')
-                wait_for(lambda: 'navigation:back' in json.loads(settings_file.read_text(encoding='utf-8'))['HiddenTools'])
-                ui('toggle', '后退')
                 ui('invoke', '下移 后退')
-                wait_for(lambda: json.loads(settings_file.read_text(encoding='utf-8'))['NavigationOrder'][1] == 'navigation:back')
-                ui('invoke', '上移 后退')
-                wait_for(lambda: json.loads(settings_file.read_text(encoding='utf-8'))['NavigationOrder'][0] == 'navigation:back')
                 capture_composed(target).save(run / 'icons.png')
                 user = ctypes.WinDLL('user32')
                 user.GetDpiForWindow.argtypes = [wintypes.HWND]
@@ -66,24 +61,45 @@ def main():
                 user.SetWindowPos(target, None, 0, 0, round(660 * scale), round(420 * scale), 0x16)
                 time.sleep(.3)
                 capture_composed(target).save(run / 'icons-small.png')
-                post_close(target)
+                ui('invoke', '保存')
+                def saved():
+                    try:
+                        data = json.loads(settings_file.read_text(encoding='utf-8'))
+                    except (OSError, ValueError):
+                        return False
+                    order = data.get('NavigationOrder', [])
+                    return ('navigation:back' in data.get('HiddenTools', [])
+                            and len(order) > 1
+                            and order[1] == 'navigation:back')
+                wait_for(saved, timeout=60)
             elif mode == 'general':
                 listing = ui()
                 assert '伪装进程名为 chrome.exe' in listing
-                assert '适用于进程加速模式的加速器，重启后生效。' in listing
+                assert '启动与更新' in listing and '更新国内加速' in listing
+                assert '适用于进程加速模式的加速器，重启后生效。' not in listing
                 for label in ('禁用元素拖动', '禁用网页右键菜单'):
                     assert label in listing
                 assert '自动裁切游戏画面' not in listing
                 capture_composed(target).save(run / 'general.png')
                 ui('invoke', '取消')
+            elif mode == 'tarou':
+                listing = ui()
+                for label in ('默认打开方式', '太郎侧边栏位置', '太郎弹窗吸附',
+                              '太郎面板背景图', '太郎内容面板不透明度'):
+                    assert label in listing
+                for label in ('自动裁切游戏画面', '伪装进程名为 chrome.exe'):
+                    assert label not in listing
+                capture_composed(target).save(run / 'tarou.png')
+                ui('invoke', '取消')
             else:
                 listing = ui()
                 assert '自动裁切游戏画面' in listing
-                for label in ('启用自动裁切', '布局初始化或变化', '切换游戏 Size 档位',
-                              '拖动调整窗口宽度后', '关闭分屏的一侧后'):
+                for label in ('启用自动裁切', '裁切方式', '布局初始化或变化',
+                              '切换游戏 Size 档位', '拖动调整窗口宽度后',
+                              '关闭分屏的一侧后', '双视图', '游戏窗口静音'):
                     assert label in listing
                 for label in ('伪装进程名为 chrome.exe', '禁用元素拖动', '隐藏页面滚动条',
-                              '高分辨率优化'):
+                              '高分辨率优化', '太郎弹窗吸附'):
                     assert label not in listing
                 assert '页面加载后自动裁切' not in listing
                 capture_composed(target).save(run / 'game.png')

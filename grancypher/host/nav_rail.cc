@@ -1041,10 +1041,25 @@ void NavRail::ApplyButtonMetrics() {
 }
 
 void NavRail::ApplyButtonAccent() {
-  // PrimaryNormal / PrimaryHover 就是 ApplyAccentColor 写回的强调色，
-  // 悬停用亮一档的那支，和主题默认的 BasicText → BasicText 关系一致。
-  const QColor normal = ui::Role(ElaThemeType::PrimaryNormal);
-  const QColor hover = ui::Role(ElaThemeType::PrimaryHover);
+  // PrimaryNormal / PrimaryHover 就是 ApplyAccentColor 写回的强调色。
+  // 直接拿强调色当墨色时浅色主题对比度太低，按明暗两套窗口底色各自
+  // 调成可读的墨色；悬停目标对比度更高一档，鼠标移上去不会反而变淡。
+  const QColor light_bg =
+      eTheme->getThemeColor(ElaThemeType::Light, ElaThemeType::WindowBase);
+  const QColor dark_bg =
+      eTheme->getThemeColor(ElaThemeType::Dark, ElaThemeType::WindowBase);
+  const QColor light_normal = ui::ReadableAccentInk(
+      eTheme->getThemeColor(ElaThemeType::Light, ElaThemeType::PrimaryNormal),
+      light_bg, 4.5);
+  const QColor dark_normal = ui::ReadableAccentInk(
+      eTheme->getThemeColor(ElaThemeType::Dark, ElaThemeType::PrimaryNormal),
+      dark_bg, 4.5);
+  const QColor light_hover_ink = ui::ReadableAccentInk(
+      eTheme->getThemeColor(ElaThemeType::Light, ElaThemeType::PrimaryHover),
+      light_bg, 5.5);
+  const QColor dark_hover_ink = ui::ReadableAccentInk(
+      eTheme->getThemeColor(ElaThemeType::Dark, ElaThemeType::PrimaryHover),
+      dark_bg, 5.5);
   // ElaIconButton 在构造时就把悬停底色（BasicHoverAlpha）抄进了私有字段，
   // 之后改主题颜色不会自己跟上。强调色或明暗一变就重写一遍，工具段的
   // 悬浮底色才会和书签段一样带强调色。
@@ -1057,10 +1072,10 @@ void NavRail::ApplyButtonAccent() {
     if (widget == nullptr) {
       continue;
     }
-    widget->setLightIconColor(normal);
-    widget->setDarkIconColor(normal);
-    widget->setLightHoverIconColor(hover);
-    widget->setDarkHoverIconColor(hover);
+    widget->setLightIconColor(light_normal);
+    widget->setDarkIconColor(dark_normal);
+    widget->setLightHoverIconColor(light_hover_ink);
+    widget->setDarkHoverIconColor(dark_hover_ink);
     widget->setLightHoverColor(light_hover_bg);
     widget->setDarkHoverColor(dark_hover_bg);
     widget->update();

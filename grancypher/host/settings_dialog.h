@@ -120,9 +120,10 @@ class SettingsDialog : public ElaDialog {
   void RestoreOriginalState();
 
   // ---- 页面构建 ----
-  // 十个页面对应导航列表的十项，顺序要和构造函数里的 PageSpec 表一致。
+  // 普通设置页面对应导航列表十项；「配置」页仅用于用户配置管理。
   void BuildGeneralPage(QVBoxLayout* column);
   void BuildGamePage(QVBoxLayout* column);
+  void BuildTarouPage(QVBoxLayout* column);
   void BuildAppearancePage(QVBoxLayout* column);
   void BuildNetworkPage(QVBoxLayout* column);
   void BuildPerformancePage(QVBoxLayout* column);
@@ -149,8 +150,9 @@ class SettingsDialog : public ElaDialog {
 
   // ---- 通用小工具 ----  // 加一个分节标题（「网络」「缓存」这类）。标题下面会自动开一张卡片，
   // 后续 AddRow / AddSectionWidget 都落进这张卡片，行与行之间画一条发丝线。
+  // |badge| 非空时作为标题右侧的紧凑标记（如「需重启」），不再单独占一行。
   void AddSection(QVBoxLayout* column, const QString& title,
-                  const QString& hint = QString());
+                  const QString& badge = QString());
   // 往当前分节卡片里放一个自定义控件（列表、按钮行、状态文字）。
   // |top| / |bottom| 是卡片内边距，默认 10。
   void AddSectionWidget(QVBoxLayout* column, QWidget* widget, int top = 10,
@@ -214,7 +216,6 @@ class SettingsDialog : public ElaDialog {
   QListWidget* profile_list_ = nullptr;
   ElaText* profile_hint_ = nullptr;
   ElaCheckBox* profile_select_all_ = nullptr;
-  ElaText* profile_selection_status_ = nullptr;
   ElaPushButton* profile_delete_button_ = nullptr;
   ElaPushButton* profile_launch_button_ = nullptr;
   ElaPushButton* profile_rename_button_ = nullptr;

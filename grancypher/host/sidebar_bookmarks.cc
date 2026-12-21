@@ -34,6 +34,7 @@
 #include "grancypher/host/bookmark_visuals.h"
 #include "grancypher/host/nav_rail.h"
 #include "grancypher/host/host_log.h"
+#include "grancypher/host/ui_surface.h"
 
 namespace grancypher {
 namespace {
@@ -306,7 +307,10 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
   const int icon = IconSide();
   const bool dark = DarkMode();
   // 固定行的图标跟随强调色，和竖栏工具按钮一致；书签条目仍是各自的图标。
+  // 强调色要先按当前窗口底色抬到可读对比度，否则浅色主题下发灰。
   const QColor accent = ElaThemeColor(eTheme->getThemeMode(), PrimaryNormal);
+  const QColor icon_ink = ui::ReadableAccentInk(
+      accent, ui::Role(ElaThemeType::WindowBase), 4.5);
 
   for (int index = 0; index < RowCount(); ++index) {
     const QRect box = RowRect(index);
@@ -330,12 +334,12 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
                           center.y() - icon / 2.0, icon, icon);
     if (index == menu_row_) {
       // 星标：完整书签菜单（未显示的书签 + 管理书签…）。
-      PaintGlyph(painter, icon_box, ElaIconType::BookBookmark, accent, icon);
+      PaintGlyph(painter, icon_box, ElaIconType::BookBookmark, icon_ink, icon);
       continue;
     }
     if (index == add_row_) {
       // 加号：收藏当前页面。
-      PaintGlyph(painter, icon_box, ElaIconType::Star, accent, icon);
+      PaintGlyph(painter, icon_box, ElaIconType::Star, icon_ink, icon);
       continue;
     }
 
@@ -351,7 +355,7 @@ void SidebarBookmarks::paintEvent(QPaintEvent*) {
     const int row = ActionRowCount() + drag_gap_;
     const int y = drag_gap_ < visible_ ? RowRect(row).top()
                                        : RowRect(row - 1).bottom();
-    QColor line = accent;
+    QColor line = icon_ink;
     line.setAlpha(DarkMode() ? 235 : 210);
     painter.setPen(QPen(line, 2));
     painter.drawLine(4, y, std::max(4, width() - 5), y);

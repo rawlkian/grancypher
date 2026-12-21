@@ -32,6 +32,8 @@ std::string ProxyModeName(ProxyMode mode) {
   switch (mode) {
     case ProxyMode::kSystem:
       return "System（跟随系统）";
+    case ProxyMode::kDirect:
+      return "Direct（直接连接）";
     case ProxyMode::kManual:
       return "Manual（手动）";
     case ProxyMode::kPac:

@@ -46,8 +46,8 @@ int main(int argc, char** argv) {
 
 def main():
     run = Path(tempfile.mkdtemp(prefix='grancypher_dock_span_'))
-    qt = Path(os.environ.get('QT_DIR', 'D:/Qt/6.8.3/mingw_64'))
-    mingw = Path(os.environ.get('MINGW_BIN', 'D:/Qt/Tools/mingw1310_64/bin'))
+    qt = Path(os.environ.get('QT_DIR', 'C:/Qt/6.8.3/mingw_64'))
+    mingw = Path(os.environ.get('MINGW_BIN', 'C:/Qt/Tools/mingw1310_64/bin'))
     source = run / 'probe.cc'
     binary = run / 'probe.exe'
     source.write_text(SOURCE, encoding='utf-8')

@@ -157,7 +157,7 @@ TEST(KernelCommandLineTest, DropsWebView2OnlyAllowlist) {
 }
 
 // ---------------------------------------------------------------------------
-// 代理三模式
+// 代理四模式
 // ---------------------------------------------------------------------------
 
 TEST(KernelCommandLineTest, SystemProxyEmitsNothing) {
@@ -167,6 +167,18 @@ TEST(KernelCommandLineTest, SystemProxyEmitsNothing) {
       BuildKernelSwitches(settings, SamplePaths(), kVersion);
   EXPECT_TRUE(FindWithPrefix(switches, "--proxy").empty());
   EXPECT_TRUE(FindWithPrefix(switches, "--no-proxy").empty());
+}
+
+TEST(KernelCommandLineTest, DirectProxyDisablesProxy) {
+  AppSettings settings = QuietSettings();
+  settings.proxy_mode = ProxyMode::kDirect;
+  settings.manual_proxy = "http://127.0.0.1:7890";
+  settings.pac_url = "http://127.0.0.1:8123/proxy.pac";
+  const std::vector<std::string> switches =
+      BuildKernelSwitches(settings, SamplePaths(), kVersion);
+  EXPECT_TRUE(HasSwitch(switches, "--no-proxy-server"));
+  EXPECT_TRUE(FindWithPrefix(switches, "--proxy-server=").empty());
+  EXPECT_TRUE(FindWithPrefix(switches, "--proxy-pac-url=").empty());
 }
 
 TEST(KernelCommandLineTest, ManualProxyAcceptsAllSupportedSchemes) {

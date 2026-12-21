@@ -93,8 +93,10 @@ Grancypher 绿色便携版（Windows x64）
 平时仅显示图标，鼠标移入后横向展开，移出后收起；菜单打开时保持展开。
 
 本次更新
-- 修复太郎和普通扩展侧栏反复开关时的窗口偏移。收起侧栏后保留期间手动拖动的距离。
-- 普通扩展侧栏支持拖动分隔条调整宽度。
+- 网络代理新增「直接连接」模式，不经过任何代理直接访问游戏。
+- 设置界面重新整理功能分区，新增独立的「太郎」页，布局更紧凑。
+- 配置管理每个配置行新增「添加到桌面」和「打开配置文件夹」按钮。
+- 侧边栏图标加深颜色以提高对比度，保持原有线宽。
 
 SHA256SUMS.txt 可用于校验程序及运行文件；第三方说明位于 licenses。
 '@.Replace('__VERSION__', $version).Replace('__BUILD_DATE__', (Get-Date -Format 'yyyy-MM-dd')) | Set-Content -LiteralPath (Join-Path $destination '使用说明.txt') -Encoding utf8
@@ -102,14 +104,14 @@ $licenses = Join-Path $destination 'licenses'
 New-Item -ItemType Directory -Path $licenses | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'third_party/ElaSkybound/LICENSE') -Destination (Join-Path $licenses 'ElaSkybound.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'third_party/ElaSkybound/vendor/ELA_LICENSE') -Destination (Join-Path $licenses 'ElaWidgetTools.txt')
-$sdk = 'D:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal'
+$sdk = 'C:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal'
 Copy-Item -LiteralPath (Join-Path $sdk 'LICENSE.txt') -Destination (Join-Path $licenses 'CEF.txt')
 Copy-Item -LiteralPath (Join-Path $sdk 'CREDITS.html') -Destination (Join-Path $licenses 'Chromium-Credits.html')
-$qt = 'D:/Qt/6.8.3/mingw_64'
+$qt = 'C:/Qt/6.8.3/mingw_64'
 foreach ($file in @('qtbase-6.8.3.spdx.json', 'qttranslations-6.8.3.spdx.json')) {
     Copy-Item -LiteralPath (Join-Path $qt "sbom/$file") -Destination $licenses
 }
-$mingw = 'D:/Qt/Tools/mingw1310_64/licenses'
+$mingw = 'C:/Qt/Tools/mingw1310_64/licenses'
 Copy-Item -LiteralPath (Join-Path $mingw 'gcc/COPYING3.LIB') -Destination (Join-Path $licenses 'LGPL-3.0.txt')
 Copy-Item -LiteralPath (Join-Path $mingw 'gcc/COPYING3') -Destination (Join-Path $licenses 'GPL-3.0.txt')
 Copy-Item -LiteralPath (Join-Path $mingw 'gcc/COPYING.RUNTIME') -Destination (Join-Path $licenses 'GCC-Runtime-Exception.txt')

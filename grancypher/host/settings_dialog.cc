@@ -66,6 +66,9 @@
 // Qt 的头文件已经定义了 NOMINMAX，windows.h 放在后面不会把 std::min/max
 // 变成宏。这里只用 SetWindowPos 切 z-order。
 #include <windows.h>
+#include <objbase.h>
+#include <shlobj.h>
+#include <shlguid.h>
 
 #include <ElaCheckBox.h>
 #include <ElaComboBox.h>
@@ -117,6 +120,7 @@ constexpr int kDialogMinHeight = 420;
 constexpr int kLabelPixelSize = 13;
 constexpr int kHintPixelSize = 12;
 constexpr int kSectionPixelSize = 15;
+constexpr int kProfileRowHeight = 56;
 
 // The visual order runs from bottom (left) to top (right).
 // Keep three permanent slots: dragging only rotates their contents. Native list
@@ -463,11 +467,101 @@ QString Tint(const QColor& color, int alpha) {
   return mixed.name(QColor::HexArgb);
 }
 
+QString SafeShortcutProfileName(const QString& name) {
+  QString safe = name.trimmed();
+  static const QString invalid = QStringLiteral("<>:\"/\\|?*");
+  for (QChar& ch : safe) {
+    if (ch.unicode() < 0x20 || invalid.contains(ch)) {
+      ch = QLatin1Char('_');
+    }
+  }
+  while (safe.endsWith(QLatin1Char('.')) || safe.endsWith(QLatin1Char(' '))) {
+    safe.chop(1);
+  }
+  return safe.isEmpty() ? QStringLiteral("配置") : safe;
+}
+
+bool CreateDesktopProfileShortcut(const QString& profile_name,
+                                  const std::string& identity,
+                                  QString* link_path, QString* error) {
+  if (link_path != nullptr) link_path->clear();
+  if (error != nullptr) error->clear();
+  const auto fail = [error](const QString& message) {
+    if (error != nullptr) *error = message;
+    return false;
+  };
+  const auto hex = [](HRESULT code) {
+    return QStringLiteral("0x%1")
+        .arg(static_cast<quint32>(code), 8, 16, QLatin1Char('0'));
+  };
+  const QString desktop =
+      QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+  if (desktop.isEmpty()) {
+    return fail(QString::fromUtf8("找不到当前用户的桌面目录。"));
+  }
+  if (!QDir().mkpath(desktop)) {
+    return fail(QString::fromUtf8("无法访问桌面目录：\n%1")
+                    .arg(QDir::toNativeSeparators(desktop)));
+  }
+  const QString path = QDir(desktop).filePath(
+      QStringLiteral("Grancypher - %1.lnk")
+          .arg(SafeShortcutProfileName(profile_name)));
+  const std::wstring path_w = path.toStdWString();
+  const std::wstring exe =
+      QDir::toNativeSeparators(QCoreApplication::applicationFilePath())
+          .toStdWString();
+  const std::wstring workdir =
+      QDir::toNativeSeparators(QCoreApplication::applicationDirPath())
+          .toStdWString();
+  const std::wstring args =
+      QStringLiteral("--profile \"%1\" --new-window")
+          .arg(QString::fromStdString(identity))
+          .toStdWString();
+  const std::wstring description =
+      QStringLiteral("Grancypher - %1").arg(profile_name).toStdWString();
+
+  const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(init) && init != RPC_E_CHANGED_MODE) {
+    return fail(QString::fromUtf8("无法初始化桌面快捷方式组件（%1）。")
+                    .arg(hex(init)));
+  }
+  const bool should_uninitialize = SUCCEEDED(init);
+  IShellLinkW* shell_link = nullptr;
+  HRESULT hr = ::CoCreateInstance(
+      CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+      reinterpret_cast<void**>(&shell_link));
+  if (FAILED(hr) || shell_link == nullptr) {
+    if (should_uninitialize) ::CoUninitialize();
+    return fail(QString::fromUtf8("无法创建桌面快捷方式组件（%1）。")
+                    .arg(hex(hr)));
+  }
+  shell_link->SetPath(exe.c_str());
+  shell_link->SetArguments(args.c_str());
+  shell_link->SetWorkingDirectory(workdir.c_str());
+  shell_link->SetDescription(description.c_str());
+  shell_link->SetIconLocation(exe.c_str(), 0);
+  IPersistFile* persist = nullptr;
+  hr = shell_link->QueryInterface(IID_IPersistFile,
+                                  reinterpret_cast<void**>(&persist));
+  if (SUCCEEDED(hr) && persist != nullptr) {
+    hr = persist->Save(path_w.c_str(), TRUE);
+    persist->Release();
+  }
+  shell_link->Release();
+  if (should_uninitialize) ::CoUninitialize();
+  if (FAILED(hr)) {
+    return fail(QString::fromUtf8("写入桌面快捷方式失败（%1）。\n%2")
+                    .arg(hex(hr), QDir::toNativeSeparators(path)));
+  }
+  if (link_path != nullptr) *link_path = path;
+  return true;
+}
+
 // Profiles keep row focus separate from the explicit batch-delete checkboxes.
 class ProfileRowDelegate : public QStyledItemDelegate {
  public:
   using QStyledItemDelegate::QStyledItemDelegate;
-  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return QSize(0, 70); }
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return QSize(0, kProfileRowHeight); }
   void paint(QPainter* painter, const QStyleOptionViewItem& option,
              const QModelIndex&) const override {
     painter->save();
@@ -485,11 +579,13 @@ class ProfileRowDelegate : public QStyledItemDelegate {
 
 class ProfileElidedText : public QLabel {
  public:
-  ProfileElidedText(const QString& text, bool title, QWidget* parent) : QLabel(parent), full_(text) {
+  ProfileElidedText(const QString& text, bool title, QWidget* parent)
+      : QLabel(parent), full_(text), title_(title) {
     setProperty("_grancypher_i18n_skip", true);
     setToolTip(text);
     setAccessibleName(text);
-    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    setSizePolicy(title ? QSizePolicy::Preferred : QSizePolicy::Ignored,
+                  QSizePolicy::Preferred);
     setMinimumWidth(0);
     setAttribute(Qt::WA_TransparentForMouseEvents);
     QFont face = font();
@@ -499,14 +595,28 @@ class ProfileElidedText : public QLabel {
     QColor ink = ui::Role(ElaThemeType::BasicText);
     if (!title) ink.setAlpha(160);
     setStyleSheet(QStringLiteral("QLabel{color:%1;background:transparent;}").arg(ink.name(QColor::HexArgb)));
+    if (title) setText(full_);
+  }
+  QSize sizeHint() const override {
+    if (!title_) return QLabel::sizeHint();
+    return QSize(fontMetrics().horizontalAdvance(full_) + 4,
+                 QLabel::sizeHint().height());
+  }
+  QSize minimumSizeHint() const override {
+    if (!title_) return QLabel::minimumSizeHint();
+    return QSize(fontMetrics().horizontalAdvance(QStringLiteral("…")) + 4,
+                 QLabel::sizeHint().height());
   }
  protected:
   void resizeEvent(QResizeEvent* event) override {
     QLabel::resizeEvent(event);
-    setText(fontMetrics().elidedText(full_, Qt::ElideMiddle, width()));
+    const QString elided =
+        fontMetrics().elidedText(full_, Qt::ElideMiddle, width());
+    if (text() != elided) setText(elided);
   }
  private:
   QString full_;
+  bool title_ = false;
 };
 
 ElaCheckBox* ProfileDeleteCheck(QListWidget* list, QListWidgetItem* item) {
@@ -584,7 +694,7 @@ SettingsDialog::SettingsDialog(AppSettings* settings,
   setAppBarHeight(30);
   setMinimumSize(kDialogMinWidth, kDialogMinHeight);
   resize(profiles_only_ ? 760 : kDialogWidth,
-         profiles_only_ ? 580 : kDialogHeight);
+         profiles_only_ ? 480 : kDialogHeight);
   // 和主窗口同一套窗口表面：自绘标题栏、同一倍率圆角、同一模式的原生材质。
   setProperty("GrancypherCustomFrame", true);
   setProperty("GrancypherShellWindow", true);
@@ -648,6 +758,7 @@ SettingsDialog::SettingsDialog(AppSettings* settings,
   const PageSpec specs[] = {
       {QString::fromUtf8("常规"), &SettingsDialog::BuildGeneralPage},
       {QString::fromUtf8("游戏"), &SettingsDialog::BuildGamePage},
+      {QString::fromUtf8("太郎"), &SettingsDialog::BuildTarouPage},
       {QString::fromUtf8("外观"), &SettingsDialog::BuildAppearancePage},
       {QString::fromUtf8("网络"), &SettingsDialog::BuildNetworkPage},
       {QString::fromUtf8("性能"), &SettingsDialog::BuildPerformancePage},
@@ -1002,34 +1113,32 @@ void SettingsDialog::paintEvent(QPaintEvent* event) {
 
 void SettingsDialog::AddSection(QVBoxLayout* column,
                                 const QString& title,
-                                const QString& hint) {
-  // 新一节开始：丢掉上一节卡片，标题和说明留在卡片外面。
+                                const QString& badge) {
+  // 新一节开始：丢掉上一节卡片，标题留在卡片外面。
   section_card_ = nullptr;
   section_layout_ = nullptr;
 
   if (column->count() > 0) {
-    column->addSpacing(16);
+    column->addSpacing(14);
   }
 
   auto* heading = new QWidget(column->parentWidget());
   auto* heading_row = new QHBoxLayout(heading);
   heading_row->setContentsMargins(0, 0, 0, 0);
-  heading_row->setSpacing(8);
+  heading_row->setSpacing(7);
   heading_row->addWidget(new SectionMarker(heading), 0, Qt::AlignVCenter);
   auto* label = new ElaText(title, kSectionPixelSize, heading);
   label->setIsBold(true);
   heading_row->addWidget(label, 0, Qt::AlignVCenter);
+  if (!badge.isEmpty()) {
+    auto* mark = new ElaText(badge, kHintPixelSize, heading);
+    mark->setTextStyle(ElaTextType::Caption);
+    heading_row->addSpacing(1);
+    heading_row->addWidget(mark, 0, Qt::AlignVCenter);
+  }
   heading_row->addStretch(1);
   heading->setFixedHeight(22);
   column->addWidget(heading);
-
-  if (!hint.isEmpty()) {
-    column->addSpacing(2);
-    auto* sub = new ElaText(hint, kHintPixelSize, column->parentWidget());
-    sub->setTextStyle(ElaTextType::Caption);
-    sub->setIsWrapAnywhere(true);
-    column->addWidget(sub);
-  }
   // 卡片等第一条内容出现时再建：只有说明、没有设置项的「说明」节不该
   // 留一张空卡片。
 }
@@ -1074,15 +1183,15 @@ void SettingsDialog::AddRow(QVBoxLayout* column,
     section_layout_->addWidget(new SettingsHairLine(section_card_));
   }
   auto* area = new QWidget(section_card_);
-  area->setMinimumHeight(46);
+  area->setMinimumHeight(44);
   auto* row = new QHBoxLayout(area);
-  row->setContentsMargins(14, 8, 14, 8);
-  row->setSpacing(12);
+  row->setContentsMargins(14, 7, 14, 7);
+  row->setSpacing(10);
 
   auto* text_box = new QWidget(area);
   auto* text_column = new QVBoxLayout(text_box);
   text_column->setContentsMargins(0, 0, 0, 0);
-  text_column->setSpacing(2);
+  text_column->setSpacing(1);
   auto* label = new ElaText(title, kLabelPixelSize, text_box);
   label->setWordWrap(true);
   text_column->addWidget(label);
@@ -1286,6 +1395,9 @@ void SettingsDialog::AddText(QVBoxLayout* column,
   // 窄窗口下允许输入框收缩；长网址通过输入框自身横向滚动查看。
   edit->setMinimumWidth(240);
   edit->setIsClearButtonEnable(true);
+  if (!hint.isEmpty()) {
+    edit->setPlaceholderText(hint);
+  }
   QObject::connect(edit, &QLineEdit::editingFinished, this,
                    [this, edit, target, restart] {
                      const std::string text = edit->text().toStdString();
@@ -1298,7 +1410,7 @@ void SettingsDialog::AddText(QVBoxLayout* column,
                        restart_required_ = true;
                      }
                    });
-  AddRow(column, title, hint, edit);
+  AddRow(column, title, QString(), edit);
 }
 
 // ===========================================================================
@@ -1307,14 +1419,12 @@ void SettingsDialog::AddText(QVBoxLayout* column,
 
 void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   AddSection(column, QString::fromUtf8("语言"));
-  // 只有这一项不能照搬「更改后重启程序生效」：外壳文案当场就换，需要重启的
-  // 是网页内部的界面（右键菜单等），一句话说反会让人以为没生效。
   ElaComboBox* language_combo = AddCombo(
-      column, QString::fromUtf8("界面语言"),
-      QString::fromUtf8("程序界面立即切换，网页内的菜单重启后生效。"),
+      column, QString::fromUtf8("界面语言"), QString(),
       {QString::fromUtf8("简体中文"), QString::fromUtf8("繁體中文"),
        QString::fromUtf8("English"), QString::fromUtf8("日本語")},
       reinterpret_cast<int*>(&settings_->language), /*restart=*/true);
+  language_combo->setToolTip(Tr("程序界面立即切换，网页内的菜单重启后生效。"));
   QObject::connect(
       language_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
       [](int index) {
@@ -1322,11 +1432,11 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
             static_cast<grancypher::AppLanguage>(std::max(0, index)));
       });
 
-  AddSection(column, QString::fromUtf8("启动"));
+  AddSection(column, Tr("启动与更新"));
   auto* home_box = new QWidget(this);
   auto* home_layout = new QVBoxLayout(home_box);
   home_layout->setContentsMargins(0, 0, 0, 0);
-  home_layout->setSpacing(6);
+  home_layout->setSpacing(5);
   auto* home_edit = new ElaLineEdit(home_box);
   home_edit->setObjectName(QStringLiteral("homeUrlEdit"));
   home_edit->setAccessibleName(Tr("主页地址"));
@@ -1360,10 +1470,14 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   };
   add_preset("官服", "officialHomePreset", grancypher::kDefaultHomeUrl);
   add_preset("Steam服", "steamHomePreset", "https://steam.granbluefantasy.com/#mypage");
-  AddSectionWidget(column, home_box, 12, 14);
-  AddToggle(column, QString::fromUtf8("启动时检查更新"),
-            QString::fromUtf8("有新版本时提示，不自动下载。"),
+  AddSectionWidget(column, home_box, 10, 12);
+  AddToggle(column, QString::fromUtf8("启动时检查更新"), QString(),
             &settings_->check_for_updates_on_startup);
+  auto* update_acceleration = AddToggle(
+      column, Tr("更新国内加速"), QString(),
+      &settings_->accelerate_update_downloads);
+  update_acceleration->setToolTip(
+      Tr("使用第三方 GH-Proxy 下载公开更新包，失败时自动改用 GitHub。"));
 
   AddSection(column, QString::fromUtf8("交互"));
   AddToggle(column, QString::fromUtf8("禁用元素拖动"), QString(),
@@ -1372,9 +1486,8 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("禁用网页右键菜单"), QString(),
             &settings_->context_menus_disabled);
 
-  AddSection(column, QString::fromUtf8("兼容"));
-  AddToggle(column, QString::fromUtf8("伪装进程名为 chrome.exe"),
-            QString::fromUtf8("适用于进程加速模式的加速器，重启后生效。"),
+  AddSection(column, QString::fromUtf8("兼容"), Tr("需重启"));
+  AddToggle(column, QString::fromUtf8("伪装进程名为 chrome.exe"), QString(),
             &settings_->disguise_process_name, /*restart=*/true);
 
   AddSection(column, Tr("欢迎引导"));
@@ -1387,7 +1500,7 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
       handler();
     }
   });
-  AddRow(column, Tr("首次设置"), Tr("重新选择资料位置、缓存和显示偏好。"), welcome);
+  AddRow(column, Tr("首次设置"), QString(), welcome);
 }
 
 // ===========================================================================
@@ -1395,23 +1508,64 @@ void SettingsDialog::BuildGeneralPage(QVBoxLayout* column) {
 // ===========================================================================
 
 void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
-  AddSection(column, Tr("太郎 Tarou"),
-             Tr("弹窗会记住上次的大小和位置；更改默认打开方式后，下次打开太郎时生效。"));
+  AddSection(column, Tr("自动裁切游戏画面"));
+  auto* auto_fit = AddToggle(column, Tr("启用自动裁切"), QString(),
+                             &settings_->auto_fit_game);
+  AddCombo(column, Tr("裁切方式"), QString(),
+           {Tr("自动（随窗口宽度）"), Tr("紧凑（仅游戏画面）"), Tr("标准（显示右侧游戏栏）")},
+           reinterpret_cast<int*>(&settings_->game_fit_mode));
+  for (auto* scene : {
+           AddToggle(column, Tr("布局初始化或变化"), QString(),
+                     &settings_->auto_fit_popup_layout),
+           AddToggle(column, Tr("切换游戏 Size 档位"), QString(),
+                     &settings_->auto_fit_size_preset),
+           AddToggle(column, Tr("拖动调整窗口宽度后"), QString(),
+                     &settings_->auto_fit_after_window_resize),
+           AddToggle(column, Tr("关闭分屏的一侧后"), QString(),
+                     &settings_->auto_fit_after_split_close),
+       }) {
+    scene->setEnabled(settings_->auto_fit_game);
+    QObject::connect(auto_fit, &ElaToggleSwitch::toggled,
+                     scene, &QWidget::setEnabled);
+  }
+
+  AddSection(column, Tr("双视图"));
+  AddToggle(column, Tr("新视图从左侧打开"), QString(),
+            &settings_->split_view_new_pane_on_left);
+
+  AddSection(column, QString::fromUtf8("音频"));
+  // 静音是 browser 级状态，改完当场应用。设置窗口开着时游戏仍在后台跑，
+  // 声音会继续出；旧版也是即时 SetMuted。
+  AddToggle(column, QString::fromUtf8("游戏窗口静音"), QString(),
+            &settings_->mute_game_windows, /*restart=*/false, [this] {
+              const bool actual = grancypher::SetGameAudioMuted(
+                  settings_->mute_game_windows);
+              settings_->mute_game_windows = actual;
+            });
+}
+
+// ===========================================================================
+// 太郎
+// ===========================================================================
+
+void SettingsDialog::BuildTarouPage(QVBoxLayout* column) {
+  AddSection(column, Tr("窗口"));
   auto* tarou_open = AddCombo(column, Tr("默认打开方式"), QString(),
       {Tr("侧边栏"), Tr("弹出窗口")}, reinterpret_cast<int*>(&settings_->tarou_open_mode));
+  tarou_open->setToolTip(Tr("更改默认打开方式后，下次打开太郎时生效。"));
   auto* tarou_side = AddCombo(column, Tr("太郎侧边栏位置"), QString(),
       {Tr("主窗口左侧"), Tr("主窗口右侧")},
       reinterpret_cast<int*>(&settings_->tarou_sidebar_side));
   tarou_side->setEnabled(settings_->tarou_open_mode == TarouOpenMode::kSidebar);
   QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged), tarou_side,
                    [tarou_side](int mode) { tarou_side->setEnabled(mode == static_cast<int>(TarouOpenMode::kSidebar)); });
-  auto* tarou_group = AddToggle(column, Tr("太郎弹窗与主窗口联动"),
-      Tr("关闭后，太郎在同一个任务栏图标下显示自己的窗口预览，可独立最小化、激活和置顶。重新打开弹窗后生效。"),
+  auto* tarou_group = AddToggle(column, Tr("太郎弹窗与主窗口联动"), QString(),
       &settings_->tarou_group_with_main_window);
-  auto* tarou_dock = AddCombo(column, Tr("太郎弹窗吸附"),
-      Tr("吸附后，拖动太郎标题栏可带动主窗口。与书签悬浮窗同侧时，太郎贴在书签栏外侧。"),
+  tarou_group->setToolTip(Tr("关闭后，太郎在同一个任务栏图标下显示自己的窗口预览，可独立最小化、激活和置顶。重新打开弹窗后生效。"));
+  auto* tarou_dock = AddCombo(column, Tr("太郎弹窗吸附"), QString(),
       {Tr("不吸附"), Tr("主窗口左侧"), Tr("主窗口右侧")},
       reinterpret_cast<int*>(&settings_->tarou_dock_mode));
+  tarou_dock->setToolTip(Tr("吸附后，拖动太郎标题栏可带动主窗口。与书签悬浮窗同侧时，太郎贴在书签栏外侧。"));
   const auto update_popup_controls = [this, tarou_group, tarou_dock] {
     const bool popup = settings_->tarou_open_mode == TarouOpenMode::kPopup;
     tarou_group->setEnabled(popup);
@@ -1420,6 +1574,8 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
   update_popup_controls();
   QObject::connect(tarou_open, QOverload<int>::of(&QComboBox::currentIndexChanged),
                    tarou_dock, update_popup_controls);
+
+  AddSection(column, Tr("面板外观"));
   auto* background = new QWidget(this);
   auto* background_layout = new QHBoxLayout(background);
   background_layout->setContentsMargins(0, 0, 0, 0);
@@ -1457,16 +1613,16 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
     changed_ = true;
     refresh_background();
   });
-  AddRow(column, Tr("太郎面板背景图"),
-         Tr("适用于侧边栏和弹窗。保存后重新打开太郎面板生效。"), background);
+  AddRow(column, Tr("太郎面板背景图"), QString(), background);
+  background->setToolTip(Tr("适用于侧边栏和弹窗。保存后重新打开太郎面板生效。"));
   auto* background_mode = new ElaComboBox(this);
   background_mode->addItems({Tr("直接替换"), Tr("叠加在黑色背景上")});
   background_mode->setAccessibleName(Tr("太郎背景模式"));
   background_mode->setCurrentIndex(settings_->tarou_background_overlay ? 1 : 0);
   AddRow(column, Tr("太郎背景模式"), QString(), background_mode);
   auto* background_opacity = AddPercent(column, Tr("太郎背景图不透明度"),
-      Tr("0% 仅显示黑色背景，100% 完全显示图片。"),
-      &settings_->tarou_background_opacity);
+      QString(), &settings_->tarou_background_opacity);
+  background_opacity->setToolTip(Tr("0% 仅显示黑色背景，100% 完全显示图片。"));
   background_opacity->setEnabled(settings_->tarou_background_overlay);
   QObject::connect(background_mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
                    this, [this, background_opacity](int mode) {
@@ -1474,42 +1630,11 @@ void SettingsDialog::BuildGamePage(QVBoxLayout* column) {
     background_opacity->setEnabled(settings_->tarou_background_overlay);
     changed_ = true;
   });
-  AddSpin(column, Tr("太郎背景图亮度"), Tr("100% 为原图亮度。"),
+  AddSpin(column, Tr("太郎背景图亮度"), QString(),
           0, 100, 5, &settings_->tarou_background_brightness);
-  AddPercent(column, Tr("太郎内容面板不透明度"),
-      Tr("调节太郎主页内容面板的底色。保存后重新打开太郎面板生效。"),
-      &settings_->tarou_card_opacity);
-  AddSection(column, Tr("自动裁切游戏画面"));
-  auto* auto_fit = AddToggle(column, Tr("启用自动裁切"), QString(),
-                             &settings_->auto_fit_game);
-  AddCombo(column, Tr("裁切方式"), Tr("所有档位都隐藏左侧 Mobage 栏。"),
-           {Tr("自动（随窗口宽度）"), Tr("紧凑（仅游戏画面）"), Tr("标准（显示右侧游戏栏）")},
-           reinterpret_cast<int*>(&settings_->game_fit_mode));
-  for (auto* scene : {
-           AddToggle(column, Tr("布局初始化或变化"), QString(),
-                     &settings_->auto_fit_popup_layout),
-           AddToggle(column, Tr("切换游戏 Size 档位"), QString(),
-                     &settings_->auto_fit_size_preset),
-           AddToggle(column, Tr("拖动调整窗口宽度后"), QString(),
-                     &settings_->auto_fit_after_window_resize),
-           AddToggle(column, Tr("关闭分屏的一侧后"), QString(),
-                     &settings_->auto_fit_after_split_close),
-       }) {
-    scene->setEnabled(settings_->auto_fit_game);
-    QObject::connect(auto_fit, &ElaToggleSwitch::toggled,
-                     scene, &QWidget::setEnabled);
-  }
-
-  AddSection(column, QString::fromUtf8("音频"));
-  // 静音是 browser 级状态，改完当场应用。设置窗口开着时游戏仍在后台跑，
-  // 声音会继续出；旧版也是即时 SetMuted。
-  AddToggle(column, QString::fromUtf8("游戏窗口静音"),
-            QString(),
-            &settings_->mute_game_windows, /*restart=*/false, [this] {
-              const bool actual = grancypher::SetGameAudioMuted(
-                  settings_->mute_game_windows);
-              settings_->mute_game_windows = actual;
-            });
+  AddPercent(column, Tr("太郎内容面板不透明度"), QString(),
+      &settings_->tarou_card_opacity)->setToolTip(
+          Tr("调节太郎主页内容面板的底色。保存后重新打开太郎面板生效。"));
 }
 
 // ===========================================================================
@@ -1583,42 +1708,39 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
 
   // 材质模式是应用级参数：主窗口、设置、书签管理器、关于窗口统一使用。
   surface_mode_combo_ = AddCombo(
-      column, QString::fromUtf8("材质"),
-      QString::fromUtf8("系统材质不可用时自动回退为 Skybound。"),
+      column, QString::fromUtf8("材质"), QString(),
       {QString::fromUtf8("Skybound"), QString::fromUtf8("Mica"),
        QString::fromUtf8("亚克力"), QString::fromUtf8("Mica Alt")},
       reinterpret_cast<int*>(&settings_->surface_mode));
+  surface_mode_combo_->setToolTip(
+      QString::fromUtf8("系统材质不可用时自动回退为 Skybound。"));
   material_strength_row_ = AddPercent(
-      column, QString::fromUtf8("材质强度"),
-      QString::fromUtf8("0% 为 Skybound，100% 为完整系统材质。"),
+      column, QString::fromUtf8("材质强度"), QString(),
       &settings_->material_strength);
+  material_strength_row_->setToolTip(
+      QString::fromUtf8("0% 为 Skybound，100% 为完整系统材质。"));
 
   AddSection(column, QString::fromUtf8("窗口"));
   window_opacity_row_ = AddPercent(
-      column, QString::fromUtf8("窗口不透明度"),
-      QString::fromUtf8("35%–100%；低于 100% 时 Mica 与亚克力退回不透明表面。"),
+      column, QString::fromUtf8("窗口不透明度"), QString(),
       &settings_->window_opacity, {}, 35);
+  window_opacity_row_->setToolTip(
+      QString::fromUtf8("低于 100% 时 Mica 与亚克力退回不透明表面。"));
 
   AddSection(column, QString::fromUtf8("画面"));
-  AddToggle(column, Tr("高分辨率优化"),
-            Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"),
+  auto* high_dpi = AddToggle(column, Tr("高分辨率优化"), QString(),
             &settings_->high_dpi_optimization_enabled, true);
-  AddToggle(column, QString::fromUtf8("隐藏页面滚动条"),
-            QString(),
+  high_dpi->setToolTip(
+      Tr("按屏幕缩放比例安排弹窗的初始尺寸；关闭后弹窗偏向紧凑布局。"));
+  AddToggle(column, QString::fromUtf8("隐藏页面滚动条"), QString(),
             &settings_->hide_page_scrollbars, /*restart=*/false,
             [this] { grancypher::SetScrollbarsHidden(settings_->hide_page_scrollbars); });
-
-  AddSection(column, Tr("双视图"));
-  AddToggle(column, Tr("新视图从左侧打开"),
-            Tr("下次开启双视图时，把新视图放在现有视图左边。"),
-            &settings_->split_view_new_pane_on_left);
 
   // 竖栏的摆放原来单开一页，只有四个控件；它就是界面布局，归进外观。
   AddSection(column, QString::fromUtf8("侧栏"));
   AddToggle(column, QString::fromUtf8("放在左侧"), QString(),
             &settings_->sidebar_on_left);
-  AddSpin(column, QString::fromUtf8("宽度"),
-          QString::fromUtf8("28–100 像素。"),
+  AddSpin(column, QString::fromUtf8("宽度"), QString(),
           28, 100, 2, &settings_->sidebar_width);
   auto* order_box = new QWidget();
   auto* order_column = new QVBoxLayout(order_box);
@@ -1665,10 +1787,6 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
     changed_ = true;
   };
   order_column->addWidget(order_list);
-  auto* hint = new ElaText(QString::fromUtf8("拖动区块调整顺序：左侧为底部，右侧为顶部。也可按 Alt + 左右方向键移动。"), kHintPixelSize);
-  hint->setTextStyle(ElaTextType::Caption);
-  hint->setWordWrap(true);
-  order_column->addWidget(hint);
   AddRow(column, QString::fromUtf8("侧栏布局"), QString(), order_box);
   AddToggle(column, QString::fromUtf8("锁定布局"), QString(),
             &settings_->sidebar_layout_locked);
@@ -1682,13 +1800,12 @@ void SettingsDialog::BuildAppearancePage(QVBoxLayout* column) {
 // ===========================================================================
 
 void SettingsDialog::BuildNetworkPage(QVBoxLayout* column) {
-  AddSection(column, QString::fromUtf8("代理"),
-             QString::fromUtf8("更改后重启程序生效。"));
+  AddSection(column, QString::fromUtf8("代理"), Tr("需重启"));
 
-  // 代理三模式（H1）。顺序与 ProxyMode 枚举一致。
+  // 代理四模式（H1）。顺序与 ProxyMode 枚举一致。
   AddCombo(column, QString::fromUtf8("代理模式"), QString(),
-           {QString::fromUtf8("系统代理"), QString::fromUtf8("手动指定"),
-            QString::fromUtf8("PAC 脚本")},
+           {QString::fromUtf8("系统代理"), QString::fromUtf8("直接连接"),
+            QString::fromUtf8("手动指定"), QString::fromUtf8("PAC 脚本")},
            reinterpret_cast<int*>(&settings_->proxy_mode), /*restart=*/true);
   AddText(column, QString::fromUtf8("手动代理"),
           QString::fromUtf8("如 http://127.0.0.1:7890"),
@@ -1696,19 +1813,13 @@ void SettingsDialog::BuildNetworkPage(QVBoxLayout* column) {
   AddText(column, QString::fromUtf8("PAC 地址"), QString(),
           &settings_->pac_url, /*restart=*/true);
 
-  AddSection(column, QString::fromUtf8("身份"),
-             QString::fromUtf8("更改后重启程序生效。"));
+  AddSection(column, QString::fromUtf8("身份"), Tr("需重启"));
   AddCombo(column, QString::fromUtf8("User-Agent 模式"), QString(),
            {QString::fromUtf8("默认（桌面 Chrome）"),
             QString::fromUtf8("Android Chrome"),
             QString::fromUtf8("iOS Safari")},
            reinterpret_cast<int*>(&settings_->user_agent_mode),
            /*restart=*/true);
-
-  AddSection(column, Tr("更新"));
-  AddToggle(column, Tr("更新国内加速"),
-            Tr("使用第三方 GH-Proxy 下载公开更新包，失败时自动改用 GitHub。版本和校验值仍由 GitHub 提供。"),
-            &settings_->accelerate_update_downloads);
 }
 
 // ===========================================================================
@@ -1722,22 +1833,21 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
   // 在它下面各管各的。低占用模式不动那两项——关硬件加速只会把合成从 GPU 挪
   // 到 CPU 上，更费。
   AddSection(column, QString::fromUtf8("界面"));
-  AddToggle(
-      column, QString::fromUtf8("低占用模式"),
-      QString::fromUtf8("材质固定 Skybound（连系统 backdrop 一起摘掉）、窗口"
-                        "完全不透明、卡片不画投影、地址栏不做显隐动画。"
-                        "存着的材质/透明度偏好不会被改写。应用后生效。"),
+  auto* low_usage = AddToggle(
+      column, QString::fromUtf8("低占用模式"), QString(),
       &settings_->low_usage_mode, /*restart=*/false,
       [this] { SyncLowUsageControls(); });
+  low_usage->setToolTip(QString::fromUtf8(
+      "材质固定 Skybound、窗口完全不透明、卡片不画投影、地址栏不做显隐动画。"
+      "存着的材质/透明度偏好不会被改写。"));
 
-  AddSection(column, QString::fromUtf8("图形"),
-             QString::fromUtf8("更改后重启程序生效。图形后端与渲染显卡需在"
-                               "「诊断」打开开发者模式后显示。"));
+  AddSection(column, QString::fromUtf8("图形"), Tr("需重启"));
   auto* acceleration = AddToggle(
-      column, QString::fromUtf8("GPU 硬件加速"),
-      QString::fromUtf8("控制 CEF 的游戏及网页渲染，关闭后使用软件渲染。Qt 外壳主要由 CPU 绘制。"),
+      column, QString::fromUtf8("GPU 硬件加速"), QString(),
       &settings_->hardware_acceleration_enabled, /*restart=*/true);
   acceleration->setObjectName(QStringLiteral("hardwareAccelerationToggle"));
+  acceleration->setToolTip(
+      QString::fromUtf8("控制 CEF 的游戏及网页渲染，关闭后使用软件渲染。Qt 外壳主要由 CPU 绘制。"));
   // 后端和渲染显卡是覆盖内核选择的排障选项，默认隐藏。A 卡卡顿就是被这些
   // 覆盖钉在坏路径上；路径改回内核默认后，只在开发者模式里保留入口。
   if (settings_->developer_mode) {
@@ -1789,19 +1899,13 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
         [this, graphics_backend](bool enabled) {
       graphics_backend->setEnabled(enabled && settings_->graphics_adapter_id.empty());
     });
-    AddRow(column, Tr("渲染显卡"),
-        Tr("控制 CEF 的全部游戏及网页内容。指定显卡使用 Direct3D 11，重启后生效；实际设备见环境报告。"),
-        preferred_gpu);
+    AddRow(column, Tr("渲染显卡"), QString(), preferred_gpu);
   }
 
-  AddSection(column, QString::fromUtf8("缓存"),
-             QString::fromUtf8("内存缓存只收录 1 MiB 以内的非音视频资源。"));
-  AddToggle(column, QString::fromUtf8("本地资源缓存"),
-            QString::fromUtf8("游戏静态资源（JS / 图片 / 音频）落盘复用，"
-                              "二次加载明显变快。"),
+  AddSection(column, QString::fromUtf8("缓存"));
+  AddToggle(column, QString::fromUtf8("本地资源缓存"), QString(),
             &settings_->local_cache_enabled);
-  AddToggle(column, QString::fromUtf8("内存热缓存"),
-            QString::fromUtf8("把常用的小资源读进内存，省掉磁盘 I/O。"),
+  AddToggle(column, QString::fromUtf8("内存热缓存"), QString(),
             &settings_->memory_cache_enabled);
   {
     // AddCombo 只会把下标直接写进 int，而这里要写 32/64/128，所以自己接线。
@@ -1824,20 +1928,16 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
               index == 0 ? 32 : (index == 2 ? 128 : 64);
           changed_ = true;
         });
-    AddRow(column, QString::fromUtf8("内存缓存上限"),
-           QString::fromUtf8("磁盘缓存没有总容量上限。"),
+    AddRow(column, QString::fromUtf8("内存缓存上限"), QString(),
            limit_combo);
   }
 
   AddSection(column, QString::fromUtf8("预取"));
-  AddToggle(column, QString::fromUtf8("页面预取"),
-            QString::fromUtf8("提前加载下一个可能要打开的页面的资源。"),
+  AddToggle(column, QString::fromUtf8("页面预取"), QString(),
             &settings_->page_prefetch_enabled);
-  AddToggle(column, QString::fromUtf8("依赖预取"),
-            QString::fromUtf8("补齐已缓存资源里引用的其它文件。"),
+  AddToggle(column, QString::fromUtf8("依赖预取"), QString(),
             &settings_->dependency_prefetch_enabled);
-  AddToggle(column, QString::fromUtf8("暂停后台下载"),
-            QString::fromUtf8("停止预取和补齐；已缓存的资源照常使用。"),
+  AddToggle(column, QString::fromUtf8("暂停后台下载"), QString(),
             &settings_->background_cache_downloads_paused);
 }
 
@@ -2054,8 +2154,7 @@ void SettingsDialog::ReloadShortcutRows() {
 }
 
 void SettingsDialog::BuildShortcutPage(QVBoxLayout* column) {
-  AddSection(column, QString::fromUtf8("快捷键"),
-             QString::fromUtf8("鼠标手势只在游戏页面内生效。"));
+  AddSection(column, QString::fromUtf8("快捷键"));
 
   // 旧 settings.json 只有 BackKey / BossKey 这类标量，先折叠成列表，
   // 后面所有编辑都只改列表（与旧版 SettingsService.Normalize 一致）。
@@ -2088,14 +2187,6 @@ void SettingsDialog::BuildShortcutPage(QVBoxLayout* column) {
   add_layout->addStretch(1);
   add_layout->addWidget(add_button);
   AddSectionWidget(column, add_row, 6, 8);
-
-  auto* note = new ElaText(
-      QString::fromUtf8("同一功能可以有多条绑定。老板键是系统级热键，"
-                        "只支持带修饰键的键盘组合；透明度快捷键每次调整 10%。"),
-      kHintPixelSize, column->parentWidget());
-  note->setTextStyle(ElaTextType::Caption);
-  note->setIsWrapAnywhere(true);
-  AddSectionWidget(column, note, 2, 10);
 
   ReloadShortcutRows();
 }
@@ -2216,16 +2307,13 @@ void SettingsDialog::ChooseProfileDirectory() {
 }
 
 void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
-  column->setSpacing(12);
+  column->setContentsMargins(18, 10, 18, 12);
+  column->setSpacing(8);
   auto* header = new QHBoxLayout;
-  auto* heading = new QVBoxLayout;
-  auto* title = new ElaText(QString::fromUtf8("账户配置"), 20, column->parentWidget());
+  auto* title = new ElaText(QString::fromUtf8("账户配置"), 18, column->parentWidget());
   title->setIsBold(true);
-  heading->addWidget(title);
-  auto* subtitle = new ElaText(QString::fromUtf8("每个配置独立保存登录资料与书签。"), 12, column->parentWidget());
-  subtitle->setTextStyle(ElaTextType::Caption);
-  heading->addWidget(subtitle);
-  header->addLayout(heading, 1);
+  header->addWidget(title);
+  header->addStretch(1);
   auto* create_button = new ElaPushButton(QString::fromUtf8("新建"), column->parentWidget());
   auto* refresh = new ElaPushButton(QString::fromUtf8("刷新"), column->parentWidget());
   create_button->setProperty("skyboundPrimary", true);
@@ -2240,14 +2328,11 @@ void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
   auto* card = new QFrame(column->parentWidget());
   card->setObjectName(QStringLiteral("ProfileListCard"));
   auto* contents = new QVBoxLayout(card);
-  contents->setContentsMargins(10, 12, 10, 8);
-  contents->setSpacing(8);
+  contents->setContentsMargins(8, 8, 8, 6);
+  contents->setSpacing(6);
   auto* selection = new QHBoxLayout;
   profile_select_all_ = new ElaCheckBox(QString::fromUtf8("全选可删除项"), card);
   profile_select_all_->setTristate(true);
-  profile_selection_status_ = new ElaText(QString(), 12, card);
-  profile_selection_status_->setTextStyle(ElaTextType::Caption);
-  profile_selection_status_->setWordWrap(false);
   selection->addWidget(profile_select_all_);
   selection->addStretch();
   profile_move_up_button_ =
@@ -2256,11 +2341,10 @@ void SettingsDialog::BuildProfilePage(QVBoxLayout* column) {
       new ElaPushButton(QString::fromUtf8("下移"), card);
   selection->addWidget(profile_move_up_button_);
   selection->addWidget(profile_move_down_button_);
-  selection->addWidget(profile_selection_status_);
   contents->addLayout(selection);
   profile_list_ = new QListWidget(card);
   profile_list_->setObjectName(QStringLiteral("profileList"));
-  profile_list_->setMinimumHeight(150);
+  profile_list_->setMinimumHeight(120);
   profile_list_->setFrameShape(QFrame::NoFrame);
   profile_list_->setStyleSheet(QStringLiteral("QListWidget{background:transparent;border:none;outline:none;}"));
   profile_list_->setItemDelegate(new ProfileRowDelegate(profile_list_));
@@ -2475,12 +2559,12 @@ void SettingsDialog::ReloadProfileList() {
     // Preserve the user name separately from translatable status badges.
     item->setData(Qt::UserRole + 100, QStringList{name} + marks);
     item->setData(Qt::UserRole, QString::fromStdString(id));
-    item->setSizeHint(QSize(0, 70));
+    item->setSizeHint(QSize(0, kProfileRowHeight));
     auto* holder = new QWidget(profile_list_);
     holder->setAutoFillBackground(false);
     auto* row = new QHBoxLayout(holder);
-    row->setContentsMargins(12, 8, 12, 8);
-    row->setSpacing(12);
+    row->setContentsMargins(10, 5, 10, 5);
+    row->setSpacing(8);
     auto* check = new ElaCheckBox(holder);
     check->setObjectName(QStringLiteral("profile-delete-check"));
     check->setAccessibleName(QString::fromUtf8("选择 %1 用于删除").arg(name));
@@ -2490,30 +2574,75 @@ void SettingsDialog::ReloadProfileList() {
     check->setChecked(deletable && std::find(checked.begin(), checked.end(), QString::fromStdString(id)) != checked.end());
     row->addWidget(check);
     auto* avatar = new QLabel(holder);
-    avatar->setFixedSize(32, 32);
-    QPixmap image(qRound(20 * devicePixelRatioF()), qRound(20 * devicePixelRatioF()));
+    avatar->setFixedSize(28, 28);
+    QPixmap image(qRound(18 * devicePixelRatioF()), qRound(18 * devicePixelRatioF()));
     image.setDevicePixelRatio(devicePixelRatioF()); image.fill(Qt::transparent);
-    { QPainter painter(&image); ElaFluentIcon::PaintLegacyTool(painter, ElaIconType::AddressCard, QRectF(1, 1, 18, 18), ui::Role(ElaThemeType::PrimaryNormal)); }
+    { QPainter painter(&image); ElaFluentIcon::PaintLegacyTool(painter, ElaIconType::AddressCard, QRectF(1, 1, 16, 16), ui::Role(ElaThemeType::PrimaryNormal)); }
     avatar->setPixmap(image);
     avatar->setAlignment(Qt::AlignCenter);
     avatar->setAttribute(Qt::WA_TransparentForMouseEvents);
-    avatar->setStyleSheet(QStringLiteral("QLabel{background:%1;border-radius:7px;}").arg(Tint(ui::Role(ElaThemeType::PrimaryNormal), 20)));
+    avatar->setStyleSheet(QStringLiteral("QLabel{background:%1;border-radius:6px;}").arg(Tint(ui::Role(ElaThemeType::PrimaryNormal), 20)));
     row->addWidget(avatar);
     auto* text = new QVBoxLayout;
-    text->setSpacing(3);
+    text->setSpacing(1);
     auto* heading = new QHBoxLayout;
-    heading->setSpacing(6);
-    heading->addWidget(new ProfileElidedText(name, true, holder), 1);
+    heading->setSpacing(4);
+    heading->addWidget(new ProfileElidedText(name, true, holder));
     for (const auto& mark : marks) {
       auto* badge = new QLabel(mark, holder);
       badge->setAttribute(Qt::WA_TransparentForMouseEvents);
-      badge->setStyleSheet(QStringLiteral("QLabel{color:%1;background:%2;border-radius:4px;padding:2px 6px;font-size:10px;}")
+      badge->setStyleSheet(QStringLiteral("QLabel{color:%1;background:%2;border-radius:3px;padding:1px 5px;font-size:10px;}")
           .arg(ui::Role(ElaThemeType::BasicText).name(), Tint(ui::Role(ElaThemeType::PrimaryNormal), 24)));
       heading->addWidget(badge);
     }
+    heading->addStretch(1);
     text->addLayout(heading);
-    text->addWidget(new ProfileElidedText(QString::fromStdWString(profiles_->ProfileDirectory(id).value()), false, holder));
+    const QString profile_directory =
+        QString::fromStdWString(profiles_->ProfileDirectory(id).value());
+    const QString folder_name = QFileInfo(profile_directory).fileName();
+    auto* folder_label = new ProfileElidedText(
+        folder_name.isEmpty() ? QDir::toNativeSeparators(profile_directory)
+                              : folder_name,
+        false, holder);
+    folder_label->setToolTip(QDir::toNativeSeparators(profile_directory));
+    text->addWidget(folder_label);
     row->addLayout(text, 1);
+    auto* shortcut_button =
+        new ElaPushButton(QString::fromUtf8("添加到桌面"), holder);
+    shortcut_button->setObjectName(QStringLiteral("profile-desktop-shortcut"));
+    shortcut_button->setProperty("_grancypher_i18n_autosize", true);
+    shortcut_button->setToolTip(
+        QString::fromUtf8("在桌面创建“Grancypher - %1”快捷方式").arg(name));
+    row->addWidget(shortcut_button);
+    QObject::connect(shortcut_button, &QAbstractButton::clicked, this,
+                     [this, id, name] {
+      QString path;
+      QString error;
+      if (!CreateDesktopProfileShortcut(name, id, &path, &error)) {
+        QMessageBox::warning(this, QString::fromUtf8("添加到桌面"), error);
+        return;
+      }
+      LogApp("已创建桌面快捷方式: " + path.toStdString());
+      QMessageBox::information(
+          this, QString::fromUtf8("添加到桌面"),
+          QString::fromUtf8("已在桌面创建快捷方式：\n%1").arg(path));
+    });
+    auto* folder_button =
+        new ElaPushButton(QString::fromUtf8("打开配置文件夹"), holder);
+    folder_button->setObjectName(QStringLiteral("profile-open-folder"));
+    folder_button->setProperty("_grancypher_i18n_autosize", true);
+    folder_button->setToolTip(profile_directory);
+    row->addWidget(folder_button);
+    QObject::connect(folder_button, &QAbstractButton::clicked, this,
+                     [this, id] {
+      const QString directory =
+          QString::fromStdWString(profiles_->ProfileDirectory(id).value());
+      if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory))) {
+        QMessageBox::warning(
+            this, QString::fromUtf8("打开配置文件夹"),
+            QString::fromUtf8("无法打开配置文件夹：\n%1").arg(directory));
+      }
+    });
     profile_list_->setItemWidget(item, holder);
     QObject::connect(check, &QCheckBox::toggled, this, [this] { UpdateProfileActions(); });
     if (QString::fromStdString(id) == selected_id || (selected_id.isEmpty() && id == profile_name_))
@@ -2522,7 +2651,9 @@ void SettingsDialog::ReloadProfileList() {
   if (!profile_list_->currentItem() && profile_list_->count()) profile_list_->setCurrentRow(0);
   if (profile_hint_) {
     const auto path = QString::fromStdWString(profiles_->ProfileRoot().value());
-    profile_hint_->setText(QString::fromUtf8("数据目录：%1").arg(path));
+    const QString folder_name = QFileInfo(path).fileName();
+    profile_hint_->setText(QString::fromUtf8("数据目录：%1")
+                               .arg(folder_name.isEmpty() ? path : folder_name));
     profile_hint_->setToolTip(path);
   }
   if (auto* card = findChild<QFrame*>(QStringLiteral("ProfileListCard"))) {
@@ -2546,7 +2677,6 @@ void SettingsDialog::UpdateProfileActions() {
   const QSignalBlocker block(profile_select_all_);
   profile_select_all_->setEnabled(eligible > 0);
   profile_select_all_->setCheckState(checked == 0 ? Qt::Unchecked : checked == eligible ? Qt::Checked : Qt::PartiallyChecked);
-  profile_selection_status_->setText(QString::fromUtf8("%1 个配置 · 已勾选 %2 项").arg(profile_list_->count()).arg(checked));
   profile_delete_button_->setEnabled(checked > 0);
   const auto selected = profile_list_->selectedItems();
   auto* item = selected.isEmpty() ? profile_list_->currentItem() : selected.first();
@@ -2579,8 +2709,7 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
   AddSpin(column, QString::fromUtf8("顶部/底部栏最多行数"), QString(), 1, 3,
           1, &settings_->bookmark_embedded_max_rows);
 
-  AddRange(column, QString::fromUtf8("书签栏缩放"),
-           QString::fromUtf8("同时作用于内嵌栏和悬浮窗。"),
+  AddRange(column, QString::fromUtf8("书签栏缩放"), QString(),
            0.75, 2.0, 0.05, &settings_->bookmark_bar_scale);
 
   AddToggle(column, QString::fromUtf8("允许拖动排序"), QString(),
@@ -2588,13 +2717,11 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
 
   AddSection(column, QString::fromUtf8("悬浮窗"));
 
-  AddCombo(column, QString::fromUtf8("显示方式"),
-           Tr("紧凑模式悬停时向外展开；仅图标模式始终保持窄栏。"),
+  AddCombo(column, QString::fromUtf8("显示方式"), QString(),
            {QString::fromUtf8("紧凑（悬停展开）"), QString::fromUtf8("完整（图标 + 标题）"), Tr("仅图标")},
            reinterpret_cast<int*>(&settings_->bookmark_float_display));
 
-  AddCombo(column, QString::fromUtf8("贴在主窗口哪一侧"),
-           QString::fromUtf8("「反向」= 贴在侧栏的对面：侧栏在左就贴右。"),
+  AddCombo(column, QString::fromUtf8("贴在主窗口哪一侧"), QString(),
            {QString::fromUtf8("反向"), QString::fromUtf8("左侧"),
             QString::fromUtf8("右侧")},
            reinterpret_cast<int*>(&settings_->bookmark_float_side));
@@ -2602,8 +2729,7 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("贴边吸附"), QString(),
             &settings_->bookmark_float_docked);
 
-  AddToggle(column, Tr("跟随主窗口移动"),
-            Tr("关闭贴边吸附后，拖动主窗口时仍保持书签栏的相对位置。"),
+  AddToggle(column, Tr("跟随主窗口移动"), QString(),
             &settings_->bookmark_float_follow_owner);
 
   AddToggle(column, QString::fromUtf8("那一侧放不下时自动换边"), QString(),
@@ -2615,8 +2741,7 @@ void SettingsDialog::BuildBookmarkPage(QVBoxLayout* column) {
   AddToggle(column, QString::fromUtf8("把手放在顶部"), QString(),
             &settings_->bookmark_float_drag_handle_on_top);
 
-  AddPercent(column, QString::fromUtf8("悬浮窗背景透明度"),
-             QString::fromUtf8("0% = 不透明，100% = 完全透明。"),
+  AddPercent(column, QString::fromUtf8("悬浮窗背景透明度"), QString(),
              &settings_->bookmark_float_surface_transparency);
 
   // 旧版设置页没有「完整宽度 / 图标宽度」两项：宽度靠面板右侧拖动改，
@@ -2749,9 +2874,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
     return box;
   };
 
-  AddSection(column, QString::fromUtf8("缓存"),
-             QString::fromUtf8("只统计内核的 HTTP / 代码 / GPU 缓存，"
-                               "不含 Cookies、书签和设置文件。"));
+  AddSection(column, QString::fromUtf8("缓存"));
 
   const bool pending_cache_copy =
       profiles_ != nullptr &&
@@ -3043,9 +3166,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
   //
   // 与上面的内核 HTTP 缓存是两套东西：这里是游戏静态资源的正文缓存，
   // 命中和写入都按旧版 GbfResourceCacheService 的规则来。
-  AddSection(column, QString::fromUtf8("托管资源缓存"),
-             QString::fromUtf8("游戏静态资源（JS / CSS / 图片 / 音频）的正文"
-                               "缓存，与内核 HTTP 缓存分开管理。"));
+  AddSection(column, QString::fromUtf8("托管资源缓存"));
 
   managed_cache_stats_ =
       new ElaText(QString::fromUtf8("正在统计托管缓存…"), kHintPixelSize,
@@ -3268,9 +3389,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
   refresh_managed();
 
   // ---- 清除浏览器数据（E8）----
-  AddSection(column, QString::fromUtf8("清除浏览器数据"),
-             QString::fromUtf8("作用于当前配置的全部游戏窗口。"
-                               "清除 Cookies 后需要重新登录。"));
+  AddSection(column, QString::fromUtf8("清除浏览器数据"));
 
   auto run_clear = [this, refresh_stats, refresh_managed](grancypher::BrowserDataScope scope,
                           const QString& title, const QString& question,
@@ -3305,9 +3424,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
   auto* cache_button =
       new ElaPushButton(QString::fromUtf8("清除缓存"), column->parentWidget());
   auto* cache_row = make_row(column->parentWidget(), {cache_button});
-  AddRow(column, QString::fromUtf8("本地缓存"),
-         Tr("游戏资源缓存、浏览器磁盘与内存缓存；保留 Cookies 和登录状态。"),
-         cache_row);
+  AddRow(column, QString::fromUtf8("本地缓存"), QString(), cache_row);
   QObject::connect(cache_button, &QAbstractButton::clicked, this,
                    [run_clear] {
                      run_clear(
@@ -3323,9 +3440,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
       new ElaPushButton(QString::fromUtf8("清除全部数据"), column->parentWidget());
   auto* login_row = make_row(column->parentWidget(),
                                    {cookies_button, all_button});
-  AddRow(column, QString::fromUtf8("登录与站点数据"),
-         QString::fromUtf8("清除 Cookies 后可能需要重新登录，不可撤销。"),
-         login_row);
+  AddRow(column, QString::fromUtf8("登录与站点数据"), QString(), login_row);
   QObject::connect(cookies_button, &QAbstractButton::clicked, this,
                    [run_clear] {
                      run_clear(
@@ -3354,8 +3469,7 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
   clear_status_->setIsWrapAnywhere(true);
   AddSectionWidget(column, clear_status_, 6, 10);
 
-  AddSection(column, QString::fromUtf8("备份与还原"),
-             QString::fromUtf8("备份不含 Cookies；还原会覆盖当前设置。"));
+  AddSection(column, QString::fromUtf8("备份与还原"));
 
   auto suggested_path = [](const char* name) {
     QString directory =
@@ -3394,16 +3508,12 @@ void SettingsDialog::BuildDataPage(QVBoxLayout* column) {
   auto [settings_buttons, backup_settings, restore_settings] =
       make_actions(column->parentWidget(), QString::fromUtf8("备份…"),
                    QString::fromUtf8("还原…"));
-  AddRow(column, QString::fromUtf8("用户配置"),
-         QString::fromUtf8("窗口、侧栏、快捷键等；不含书签与 Cookies。"),
-         settings_buttons);
+  AddRow(column, QString::fromUtf8("用户配置"), QString(), settings_buttons);
 
   auto [bookmark_buttons, backup_bookmarks, restore_bookmarks] =
       make_actions(column->parentWidget(), QString::fromUtf8("备份…"),
                    QString::fromUtf8("还原…"));
-  AddRow(column, QString::fromUtf8("书签"),
-         QString::fromUtf8("书签树整体替换；不影响用户配置。"),
-         bookmark_buttons);
+  AddRow(column, QString::fromUtf8("书签"), QString(), bookmark_buttons);
 
   data_status_ = new ElaText(QString::fromUtf8("还没有执行备份或还原。"),
                              kHintPixelSize, column->parentWidget());
@@ -3550,15 +3660,14 @@ void SettingsDialog::BuildDiagnosticsPage(QVBoxLayout* column) {
   });
   AddRow(column, QString::fromUtf8("配置数据"), QString(), open_data);
 
-  AddToggle(
-      column, QString::fromUtf8("记录程序运行日志"),
-      QString::fromUtf8("关闭后停止写入，已有日志保留。"),
+  auto* runtime_log = AddToggle(
+      column, QString::fromUtf8("记录程序运行日志"), QString(),
       &settings_->runtime_log_enabled, false, [this] {
         SetRuntimeLogEnabled(settings_->runtime_log_enabled);
       });
+  runtime_log->setToolTip(Tr("关闭后停止写入，已有日志保留。"));
 
-  AddSection(column, QString::fromUtf8("环境报告"),
-             QString::fromUtf8("不包含密码、Cookie 与代理凭据。"));
+  AddSection(column, QString::fromUtf8("环境报告"));
   auto* environment = new ElaPushButton(QString::fromUtf8("生成环境报告"));
   environment->setMinimumWidth(130);
   environment->setProperty("_grancypher_i18n_autosize", true);
@@ -3622,12 +3731,11 @@ void SettingsDialog::BuildDiagnosticsPage(QVBoxLayout* column) {
             });
     });
   });
-  AddRow(column, QString::fromUtf8("生成快照"),
-         Tr("DNS/TCP 直连，HTTPS 使用系统代理；不代表游戏代理链路。"), environment);
+  AddRow(column, QString::fromUtf8("生成快照"), QString(), environment);
+  environment->setToolTip(
+      Tr("DNS/TCP 直连，HTTPS 使用系统代理；不代表游戏代理链路。"));
 
-  AddSection(column, QString::fromUtf8("数据体检"),
-             QString::fromUtf8("检查书签里有没有重复 Id、孤儿节点、"
-                               "或者父子成环。"));
+  AddSection(column, QString::fromUtf8("数据体检"));
   auto* diagnose = new ElaPushButton(QString::fromUtf8("检查书签"));
   diagnose->setMinimumWidth(130);
   diagnose->setProperty("_grancypher_i18n_autosize", true);
@@ -3657,11 +3765,11 @@ void SettingsDialog::BuildDiagnosticsPage(QVBoxLayout* column) {
   AddRow(column, QString::fromUtf8("立即检查"), QString(), diagnose);
 
   AddSection(column, QString::fromUtf8("开发者"));
-  AddToggle(
-      column, QString::fromUtf8("开发者模式"),
-      QString::fromUtf8("开启并应用后重新打开设置，性能页会显示图形后端与渲染"
-                        "显卡选项。默认路径与旧版 WebView2 一致，由内核自己选择。"),
+  auto* developer = AddToggle(
+      column, QString::fromUtf8("开发者模式"), QString(),
       &settings_->developer_mode);
+  developer->setToolTip(QString::fromUtf8(
+      "开启并应用后重新打开设置，性能页会显示图形后端与渲染显卡选项。"));
 }
 
 // ===========================================================================
@@ -3704,7 +3812,8 @@ void SettingsDialog::RaiseMinimumWidthForPage(int index, QWidget* page) {
   const int scrollbar =
       qMax(12, scroll->verticalScrollBar()->sizeHint().width());
   const int needed =
-      kNavWidth + page->minimumSizeHint().width() + scrollbar + 2;
+      (profiles_only_ ? 0 : kNavWidth) + page->minimumSizeHint().width() +
+      scrollbar + 2;
   content_min_width_ = std::max(content_min_width_, needed);
   if (content_min_width_ > minimumWidth()) {
     setMinimumSize(content_min_width_, minimumHeight());

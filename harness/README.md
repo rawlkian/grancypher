@@ -6,7 +6,7 @@
 安装编译器：`python -m pip install ziglang`。
 
 当前源码已使用 MinGW 13.1 重新编译：**199 tests, 0 failed**（含五条宿主日志与五条网卡速率格式测试）。
-未找到 zig 时会回退到 `D:/Qt/Tools/mingw1310_64/bin/g++.exe`；也可通过 `CXX` 指定编译器。
+未找到 zig 时会回退到 `C:/Qt/Tools/mingw1310_64/bin/g++.exe`；也可通过 `CXX` 指定编译器。
 下方早期统计为历史记录。
 
 # harness — 树外编译验证
@@ -160,8 +160,8 @@ harness/
 
 ## Qt/CEF 构建与回归（当前机器）
 
-已安装 `D:/Qt/6.8.3/mingw_64`、`D:/Qt/Tools/mingw1310_64`，
-SDK 在 `D:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal`。
+已安装 `C:/Qt/6.8.3/mingw_64`、`C:/Qt/Tools/mingw1310_64`，
+SDK 在 `C:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal`。
 Git Bash 中运行：
 
 ```bash

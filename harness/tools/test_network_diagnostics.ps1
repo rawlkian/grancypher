@@ -2,8 +2,8 @@
 param([switch]$Live)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot)
-$compilerDir = 'D:/Qt/Tools/mingw1310_64/bin'
-$qt = 'D:/Qt/6.8.3/mingw_64'
+$compilerDir = 'C:/Qt/Tools/mingw1310_64/bin'
+$qt = 'C:/Qt/6.8.3/mingw_64'
 $env:PATH = "$compilerDir;" + $env:PATH
 Push-Location $repo
 try {

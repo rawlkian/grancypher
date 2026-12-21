@@ -36,9 +36,9 @@ TARGET_FLAGS=(-target x86_64-windows-gnu)
 if [ -n "${CXX:-}" ]; then
   COMPILER=("${CXX}")
   TARGET_FLAGS=()
-elif [ ! -x "${ZIG}" ] && [ -x "D:/Qt/Tools/mingw1310_64/bin/g++.exe" ]; then
-  COMPILER=("D:/Qt/Tools/mingw1310_64/bin/g++.exe")
-  export PATH="D:/Qt/Tools/mingw1310_64/bin:${PATH}"
+elif [ ! -x "${ZIG}" ] && [ -x "C:/Qt/Tools/mingw1310_64/bin/g++.exe" ]; then
+  COMPILER=("C:/Qt/Tools/mingw1310_64/bin/g++.exe")
+  export PATH="C:/Qt/Tools/mingw1310_64/bin:${PATH}"
   TARGET_FLAGS=()
 elif [ ! -x "${ZIG}" ]; then
   echo "找不到 zig：${ZIG}" >&2

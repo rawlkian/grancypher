@@ -26,6 +26,7 @@ def main():
         ROOT / "harness/out/grancypher_qt.exe")
     # The startup popup is suppressed for profiles under the system temp
     # directory (probe runs); use a repo-local temp root so the real gate applies.
+    (ROOT / "tmp").mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="grancypher_changelog_",
                                 dir=ROOT / "tmp"))
     driver = run / "driver.ps1"
@@ -102,7 +103,8 @@ if($Mode -eq 'text') {
         assert "|下次更新前不再弹出" in listing, listing
         assert "|确定" in listing, listing
         body = ui("text", TITLE)
-        assert VERSION in body and "悬浮书签栏" in body and "吸附贴边" in body, body
+        assert VERSION in body and "直接连接" in body and "代理" in body, body
+        assert "设置界面" in body and "配置管理" in body, body
         version_headings = re.findall(r"(?m)^(\d+\.\d+\.\d+)(?: [^\d\s]+)?[^\S\n]*$", body)
         assert version_headings == [VERSION], body
         assert ui("state", "下次更新前不再弹出").strip() == "True|Off"

@@ -97,7 +97,7 @@ can show the system's solid fallback. This is not full legacy material parity.
 New-Item -ItemType Directory -Path (Join-Path $destination 'licenses') | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'third_party/ElaSkybound/LICENSE') -Destination (Join-Path $destination 'licenses/ElaSkybound.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'third_party/ElaSkybound/vendor/ELA_LICENSE') -Destination (Join-Path $destination 'licenses/ElaWidgetTools.txt')
-$sdk = 'D:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal'
+$sdk = 'C:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal'
 Copy-Item -LiteralPath (Join-Path $sdk 'LICENSE.txt') -Destination (Join-Path $destination 'licenses/CEF.txt')
 Copy-Item -LiteralPath (Join-Path $sdk 'CREDITS.html') -Destination (Join-Path $destination 'licenses/Chromium-Credits.html')
 Write-Output $destination

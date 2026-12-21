@@ -31,14 +31,14 @@ BINARY = Path(os.environ.get("GRANCYPHER_HOST_BINARY",
                              ROOT / "harness/out/grancypher_qt.exe"))
 
 NAV = {
-    "SimplifiedChinese": ["常规", "游戏", "外观", "网络", "性能", "快捷键",
-                          "书签", "数据", "诊断"],
-    "TraditionalChinese": ["一般", "遊戲", "外觀", "網路", "效能", "快速鍵",
-                           "書籤", "資料", "診斷"],
-    "English": ["General", "Game", "Appearance", "Network", "Performance", "Shortcuts",
-                "Bookmarks", "Data", "Diagnostics"],
-    "Japanese": ["一般", "ゲーム", "外観", "ネットワーク", "パフォーマンス", "ショートカット",
-                 "ブックマーク", "データ", "診断"],
+    "SimplifiedChinese": ["常规", "游戏", "太郎", "外观", "网络", "性能",
+                          "快捷键", "书签", "数据", "诊断"],
+    "TraditionalChinese": ["一般", "遊戲", "太郎", "外觀", "網路", "效能",
+                           "快速鍵", "書籤", "資料", "診斷"],
+    "English": ["General", "Game", "Tarou", "Appearance", "Network",
+                "Performance", "Shortcuts", "Bookmarks", "Data", "Diagnostics"],
+    "Japanese": ["一般", "ゲーム", "太郎", "外観", "ネットワーク",
+                 "パフォーマンス", "ショートカット", "ブックマーク", "データ", "診断"],
 }
 FOOTER = {
     "SimplifiedChinese": {"取消", "应用", "确定"},
@@ -50,14 +50,14 @@ FOOTER = {
 SAMPLES = {
     "TraditionalChinese": ["視窗不透明度", "開啟快取目錄",
                            "環境報告", "記憶體熱快取", "託管資源快取",
-                           "快取位置："],
+                           "快取位置：", "直接連線"],
     "English": ["Window opacity", "Open cache folder",
                 "Check for updates on startup", "Environment report",
                 "RAM hot cache", "Managed resource cache",
-                "Cache location:"],
+                "Cache location:", "Direct connection"],
     "Japanese": ["ウィンドウの不透明度", "キャッシュフォルダーを開く",
                  "起動時に更新を確認", "環境レポート", "メモリホットキャッシュ",
-                 "管理リソースキャッシュ", "キャッシュの場所："],
+                 "管理リソースキャッシュ", "キャッシュの場所：", "直接接続"],
 }
 # Leftovers that would mean a page still shows the Simplified source text.
 SIMPLIFIED_NAV = set(NAV["SimplifiedChinese"])
@@ -93,7 +93,12 @@ def close_host(process, timeout=25):
                 post_close(window['hwnd'])
             time.sleep(0.5)
             continue
-        close_window(process.pid)
+        try:
+            close_window(process.pid)
+        except AssertionError:
+            # The shell window can already be destroyed while the process is
+            # still tearing down; poll() will notice it shortly.
+            pass
         time.sleep(0.5)
     subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                    capture_output=True)
@@ -206,7 +211,9 @@ def main():
 
                 if language != "SimplifiedChinese":
                     leftovers = sorted(
-                        value for value in combined if value in SIMPLIFIED_NAV)
+                        value for value in combined
+                        if value in SIMPLIFIED_NAV
+                        and value not in NAV[language])
                     assert not leftovers, (
                         f"{language} still shows Simplified nav: {leftovers}")
 

@@ -17,7 +17,7 @@ import struct
 import subprocess
 import sys
 
-MINGW_BIN = "D:/Qt/Tools/mingw1310_64/bin"
+MINGW_BIN = "C:/Qt/Tools/mingw1310_64/bin"
 # 转储要对着「崩的那个构建」符号化。用户闪退来自发行包，默认指向发行包里的 exe；
 # DUMP_EXE 可以临时换成本地构建。
 EXE = os.environ.get(

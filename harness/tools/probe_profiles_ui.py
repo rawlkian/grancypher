@@ -111,10 +111,14 @@ def main():
         time.sleep(.5)
         controls = ui()
         assert re.search(r'ControlType\.(Window|Pane)\|用户配置管理', controls), controls
-        for text in ('启动此配置', '新建', '重命名', '删除', '设为默认启动', '全选可删除项', '运行中'):
+        manager = next(w['hwnd'] for w in top_level_windows(process.pid) if w['title'] == '用户配置管理')
+        capture_composed(manager).save(run / 'profile-manager-initial.png')
+        for text in ('启动此配置', '新建', '重命名', '删除所选', '设为默认启动', '全选可删除项', '运行中'):
             assert text in controls, controls
         assert 'ControlType.Button|应用' not in controls, controls
         assert 'ControlType.CheckBox|全选可删除项' in controls, controls
+        assert str(data) not in controls, controls
+        assert '数据目录：Profiles' in controls, controls
         ui('select', 'DisposableA')
         ui('invoke', '上移')
         order_file = data / 'Profiles' / 'profile-order.json'
@@ -128,9 +132,9 @@ def main():
         wait_for(lambda: json.loads(order_file.read_text())['Order'][0] == 'Default')
         print('PASS: moving a profile refreshes the list and preserves selection')
         click_check('Default')
-        assert '已勾选 0 项' in ui()
+        assert '已勾选' not in ui()
+        assert '每个配置独立保存登录资料与书签。' not in ui()
         click_check('DisposableA')
-        assert '已勾选 1 项' in ui()
         assert ui('state', '全选可删除项').strip() == 'True|Indeterminate'
         manager = next(w['hwnd'] for w in top_level_windows(process.pid) if w['title'] == '用户配置管理')
         capture_composed(manager).save(run / 'profile-manager.png')

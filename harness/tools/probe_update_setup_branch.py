@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "harness/out"
 BINARY = OUT / "grancypher_qt.exe"
 MARKER = OUT / "unins000.exe"
-MINGW = Path("D:/Qt/Tools/mingw1310_64/bin/g++.exe")
+MINGW = Path("C:/Qt/Tools/mingw1310_64/bin/g++.exe")
 TAG = "v99.0.0"
 ASSET_NAME = f"Grancypher-{TAG}-Setup-win-x64.exe"
 

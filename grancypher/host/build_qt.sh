@@ -4,9 +4,9 @@
 # 编译 Qt 外壳（ElaSkybound 组件库 + 进程内 CEF 内核）。
 #
 # 依赖：
-#   * Qt 6.8.3 mingw_64（aqt 装的，默认 D:/Qt/6.8.3/mingw_64）
+#   * Qt 6.8.3 mingw_64（aqt 装的，默认 C:/Qt/6.8.3/mingw_64）
 #     —— 必须带 private headers（Ela 的标签页/滚动条直接用 Qt 私有接口）
-#   * MinGW 13.1（aqt 的 tools_mingw1310，默认 D:/Qt/Tools/mingw1310_64）
+#   * MinGW 13.1（aqt 的 tools_mingw1310，默认 C:/Qt/Tools/mingw1310_64）
 #   * CEF 发行包 + **用 MinGW 重编的** libcef_dll_wrapper（见
 #     build_cef_wrapper_mingw.sh——不能复用 zig/clang 那份，标准库 ABI 不同）
 #
@@ -56,17 +56,17 @@ ELA_SRC="${ELA_DIR}/vendor/ElaWidgetTools"
 OUT_DIR="${REPO_ROOT}/harness/out"
 OBJ_DIR="${OUT_DIR}/qt_obj"
 
-MINGW_BIN="${MINGW_BIN:-D:/Qt/Tools/mingw1310_64/bin}"
+MINGW_BIN="${MINGW_BIN:-C:/Qt/Tools/mingw1310_64/bin}"
 export PATH="${MINGW_BIN}:${PATH}"
-QT_DIR="${QT_DIR:-D:/Qt/6.8.3/mingw_64}"
+QT_DIR="${QT_DIR:-C:/Qt/6.8.3/mingw_64}"
 CXX="${MINGW_BIN}/g++.exe"
 MAKE="${MINGW_BIN}/mingw32-make.exe"
 RCC="${QT_DIR}/bin/rcc.exe"
 MOC="${QT_DIR}/bin/moc.exe"
 WINDRES="${MINGW_BIN}/windres.exe"
 
-CEF_ROOT="${CEF_ROOT:-D:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal}"
-CEF_WRAPPER="${CEF_WRAPPER:-D:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a}"
+CEF_ROOT="${CEF_ROOT:-C:/GrancypherToolchain/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64_minimal}"
+CEF_WRAPPER="${CEF_WRAPPER:-C:/GrancypherToolchain/wrapper/libcef_dll_wrapper_mingw.a}"
 
 # 并行度。i7-1260P 是 4P+8E，每个 cc1plus 峰值 300~600MB，8 路大约 3GB——
 # 这台机器常态只剩 3~4GB，别再往上加，否则开始换页反而更慢。

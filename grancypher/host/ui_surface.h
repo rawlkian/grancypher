@@ -153,6 +153,52 @@ inline QColor MixColor(const QColor& base, const QColor& accent, double amount) 
                 mix(base.blue(), accent.blue()), base.alpha());
 }
 
+inline double RelativeLuminance(const QColor& color) {
+  const auto linear = [](double channel) {
+    return channel <= 0.04045 ? channel / 12.92
+                              : std::pow((channel + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) +
+         0.0722 * linear(color.blueF());
+}
+
+inline double ContrastRatio(const QColor& a, const QColor& b) {
+  const double la = RelativeLuminance(a);
+  const double lb = RelativeLuminance(b);
+  return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+// 强调色直接拿来做图标墨色时，浅色主题下（例如默认浅蓝在 #ECECEC 上）
+// 对比度还不到 2:1，侧栏图标会发灰看不清。这里保持色相不动，只把墨色
+// 朝黑（浅底）或白（深底）压到至少 |min_contrast|:1；本来够清楚的保持原样。
+inline QColor ReadableAccentInk(const QColor& accent, const QColor& background,
+                                double min_contrast = 4.5) {
+  if (!accent.isValid() || !background.isValid() ||
+      ContrastRatio(accent, background) >= min_contrast) {
+    return accent;
+  }
+  const QColor black(0, 0, 0, accent.alpha());
+  const QColor white(255, 255, 255, accent.alpha());
+  const QColor target = ContrastRatio(black, background) >=
+                                ContrastRatio(white, background)
+                            ? black
+                            : white;
+  double low = 0.0;
+  double high = 1.0;
+  QColor best = MixColor(accent, target, 1.0);
+  for (int i = 0; i < 20; ++i) {
+    const double mid = (low + high) / 2.0;
+    const QColor candidate = MixColor(accent, target, mid);
+    if (ContrastRatio(candidate, background) >= min_contrast) {
+      best = candidate;
+      high = mid;
+    } else {
+      low = mid;
+    }
+  }
+  return best;
+}
+
 // 强调色接入，比例照旧版 AppearanceService.Apply：
 //   * Primary 三档 = 强调色本身 / lighter(112) / darker(112)；
 //   * 窗口底、中央栈底 4%，竖栏与卡片 12%，标题栏 16% 混入强调色；

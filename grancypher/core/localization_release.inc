@@ -46,6 +46,7 @@
 {"{0} 个", "{0} 個", "{0} items", "{0} 件"},
 {"检查结束：{0} 项不满足，{1} 项需关注。退出码 {2}（0=检查通过；1=依赖/系统不满足；2=需关注或无法确认）。", "檢查結束：{0} 項未通過，{1} 項需留意。結束代碼 {2}（0=通過；1=相依項／系統不符；2=需留意或無法確認）。", "Inspection complete: {0} failed, {1} require attention. Exit code {2} (0=passed; 1=unmet dependencies/system requirements; 2=attention required or inconclusive).", "検査完了：未達 {0} 件、要確認 {1} 件。終了コード {2}（0=合格、1=依存関係・システム要件の未達、2=要確認または判定不能）。"},
 {"System（跟随系统）", "System（跟隨系統）", "System", "System（システム設定）"},
+{"Direct（直接连接）", "Direct（直接連線）", "Direct", "Direct（直接接続）"},
 {"Manual（手动）", "Manual（手動）", "Manual", "Manual（手動）"},
 {"Pac（脚本）", "Pac（指令碼）", "PAC (script)", "PAC（スクリプト）"},
 {"默认（内核自选）", "預設（核心自選）", "Default (browser-selected)", "既定（ブラウザーが選択）"},

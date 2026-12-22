@@ -60,6 +60,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <commctrl.h>
 #include <d3d11.h>
 
 #include <algorithm>
@@ -168,6 +169,7 @@
 #include "grancypher/host/extension_action_button.h"
 #include "grancypher/host/extension_badge.h"
 #include "grancypher/host/extension_manager.h"
+#include "grancypher/host/extension_menu.h"
 #include "grancypher/host/icon_manager.h"
 #include "grancypher/host/extension_panel.h"
 #include "grancypher/host/extension_view.h"
@@ -472,8 +474,13 @@ class GamePaneHandle : public QSplitterHandle {
 
 class ExtensionSidebarHandle : public QWidget {
  public:
-  ExtensionSidebarHandle(QWidget* parent, QWidget* panel, std::function<void(int)> resize_panel)
-      : QWidget(parent), panel_(panel), resize_panel_(std::move(resize_panel)) {
+  ExtensionSidebarHandle(QWidget* parent, QWidget* panel,
+                         std::function<void(int)> resize_panel,
+                         std::function<void()> resize_finished = {})
+      : QWidget(parent),
+        panel_(panel),
+        resize_panel_(std::move(resize_panel)),
+        resize_finished_(std::move(resize_finished)) {
     setObjectName(QStringLiteral("ExtensionSidebarHandle"));
     setAttribute(Qt::WA_NativeWindow);
     setFixedWidth(8);
@@ -490,12 +497,19 @@ class ExtensionSidebarHandle : public QWidget {
     if (event->button() != Qt::LeftButton) return;
     press_x_ = event->globalPosition().x();
     press_width_ = panel_->width();
+    dragging_ = true;
   }
 
   void mouseMoveEvent(QMouseEvent* event) override {
-    if (!(event->buttons() & Qt::LeftButton)) return;
+    if (!dragging_ || !(event->buttons() & Qt::LeftButton)) return;
     const int offset = qRound(event->globalPosition().x() - press_x_);
     resize_panel_(press_width_ + (panel_on_left_ ? offset : -offset));
+  }
+
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() != Qt::LeftButton || !dragging_) return;
+    dragging_ = false;
+    if (panel_->width() != press_width_ && resize_finished_) resize_finished_();
   }
 
   void paintEvent(QPaintEvent*) override {
@@ -523,7 +537,9 @@ class ExtensionSidebarHandle : public QWidget {
  private:
   QWidget* panel_;
   std::function<void(int)> resize_panel_;
+  std::function<void()> resize_finished_;
   bool panel_on_left_ = false;
+  bool dragging_ = false;
   qreal press_x_ = 0;
   int press_width_ = 0;
 };
@@ -1769,7 +1785,95 @@ QString QuickAccessTip(const grancypher::AppSettings& settings) {
 // ---------------------------------------------------------------------------
 // 外壳窗口
 // ---------------------------------------------------------------------------
-//
+namespace {
+
+// 内容区是一串原生子窗口：BrowserViewport 强制原生后，Qt 把沿途祖先控件都
+// 变成了原生窗口，最里面再挂着 CEF 的 Chrome_WidgetWin_1。鼠标落在子窗口
+// 上时 WM_NCHITTEST 在子窗口就停了，顶层 ElaAppBar 的缩放边框判定收不到，
+// 可抓的只剩布局外侧那 1 DIP 的缝，右侧竖栏上尤其难抓。让子窗口在边框
+// 范围内答 HTTRANSPARENT，把命中测试交还给顶层；范围与 ElaAppBar 的判定
+// 保持一致（竖栏一侧在标题栏以下放宽到 14 DIP）。
+constexpr UINT_PTR kShellEdgeSubclass = 0x47534548;
+constexpr wchar_t kShellSidebarEdgeProp[] = L"GrancypherSidebarResizeEdge";
+
+LRESULT CALLBACK ShellEdgeHitTest(HWND window, UINT message, WPARAM wp,
+                                  LPARAM lp, UINT_PTR id, DWORD_PTR root_data);
+
+BOOL CALLBACK InstallShellEdgeChild(HWND child, LPARAM root) {
+  SetWindowSubclass(child, ShellEdgeHitTest, kShellEdgeSubclass,
+                    static_cast<DWORD_PTR>(root));
+  return TRUE;
+}
+
+void InstallShellEdgeSubtree(HWND root, HWND subtree) {
+  SetWindowSubclass(subtree, ShellEdgeHitTest, kShellEdgeSubclass,
+                    reinterpret_cast<DWORD_PTR>(root));
+  ::EnumChildWindows(subtree, InstallShellEdgeChild,
+                     reinterpret_cast<LPARAM>(root));
+}
+
+int ShellResizeBorder(HWND root) {
+  const UINT dpi = ::GetDpiForWindow(root);
+  using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+  static const auto metrics_for_dpi =
+      reinterpret_cast<GetSystemMetricsForDpiFn>(reinterpret_cast<void*>(
+          ::GetProcAddress(::GetModuleHandleW(L"user32.dll"),
+                           "GetSystemMetricsForDpi")));
+  if (metrics_for_dpi != nullptr) {
+    return metrics_for_dpi(SM_CXSIZEFRAME, dpi) +
+           metrics_for_dpi(SM_CXPADDEDBORDER, dpi);
+  }
+  return std::max(1, static_cast<int>(dpi * 8 / 96));
+}
+
+LRESULT CALLBACK ShellEdgeHitTest(HWND window, UINT message, WPARAM wp,
+                                  LPARAM lp, UINT_PTR id, DWORD_PTR root_data) {
+  const HWND root = reinterpret_cast<HWND>(root_data);
+  if (message == WM_NCHITTEST && IsWindow(root) && !IsZoomed(root)) {
+    RECT bounds{};
+    ::GetWindowRect(root, &bounds);
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    const bool full_screen =
+        ::GetMonitorInfoW(::MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST),
+                          &monitor) &&
+        bounds.left == monitor.rcMonitor.left &&
+        bounds.top == monitor.rcMonitor.top &&
+        bounds.right == monitor.rcMonitor.right &&
+        bounds.bottom == monitor.rcMonitor.bottom;
+    const int px = static_cast<short>(LOWORD(lp));
+    const int py = static_cast<short>(HIWORD(lp));
+    if (!full_screen && px >= bounds.left && px < bounds.right &&
+        py >= bounds.top && py < bounds.bottom) {
+      const UINT dpi = ::GetDpiForWindow(root);
+      const int margin = ShellResizeBorder(root);
+      int left_margin = margin;
+      int right_margin = margin;
+      const int sidebar_edge = static_cast<int>(reinterpret_cast<intptr_t>(
+          ::GetPropW(root, kShellSidebarEdgeProp)));
+      if (sidebar_edge != 0 &&
+          py - bounds.top >= MulDiv(30, static_cast<int>(dpi), 96)) {
+        const int sidebar_margin =
+            std::max(margin, MulDiv(14, static_cast<int>(dpi), 96));
+        (sidebar_edge < 0 ? left_margin : right_margin) = sidebar_margin;
+      }
+      if (px - bounds.left < left_margin ||
+          bounds.right - px <= right_margin ||
+          bounds.bottom - py <= margin)
+        return HTTRANSPARENT;
+    }
+  }
+  if (message == WM_PARENTNOTIFY && LOWORD(wp) == WM_CREATE) {
+    const HWND child = reinterpret_cast<HWND>(lp);
+    if (IsWindow(child) && IsChild(window, child))
+      InstallShellEdgeSubtree(root, child);
+  }
+  if (message == WM_NCDESTROY)
+    RemoveWindowSubclass(window, ShellEdgeHitTest, id);
+  return DefSubclassProc(window, message, wp, lp);
+}
+
+}  // namespace
+
 // 旧版把整个窗口的构建过程直接写在 WinMain 里。多窗口要求同一套界面能被
 // 建多次，所以把「一个窗口」的全部状态收进这里：控件、定时器、两套浏览器
 // 回调、分屏和扩展按钮。进程级的东西（设置、书签、扩展宿主、CEF）只有
@@ -1786,11 +1890,36 @@ class MainSurfaceWindow : public ElaWindow {
     window_drag_finished_ = std::move(finished);
   }
 
+  void SetSidebarResizeEdge(int edge) {
+    sidebar_resize_edge_ = edge;
+    setProperty("GrancypherSidebarResizeEdge", edge);
+    if (const HWND hwnd = reinterpret_cast<HWND>(internalWinId()))
+      ApplySidebarResizeEdgeProp(hwnd);
+  }
+
+  void InstallEdgeHitTest() {
+    const HWND root = reinterpret_cast<HWND>(winId());
+    if (root == nullptr) return;
+    ApplySidebarResizeEdgeProp(root);
+    ::EnumChildWindows(root, InstallShellEdgeChild,
+                       reinterpret_cast<LPARAM>(root));
+  }
+
  protected:
   bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override {
     if (type == "windows_generic_MSG" && message) {
       const auto* msg = static_cast<const MSG*>(message);
-      if (msg->message == WM_ENTERSIZEMOVE || msg->message == WM_EXITSIZEMOVE) {
+      if (msg->message == WM_NCCREATE && msg->hwnd != nullptr) {
+        ApplySidebarResizeEdgeProp(msg->hwnd);
+      } else if (msg->message == WM_SHOWWINDOW && msg->wParam) {
+        InstallEdgeHitTest();
+      } else if (msg->message == WM_PARENTNOTIFY &&
+                 LOWORD(msg->wParam) == WM_CREATE) {
+        const HWND child = reinterpret_cast<HWND>(msg->lParam);
+        if (child != nullptr && ::IsWindow(child) &&
+            ::IsChild(msg->hwnd, child))
+          InstallShellEdgeSubtree(msg->hwnd, child);
+      } else if (msg->message == WM_ENTERSIZEMOVE || msg->message == WM_EXITSIZEMOVE) {
         RECT bounds{};
         ::GetWindowRect(msg->hwnd, &bounds);
         const int native_width = bounds.right - bounds.left;
@@ -1817,9 +1946,15 @@ class MainSurfaceWindow : public ElaWindow {
   }
 
  private:
+  void ApplySidebarResizeEdgeProp(HWND hwnd) {
+    ::SetPropW(hwnd, kShellSidebarEdgeProp,
+               reinterpret_cast<HANDLE>(static_cast<intptr_t>(sidebar_resize_edge_)));
+  }
+
   std::function<void()> window_drag_started_;
   std::function<void(bool)> window_drag_finished_;
   int drag_start_width_ = 0;
+  int sidebar_resize_edge_ = 0;
 };
 
 struct ShellWindow {
@@ -2092,6 +2227,8 @@ struct ShellWindow {
 
     const bool tarou = is_tarou_panel(ext_side->url());
     (tarou ? tarou_sidebar_width : extension_sidebar_width) = width;
+    (tarou ? settings.tarou_sidebar_width : settings.extension_sidebar_width) =
+        width;
     if (fixed_frame) {
       ext_side->setFixedWidth(width);
       body->activate();
@@ -2251,8 +2388,10 @@ struct ShellWindow {
   grancypher::ExtensionView* ext_popup = nullptr;
   grancypher::ExtensionView* ext_side = nullptr;
   ExtensionSidebarHandle* extension_sidebar_handle = nullptr;
-  int tarou_sidebar_width = kSidePanelWidth;
-  int extension_sidebar_width = kSidePanelWidth;
+  int tarou_sidebar_width =
+      std::clamp(settings.tarou_sidebar_width, 180, 1000);
+  int extension_sidebar_width =
+      std::clamp(settings.extension_sidebar_width, 180, 1000);
   QString tarou_background_file;
   QDateTime tarou_background_modified;
   qint64 tarou_background_file_size = -1;
@@ -2716,8 +2855,15 @@ void ShellWindow::Build() {
   ext_side->setObjectName(QStringLiteral("ExtensionSidePanel"));
   ext_side->setFixedWidth(kSidePanelWidth);
   body->addWidget(ext_side);
-  extension_sidebar_handle = new ExtensionSidebarHandle(center, ext_side,
-      [this](int width) { resize_extension_sidebar(width); });
+  extension_sidebar_handle = new ExtensionSidebarHandle(
+      center, ext_side, [this](int width) { resize_extension_sidebar(width); },
+      [this] {
+        std::string save_error;
+        if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
+                                      &save_error)) {
+          LogApp("保存侧栏宽度失败: " + save_error);
+        }
+      });
   body->addWidget(extension_sidebar_handle);
   extension_sidebar_handle->hide();
   ext_popup->hide();
@@ -3878,124 +4024,62 @@ void ShellWindow::Build() {
       ElaIconType::PuzzlePiece, "扩展管理", [] {});
   extensions_button->setToolTip(QString::fromUtf8("扩展程序"));
   QObject::connect(extensions_button, &QAbstractButton::clicked,
-                   extensions_button,
-                   [&] {
-    auto* menu = new QMenu(extensions_button);
-    grancypher::ui::PolishPopupMenu(menu);
-    menu->setObjectName(QStringLiteral("ExtensionCollectionMenu"));
-    menu->setFixedWidth(264);
-    const auto compact_style = [menu] {
-      QColor hover = grancypher::ui::Role(ElaThemeType::PrimaryNormal);
-      hover.setAlpha(grancypher::ui::Dark() ? 36 : 20);
-      menu->setStyleSheet(menu->styleSheet() + QStringLiteral(
-          "QMenu#ExtensionCollectionMenu { padding:4px; }"
-          "QMenu#ExtensionCollectionMenu::item { padding:6px 10px; margin:0; }"
-          "QMenu#ExtensionCollectionMenu::separator { margin:4px 6px; }"
-          "QPushButton#ExtensionMenuLaunch { text-align:left; padding:0 6px; "
-          "border:0; border-radius:4px; background:transparent; color:%1; "
-          "font-family:'Microsoft YaHei UI'; font-size:13px; }"
-          "QPushButton#ExtensionMenuLaunch:hover { background:%2; }")
-          .arg(grancypher::ui::Role(ElaThemeType::BasicText).name(),
-               hover.name(QColor::HexArgb)));
-    };
-    QObject::connect(menu, &QMenu::aboutToShow, menu, compact_style);
-    QObject::connect(eTheme, &ElaTheme::themeModeChanged, menu, compact_style);
-    grancypher::ui::AttachAccentChangedHook(menu, compact_style);
-    QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
-    auto* header = new QWidget(menu);
-    auto* heading = new QHBoxLayout(header);
-    heading->setContentsMargins(10, 2, 2, 2);
-    heading->setSpacing(4);
-    header->setFixedHeight(32);
-    auto* title = new QLabel(QString::fromUtf8("扩展程序"), header);
-    QFont title_font = title->font();
-    title_font.setPixelSize(13);
-    title_font.setWeight(QFont::DemiBold);
-    title->setFont(title_font);
-    heading->addWidget(title, 1);
-    auto* close = new ElaIconButton(ElaIconType::Xmark, 11, header);
-    close->setFixedSize(24, 24);
-    close->setBorderRadius(4);
-    close->setToolTip(QString::fromUtf8("关闭"));
-    QObject::connect(close, &QAbstractButton::clicked, menu, &QMenu::close);
-    heading->addWidget(close);
-    auto* header_action = new QWidgetAction(menu);
-    header_action->setDefaultWidget(header);
-    menu->addAction(header_action);
-    if (extension_buttons.isEmpty()) {
-      menu->addAction(QString::fromUtf8("尚未安装扩展程序"))->setEnabled(false);
-    }
+                   extensions_button, [&] {
+    std::vector<grancypher::ExtensionMenuEntry> entries;
     for (const auto& folder_value : settings.extension_folders) {
       const QString folder = QString::fromStdString(folder_value);
-      auto* button = extension_buttons.value(folder, nullptr);
-      if (!button) continue;
-      QString name, icon_path, version, popup_path;
-      extension_tab_meta(folder, &name, &icon_path, &version, &popup_path);
-      auto* row = new QWidget(menu);
-      auto* layout = new QHBoxLayout(row);
-      layout->setContentsMargins(4, 0, 4, 0);
-      layout->setSpacing(2);
-      row->setFixedHeight(32);
-      auto* launch = new QPushButton(QIcon(icon_path), name, row);
-      launch->setFlat(true);
-      launch->setObjectName(QStringLiteral("ExtensionMenuLaunch"));
-      launch->setIconSize(QSize(16, 16));
-      launch->setToolTip(name);
-      launch->setCursor(Qt::PointingHandCursor);
-      launch->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-      launch->setFixedHeight(30);
-      layout->addWidget(launch, 1);
-      const std::string id = "extension:" + extension_ids.value(
-          folder, QDir(folder).dirName()).toStdString();
-      const bool pinned = std::find(settings.hidden_tools.begin(),
-          settings.hidden_tools.end(), id) == settings.hidden_tools.end();
-      auto* pin = new ElaIconButton(ElaIconType::Thumbtack, 12, row);
-      pin->setFixedSize(24, 24);
-      pin->setBorderRadius(4);
-      pin->setCheckable(true);
-      pin->setChecked(pinned);
-      pin->setFluentGlyph(pinned ? ElaFluentIcon::Glyph::kUnpin : ElaFluentIcon::Glyph::kPin);
-      pin->setToolTip(QString::fromUtf8(pinned ? "取消固定" : "固定到侧边工具区"));
-      layout->addWidget(pin);
-      QObject::connect(pin, &QAbstractButton::clicked, pin, [&, pin, id](bool checked) {
-        auto& hidden = settings.hidden_tools;
-        hidden.erase(std::remove(hidden.begin(), hidden.end(), id), hidden.end());
-        if (!checked) hidden.push_back(id);
-        rail->ApplySettings(settings);
-        std::string error;
-        if (!grancypher::SaveSettings(base::FilePath(settings_path), settings, &error))
-          LogApp("保存扩展固定状态失败: " + error);
-        pin->setFluentGlyph(checked ? ElaFluentIcon::Glyph::kUnpin : ElaFluentIcon::Glyph::kPin);
-        pin->setToolTip(QString::fromUtf8(checked ? "取消固定" : "固定到侧边工具区"));
-      });
-      auto* more = new ElaIconButton(ElaIconType::EllipsisVertical, 12, row);
-      more->setFixedSize(24, 24);
-      more->setBorderRadius(4);
-      more->setToolTip(QString::fromUtf8("更多操作"));
-      layout->addWidget(more);
-      QObject::connect(more, &QAbstractButton::clicked, menu, [button, more] {
-        // The rail button may be hidden for an unpinned extension; pass the
-        // click position through its coordinate space so the menu opens next
-        // to this row instead of at the hidden button's layout slot.
-        const QPoint anchor = more->mapToGlobal(QPoint(0, more->height()));
-        QMetaObject::invokeMethod(button, "customContextMenuRequested",
-            Qt::DirectConnection, Q_ARG(QPoint, button->mapFromGlobal(anchor)));
-      });
-      QObject::connect(launch, &QPushButton::clicked, menu,
-          [&, menu, folder, name, popup_path] {
-        const QPoint anchor = rail->PopupAnchor(extensions_button, menu->width());
-        menu->close();
-        open_ext_popup(folder, name, popup_path, anchor);
-      });
-      auto* action = new QWidgetAction(menu);
-      action->setDefaultWidget(row);
-      menu->addAction(action);
+      if (!extension_buttons.value(folder, nullptr)) continue;
+      grancypher::ExtensionMenuEntry entry;
+      entry.folder = folder;
+      extension_tab_meta(folder, &entry.name, &entry.icon_path, &entry.version,
+                         &entry.popup_path);
+      entry.id = QString::fromStdString(
+          "extension:" +
+          extension_ids.value(folder, QDir(folder).dirName()).toStdString());
+      entry.pinned =
+          std::find(settings.hidden_tools.begin(), settings.hidden_tools.end(),
+                    entry.id.toStdString()) == settings.hidden_tools.end();
+      entry.enabled = extension_enabled(folder);
+      entries.push_back(std::move(entry));
     }
-    menu->addSeparator();
-    QObject::connect(menu->addAction(QString::fromUtf8("管理扩展程序")),
-        &QAction::triggered, menu, [&] { open_extension_manager(QString()); });
-    menu->popup(rail->PopupAnchor(extensions_button, menu->sizeHint().width(),
-                                  menu->sizeHint().height()));
+    grancypher::ExtensionMenuCallbacks callbacks;
+    callbacks.launch = [&](const grancypher::ExtensionMenuEntry& entry) {
+      const QPoint anchor =
+          rail->PopupAnchor(extensions_button,
+                            grancypher::ExtensionCollectionMenu::kWidth);
+      open_ext_popup(entry.folder, entry.name, entry.popup_path, anchor);
+    };
+    callbacks.pin_changed = [&](const grancypher::ExtensionMenuEntry& entry,
+                                bool pinned) {
+      const std::string id = entry.id.toStdString();
+      auto& hidden = settings.hidden_tools;
+      hidden.erase(std::remove(hidden.begin(), hidden.end(), id), hidden.end());
+      if (!pinned) hidden.push_back(id);
+      rail->ApplySettings(settings);
+      std::string error;
+      if (!grancypher::SaveSettings(base::FilePath(settings_path), settings,
+                                    &error))
+        LogApp("保存扩展固定状态失败: " + error);
+    };
+    callbacks.more = [&](const grancypher::ExtensionMenuEntry& entry,
+                         const QPoint& global_anchor) {
+      auto* button = extension_buttons.value(entry.folder, nullptr);
+      if (!button) return;
+      // The rail button may be hidden for an unpinned extension; pass the
+      // click position through its coordinate space so the menu opens next
+      // to this row instead of at the hidden button's layout slot.
+      QMetaObject::invokeMethod(button, "customContextMenuRequested",
+          Qt::DirectConnection,
+          Q_ARG(QPoint, button->mapFromGlobal(global_anchor)));
+    };
+    callbacks.manage = [&] { open_extension_manager(QString()); };
+    auto* popup = new grancypher::ExtensionCollectionMenu(
+        std::move(entries), std::move(callbacks), extensions_button);
+    popup->adjustSize();
+    popup->move(rail->PopupAnchor(extensions_button, popup->width(),
+                                  popup->height()));
+    popup->show();
+    popup->raise();
   });
 
   if (qEnvironmentVariableIsSet("GRANCYPHER_OPEN_EXTENSIONS_MENU"))
@@ -4026,7 +4110,7 @@ void ShellWindow::Build() {
           rail_bookmarks->HasContent());
     }
     rail->ApplySettings(settings);
-    window.setProperty("GrancypherSidebarResizeEdge", settings.sidebar_on_left ? -1 : 1);
+    window.SetSidebarResizeEdge(settings.sidebar_on_left ? -1 : 1);
     split->SetSidebarOnLeft(settings.sidebar_on_left);
     // 左右切换：QBoxLayout 里换一下插入位置就行，不用重建控件。
     //
@@ -5388,6 +5472,7 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
     return false;
   }
   LogApp("外壳窗口已创建: id=" + std::to_string(window_id));
+  window.InstallEdgeHitTest();
   // 从这一行起本窗口的上报只走自己的控制器，不再和别的窗口抢那一个全局
   // 观察者槽（原因见 BindShellWindow 的注释）。
   viewport->SetShellWindow(window_id);

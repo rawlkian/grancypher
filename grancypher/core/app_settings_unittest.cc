@@ -92,6 +92,41 @@ TEST_F(AppSettingsTest, TarouOpeningAndDockingSurviveSaveAndLoad) {
   EXPECT_EQ(123, *loaded->tarou_window_sizes.at("tarou-panel").x);
 }
 
+TEST_F(AppSettingsTest, ExtensionSidebarWidthsSurviveSaveAndLoad) {
+  AppSettings settings;
+  EXPECT_EQ(320, settings.tarou_sidebar_width);
+  EXPECT_EQ(320, settings.extension_sidebar_width);
+  settings.tarou_sidebar_width = 460;
+  settings.extension_sidebar_width = 380;
+  const auto path = Path("sidebar-widths.json");
+  std::string error;
+  ASSERT_TRUE(SaveSettings(path, settings, &error)) << error;
+  const auto loaded = LoadSettings(path, &error);
+  ASSERT_TRUE(loaded.has_value()) << error;
+  EXPECT_EQ(460, loaded->tarou_sidebar_width);
+  EXPECT_EQ(380, loaded->extension_sidebar_width);
+}
+
+TEST_F(AppSettingsTest, ExtensionsDeveloperModeDefaultsOnAndCanBeTurnedOff) {
+  const base::FilePath legacy = Path("legacy-dev-mode.json");
+  ASSERT_TRUE(base::WriteFile(
+      legacy, R"({"ExtensionsDeveloperMode": false, "WindowWidth": 640})"));
+  std::string error;
+  const auto migrated = LoadSettings(legacy, &error);
+  ASSERT_TRUE(migrated.has_value()) << error;
+  EXPECT_TRUE(migrated->extensions_developer_mode);
+  EXPECT_TRUE(migrated->extensions_developer_mode_initialized);
+
+  AppSettings settings = *migrated;
+  settings.extensions_developer_mode = false;
+  const base::FilePath saved = Path("saved-dev-mode.json");
+  ASSERT_TRUE(SaveSettings(saved, settings, &error)) << error;
+  const auto loaded = LoadSettings(saved, &error);
+  ASSERT_TRUE(loaded.has_value()) << error;
+  EXPECT_FALSE(loaded->extensions_developer_mode);
+  EXPECT_TRUE(loaded->extensions_developer_mode_initialized);
+}
+
 TEST_F(AppSettingsTest, LoadsLegacySettingsFile) {
   const base::FilePath path = Path("settings.json");
   ASSERT_TRUE(base::WriteFile(path, kLegacySettings));

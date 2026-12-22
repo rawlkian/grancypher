@@ -1,5 +1,6 @@
 // Copyright 2026 Grancypher. All rights reserved.
-// Native Chrome extensions WebUI hosted inside the shared shell frame.
+// chrome://extensions WebUI 只作为 developerPrivate 接口宿主，界面由注入的
+// Grancypher 风格管理页接管，嵌在共享外壳窗框里。
 
 #ifndef GRANCYPHER_HOST_EXTENSION_MANAGER_H_
 #define GRANCYPHER_HOST_EXTENSION_MANAGER_H_
@@ -63,10 +64,10 @@ class ExtensionManagerWindow : public ElaDialog {
                          QWidget* parent = nullptr);
   ~ExtensionManagerWindow() override;
 
-  // 重新读 manifest / 内核状态并重建卡片。窗口每次打开都会调一次。
+  // 重新读扩展状态并刷新页面（页面自带轮询，这里用于外部状态变化时立即推送）。
   void Reload();
 
-  // 直接打开某个扩展的详情页；|folder| 为空时回到卡片网格。
+  // 打开某个扩展的详情；|folder| 为空时回到列表默认选中项。
   void ShowExtension(const QString& folder);
 
  protected:
@@ -96,6 +97,7 @@ class ExtensionManagerWindow : public ElaDialog {
   QWidget* viewport_ = nullptr;
   int browser_ = 0;
   QString detail_folder_;
+  int focus_seq_ = 0;
   QString target_url_ = QStringLiteral("chrome://extensions/");
   // 几何记忆：构造时的 restore 不算用户操作，之后的 resize/move 才算。
   bool geometry_ready_ = false;

@@ -192,6 +192,8 @@ struct BrowserExtensionEntry {
   F(Double, TarouCardOpacity, tarou_card_opacity, 1.0)                \
   F(Bool, TarouFollowAlwaysOnTop, tarou_follow_always_on_top, true)   \
   F(Bool, TarouGroupWithMainWindow, tarou_group_with_main_window, true) \
+  F(Int, TarouSidebarWidth, tarou_sidebar_width, 320)                  \
+  F(Int, ExtensionSidebarWidth, extension_sidebar_width, 320)          \
   F(String, BossKey, boss_key, std::string())                         \
   F(String, BackKey, back_key, std::string())                         \
   F(String, ForwardKey, forward_key, std::string())                   \
@@ -223,7 +225,9 @@ struct BrowserExtensionEntry {
   F(Bool, PreferHighPerformanceGpu, prefer_high_performance_gpu, false) \
   F(String, GraphicsAdapterId, graphics_adapter_id, std::string())     \
   F(Bool, ChromeExtensionsEnabled, chrome_extensions_enabled, false)  \
-  F(Bool, ExtensionsDeveloperMode, extensions_developer_mode, false)  \
+  F(Bool, ExtensionsDeveloperMode, extensions_developer_mode, true)   \
+  F(Bool, ExtensionsDeveloperModeInitialized,                         \
+    extensions_developer_mode_initialized, false)                     \
   F(Bool, DeveloperMode, developer_mode, false)                       \
   F(Bool, SilentDebuggerExtensionApiEnabled,                          \
     silent_debugger_extension_api_enabled, true)                      \

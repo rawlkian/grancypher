@@ -331,6 +331,7 @@ HOST_SOURCES=(
   "${HOST_DIR}/extension_action_button.cc"
   "${HOST_DIR}/extension_host.cc"
   "${HOST_DIR}/extension_manager.cc"
+  "${HOST_DIR}/extension_menu.cc"
   "${HOST_DIR}/extension_badge.cc"
   "${HOST_DIR}/extension_view.cc"
   "${HOST_DIR}/extension_panel.cc"

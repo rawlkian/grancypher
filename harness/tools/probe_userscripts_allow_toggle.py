@@ -11,8 +11,8 @@
 这个探针把三件事一次量清：
 
   1. **开之前**：SW 里 `typeof chrome.userScripts` 是什么，菜单里那一行在不在；
-  2. **开得了吗**：外壳的扩展管理页（原生 chrome://extensions）上那个
-     `#allow-user-scripts` 开关点了以后，`developerPrivate` 的
+  2. **开得了吗**：外壳的 Grancypher 扩展管理页上那个
+     `#grancypherAllowUserScripts` 开关点了以后，`developerPrivate` 的
      `userScriptsAccess.isActive` 会不会真的翻过来；
   3. **开之后**：绑定要不要重开后台才认得到（只翻开关等 15 秒，不动后台），
      `chrome.userScripts` 在不在，再把弹窗重载一次（等于用户关掉再点开），
@@ -187,23 +187,27 @@ def main():
             assert BANNER in before_menu, \
                 f"菜单里没有那一行横幅，这一轮的对照组不成立：{before_menu[:200]}"
 
-            # 2) 点详情页上的开关。
-            evaluate(cdp, manager,
-                     "location.href='chrome://extensions/?id=" + ext_id + "'")
-            detail_root = ("document.querySelector('extensions-manager').shadowRoot"
-                           ".querySelector('extensions-detail-view').shadowRoot")
-            toggle = (detail_root + ".querySelector('#allow-user-scripts')"
-                      ".shadowRoot.querySelector('cr-toggle')")
+            # 2) 点 Grancypher 扩展管理页详情里的「允许用户脚本」开关。
+            item_selector = (f"#grancypher-ext-manager .gcm-item[data-id=\"{ext_id}\"]")
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
-                if evaluate(cdp, manager, f"{toggle} ? 'yes' : 'no'") == "yes":
+                if evaluate(cdp, manager, f"!!document.querySelector('{item_selector}')") is True:
                     break
                 time.sleep(0.4)
             else:
-                raise TimeoutError("详情页里等不到 #allow-user-scripts")
+                raise TimeoutError("扩展管理页里等不到目标扩展列表项")
+            evaluate(cdp, manager, f"document.querySelector('{item_selector}').click()")
+            toggle = "#grancypherAllowUserScripts"
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if evaluate(cdp, manager, f"!!document.querySelector('{toggle}')") is True:
+                    break
+                time.sleep(0.4)
+            else:
+                raise TimeoutError("详情页里等不到 #grancypherAllowUserScripts")
             print("详情页上开关当前 checked =",
-                  evaluate(cdp, manager, f"{toggle}.checked"))
-            evaluate(cdp, manager, f"{toggle}.click()")
+                  evaluate(cdp, manager, f"document.querySelector('{toggle}').checked"))
+            evaluate(cdp, manager, f"document.querySelector('{toggle}').click()")
             for _ in range(40):
                 item = info() or {}
                 if (item.get("userScriptsAccess") or {}).get("isActive"):

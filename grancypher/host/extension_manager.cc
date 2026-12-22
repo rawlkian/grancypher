@@ -131,19 +131,14 @@ void ExtensionManagerWindow::paintEvent(QPaintEvent* event) {
   QDialog::paintEvent(event);
 }
 void ExtensionManagerWindow::Reload() {
-  // Native WebUI observes developerPrivate.onItemStateChanged itself.
-  if (!detail_folder_.isEmpty()) ShowExtension(detail_folder_);
+  // 重新执行注入页脚本，让它立刻再拉一次 developerPrivate 状态。
+  ApplyTheme();
 }
 void ExtensionManagerWindow::ShowExtension(const QString& folder) {
   detail_folder_ = folder;
-  QString id;
-  // Both store and unpacked extensions resolve through the live registry.
-  if (!folder.isEmpty() && resolver_) id = resolver_(folder);
-  QString next = QStringLiteral("chrome://extensions/");
-  if (!id.isEmpty()) next += QStringLiteral("?id=") + id;
-  if (next == target_url_) return;
-  target_url_ = next;
-  if (browser_) NavigateAuxBrowser(browser_, target_url_.toStdString());
+  ++focus_seq_;
+  // 不再跳 URL（不刷新 WebUI），把要选中的扩展随主题脚本一起推给页面。
+  ApplyTheme();
 }
 void ExtensionManagerWindow::showEvent(QShowEvent* event) {
   ElaDialog::showEvent(event);
@@ -268,13 +263,26 @@ void ExtensionManagerWindow::EnsureBrowser() {
       return;
     }
     const std::string prefix = "__grancypher_pin__";
-    if (!guard || message.rfind(prefix, 0) != 0) return;
-    const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(message.substr(prefix.size()))).object();
-    const QString id = object.value(QStringLiteral("id")).toString();
-    if (id.isEmpty() || !object.value(QStringLiteral("pinned")).isBool()) return;
-    const bool pinned = object.value(QStringLiteral("pinned")).toBool();
-    QMetaObject::invokeMethod(guard.data(), [guard, id, pinned] {
-      if (guard && guard->pin_changed_) guard->pin_changed_(id, pinned);
+    if (message.rfind(prefix, 0) == 0) {
+      const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(message.substr(prefix.size()))).object();
+      const QString id = object.value(QStringLiteral("id")).toString();
+      if (id.isEmpty() || !object.value(QStringLiteral("pinned")).isBool()) return;
+      const bool pinned = object.value(QStringLiteral("pinned")).toBool();
+      QMetaObject::invokeMethod(guard.data(), [guard, id, pinned] {
+        if (guard && guard->pin_changed_) guard->pin_changed_(id, pinned);
+      }, Qt::QueuedConnection);
+      return;
+    }
+    const std::string dev_prefix = "__grancypher_dev_mode__";
+    if (!guard || message.rfind(dev_prefix, 0) != 0) return;
+    const std::string value = message.substr(dev_prefix.size());
+    const bool enabled = value == "1" || value == "true";
+    QMetaObject::invokeMethod(guard.data(), [guard, enabled] {
+      if (!guard || !guard->settings_) return;
+      guard->settings_->extensions_developer_mode = enabled;
+      guard->settings_->extensions_developer_mode_initialized = true;
+      if (guard->save_settings_ && !guard->save_settings_(nullptr))
+        LogApp("扩展管理窗口：开发者模式写入配置失败");
     }, Qt::QueuedConnection);
   });
   ApplyTheme();
@@ -304,9 +312,22 @@ void ExtensionManagerWindow::ApplyTheme() {
   theme["card"] = ui::Role(ElaThemeType::BasicBase).name();
   theme["text"] = ui::Role(ElaThemeType::BasicText).name();
   theme["secondary"] = ui::Role(ElaThemeType::BasicTextNoFocus).name();
+  theme["details"] = ui::Role(ElaThemeType::BasicDetailsText).name();
   theme["border"] = ui::Role(ElaThemeType::BasicBorder).name();
+  theme["line"] = ui::Role(ElaThemeType::BasicBaseLine).name();
+  theme["hover"] = ui::Role(ElaThemeType::BasicHover).name();
+  theme["deep"] = ui::Role(ElaThemeType::BasicBaseDeep).name();
   theme["accent"] = ui::Role(ElaThemeType::PrimaryNormal).name();
+  theme["danger"] = ui::Role(ElaThemeType::StatusDanger).name();
   theme["dark"] = ui::Dark();
+  theme["developer_mode"] =
+      settings_ ? settings_->extensions_developer_mode : true;
+  theme["focus_seq"] = focus_seq_;
+  theme["focus_folder"] = detail_folder_;
+  QString focus_id;
+  if (!detail_folder_.isEmpty() && resolver_)
+    focus_id = resolver_(detail_folder_);
+  theme["focus_id"] = focus_id;
   theme["logo"] = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(image.toBase64());
   QString script = QString::fromUtf8(kExtensionManagerSkin);
   script.replace(QStringLiteral("__GRANCYPHER_THEME__"),

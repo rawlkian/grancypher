@@ -106,6 +106,8 @@ protected:
         line.setLineWidth(width());
         shaped.endLayout();
         QRectF ink;
+        QRectF bodyInk;
+        const qreal baseline = line.y() + line.ascent();
         for (const auto& run : shaped.glyphRuns())
         {
             const auto glyphs = run.glyphIndexes();
@@ -113,13 +115,22 @@ protected:
             const QRawFont raw = run.rawFont();
             for (int i = 0; i < glyphs.size(); ++i)
             {
-                const QRectF bounds = raw.pathForGlyph(glyphs[i]).boundingRect();
-                if (!bounds.isEmpty()) ink = ink.united(bounds.translated(positions[i]));
+                QRectF bounds = raw.pathForGlyph(glyphs[i]).boundingRect();
+                if (bounds.isEmpty()) continue;
+                bounds.translate(positions[i]);
+                ink = ink.united(bounds);
+                // 下伸部（p、y）视觉分量很轻，按完整墨迹框居中会把字母主体
+                // 顶到标题栏中线以上；垂直居中只看基线以上的字面框。
+                if (bounds.top() < baseline)
+                {
+                    bounds.setBottom(qMin(bounds.bottom(), baseline));
+                    bodyInk = bodyInk.united(bounds);
+                }
             }
         }
         if (!ink.isEmpty())
             shaped.draw(&painter, QPointF(center - ink.center().x(),
-                height() / 2.0 - ink.center().y()));
+                height() / 2.0 - bodyInk.center().y()));
     }
 };
 

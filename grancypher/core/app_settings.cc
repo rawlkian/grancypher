@@ -509,6 +509,13 @@ AppSettings ParseSettingsDict(const base::Value::Dict& d) {
 #undef GC_LOAD_SCALAR
 #undef GC_LOAD_ENUM
 
+  // 旧版没有扩展管理里的开发者模式开关，但保存时会把默认的 false 一起写进
+  // settings.json。升级后首次加载统一打开一次，之后用户关掉能按原值存住。
+  if (!s.extensions_developer_mode_initialized) {
+    s.extensions_developer_mode = true;
+    s.extensions_developer_mode_initialized = true;
+  }
+
   if (const base::Value::List* list = d.FindList("SidebarSectionOrder")) {
     std::vector<SidebarSection> order;
     for (const base::Value& v : *list) {

@@ -1,7 +1,7 @@
-"""Extension manager: Chrome-like card grid and detail page.
+"""Extension manager: Grancypher-style list and detail page.
 
-Starts the host twice (grid / details) with the debug hook that opens the
-manager, checks the fixed 1040x700 window, and captures both pages.
+Starts the host twice (default selection / details) with the debug hook that
+opens the manager, checks the 1040x700 window, and captures both pages.
 
 Usage: python harness/tools/probe_extension_manager.py [--binary path]
 """

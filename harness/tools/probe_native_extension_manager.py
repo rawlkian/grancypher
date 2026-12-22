@@ -1,4 +1,4 @@
-"""Verify native extension grants, live enable/disable, and embedded store links."""
+"""Verify custom extension manager grants, developer mode, live enable/disable, and embedded store links."""
 import json
 import os
 from pathlib import Path
@@ -46,29 +46,35 @@ def main():
                     return json.loads(value) if isinstance(value, str) else None
                 item = wait_for(info)
                 extension_id = item['id']
-                evaluate(cdp, session, "location.href='chrome://extensions/?id=" + extension_id + "'")
                 wait_for(lambda: evaluate(cdp, session,
-                    "!!document.querySelector('extensions-manager')?.shadowRoot?.querySelector('extensions-toolbar')?.shadowRoot?.querySelector('#grancypherChromeStore')"))
-                toolbar = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot"
-                assert evaluate(cdp, session, toolbar + ".querySelector('#grancypherChromeStore').getBoundingClientRect().height > 0"), 'store toolbar hidden'
-                assert evaluate(cdp, session, toolbar + ".querySelector('cr-toolbar').querySelector('[data-grancypher-logo]').naturalWidth > 0"), 'brand logo missing'
-                sidebar = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-sidebar').shadowRoot"
-                assert evaluate(cdp, session, "getComputedStyle(" + sidebar + ".querySelector('#moreExtensions')).display === 'none'"), 'store promo visible'
-                root = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-detail-view').shadowRoot"
-                wait_for(lambda: evaluate(cdp, session, root + ".querySelector('#allow-user-scripts') !== null"))
+                    "!!document.querySelector('#grancypher-ext-manager')"))
+                page = "document.querySelector('#grancypher-ext-manager')"
+                wait_for(lambda: evaluate(cdp, session,
+                    page + ".querySelector('#grancypherChromeStore')?.getBoundingClientRect().height > 0"), what='custom store toolbar')
+                assert evaluate(cdp, session, page + ".querySelector('[data-grancypher-logo]').naturalWidth > 0"), 'brand logo missing'
+                assert evaluate(cdp, session,
+                    "getComputedStyle(document.querySelector('extensions-manager')).display === 'none'"), 'native page visible behind custom manager'
+                # Developer mode defaults on for a fresh profile (including migrated legacy ones).
+                assert evaluate(cdp, session, page + ".querySelector('#grancypherDevMode').checked"), 'developer mode not on by default'
+                wait_for(lambda: evaluate(cdp, session,
+                    "new Promise(r=>chrome.developerPrivate.getProfileConfiguration(c=>r(String(!!(c&&c.inDeveloperMode)))))") == 'true',
+                    what='profile developer mode defaults on')
+                wait_for(lambda: evaluate(cdp, session,
+                    page + ".querySelector('#grancypherAllowUserScripts') !== null"), what='detail view rendered')
                 wait_for(lambda: info().get('pinnedToToolbar') is True, what='sidebar pin reflected by native backend')
-                wait_for(lambda: evaluate(cdp, session, root + '.__grancypherPinListener === true'), what='native pin bridge ready')
-                pin = root + ".querySelector('#pin-to-toolbar').shadowRoot.querySelector('cr-toggle')"
+                wait_for(lambda: evaluate(cdp, session,
+                    page + ".querySelector('#grancypherPin')?.checked === true"), what='pin switch synced')
+                pin = page + ".querySelector('#grancypherPin')"
                 evaluate(cdp, session, pin + '.click()')
                 wait_for(lambda: 'extension:' + extension_id in json.loads((profile/'settings.json').read_text(encoding='utf-8')).get('HiddenTools', []), what='native unpin hides sidebar icon')
                 wait_for(lambda: info().get('pinnedToToolbar') is False)
                 evaluate(cdp, session, pin + '.click()')
                 wait_for(lambda: 'extension:' + extension_id not in json.loads((profile/'settings.json').read_text(encoding='utf-8')).get('HiddenTools', []), what='native pin restores sidebar icon')
                 wait_for(lambda: info().get('pinnedToToolbar') is True)
-                evaluate(cdp, session, root + ".querySelector('#allow-user-scripts').shadowRoot.querySelector('cr-toggle').click()")
+                evaluate(cdp, session, page + ".querySelector('#grancypherAllowUserScripts').click()")
                 wait_for(lambda: info().get('userScriptsAccess', {}).get('isActive'))
                 file_before = info().get('fileAccess', {}).get('isActive')
-                evaluate(cdp, session, root + ".querySelector('#allow-on-file-urls').shadowRoot.querySelector('cr-toggle').click()")
+                evaluate(cdp, session, page + ".querySelector('#grancypherAllowFileUrls').click()")
                 wait_for(lambda: info().get('fileAccess', {}).get('isActive') != file_before)
                 # The native API applies immediately; sidebar settings follow the registry.
                 evaluate(cdp, session, "chrome.management.setEnabled('" + extension_id + "', false)")
@@ -77,9 +83,22 @@ def main():
                 evaluate(cdp, session, "chrome.management.setEnabled('" + extension_id + "', true)")
                 wait_for(lambda: info().get('state') == 'ENABLED')
                 wait_for(lambda: str(extension).replace('\\','/') not in [f.replace('\\','/') for f in json.loads((profile/'settings.json').read_text(encoding='utf-8')).get('DisabledExtensionFolders',[])])
-                evaluate(cdp, session, "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot.querySelector('#grancypherChromeStore').click()")
+                # Developer mode toggle round-trips to settings.json and the native profile config.
+                dev = page + ".querySelector('#grancypherDevMode')"
+                evaluate(cdp, session, dev + ".click()")
+                wait_for(lambda: json.loads((profile/'settings.json').read_text(encoding='utf-8')).get('ExtensionsDeveloperMode') is False, what='developer mode saved off')
+                wait_for(lambda: evaluate(cdp, session,
+                    "new Promise(r=>chrome.developerPrivate.getProfileConfiguration(c=>r(String(!!(c&&c.inDeveloperMode)))))") == 'false',
+                    what='native developer mode off')
+                assert evaluate(cdp, session, page + ".querySelector('#grancypherLoadUnpacked').hidden") is True, 'load unpacked still visible'
+                evaluate(cdp, session, dev + ".click()")
+                wait_for(lambda: json.loads((profile/'settings.json').read_text(encoding='utf-8')).get('ExtensionsDeveloperMode') is True, what='developer mode saved on')
+                wait_for(lambda: evaluate(cdp, session,
+                    "new Promise(r=>chrome.developerPrivate.getProfileConfiguration(c=>r(String(!!(c&&c.inDeveloperMode)))))") == 'true',
+                    what='native developer mode on')
+                evaluate(cdp, session, page + ".querySelector('#grancypherChromeStore').click()")
                 wait_for(lambda: '（宿主窗口）' in log())
-            print('PASS: bidirectional pin sync, user scripts and file URL grants, live enable/disable, store opens in shell window')
+            print('PASS: custom Grancypher manager, default developer mode, bidirectional pin sync, user scripts and file URL grants, live enable/disable, store opens in shell window')
         finally:
             if process.poll() is None: close_window(process.pid)
             try: assert process.wait(timeout=20) == 0

@@ -61,14 +61,12 @@ std::shared_ptr<const std::string> ResourceMemoryCache::Get(
     return nullptr;
   }
   if (entry.protected_segment) {
-    protected_.erase(entry.node);
+    protected_.splice(protected_.begin(), protected_, entry.node);
   } else {
-    probation_.erase(entry.node);
+    protected_.splice(protected_.begin(), probation_, entry.node);
     entry.protected_segment = true;
     protected_bytes_ += static_cast<int64_t>(entry.bytes->size());
   }
-  protected_.push_front(key);
-  entry.node = protected_.begin();
   DemoteProtectedLocked();
   if (count_hit) {
     ++hits_;

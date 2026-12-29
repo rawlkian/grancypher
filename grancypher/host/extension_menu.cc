@@ -140,6 +140,54 @@ class ExtensionMenuDivider : public QWidget {
   }
 };
 
+class ExtensionMorePanel : public QWidget {
+ public:
+  explicit ExtensionMorePanel(QWidget* parent) : QWidget(parent) {
+    setObjectName(QStringLiteral("ExtensionMenuMorePanel"));
+    setFixedWidth(176);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(6, 10, 6, 6);
+    layout->setSpacing(2);
+    open_folder_ = MakeAction(QStringLiteral("ExtensionMenuMoreOpenFolder"),
+                              QString::fromUtf8("打开扩展文件夹"));
+    manage_ = MakeAction(QStringLiteral("ExtensionMenuMoreManage"),
+                         QString::fromUtf8("管理扩展程序…"));
+    layout->addWidget(open_folder_);
+    layout->addWidget(manage_);
+  }
+
+  QPushButton* open_folder() const { return open_folder_; }
+  QPushButton* manage() const { return manage_; }
+
+ protected:
+  void paintEvent(QPaintEvent* event) override {
+    Q_UNUSED(event);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 4.5, -0.5, -0.5);
+    QPainterPath path;
+    path.addRoundedRect(bounds, 9, 9);
+    painter.fillPath(path, ui::Role(ElaThemeType::PopupBase).lighter(102));
+    painter.setPen(QPen(ui::Role(ElaThemeType::PopupBorder), 1));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
+  }
+
+ private:
+  QPushButton* MakeAction(const QString& object_name, const QString& text) {
+    auto* button = new QPushButton(text, this);
+    button->setObjectName(object_name);
+    button->setFont(UiFont(12));
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFocusPolicy(Qt::StrongFocus);
+    button->setFixedHeight(32);
+    return button;
+  }
+
+  QPushButton* open_folder_ = nullptr;
+  QPushButton* manage_ = nullptr;
+};
+
 QString RowSubtitle(const ExtensionMenuEntry& entry) {
   QStringList parts;
   if (!entry.version.isEmpty()) parts << QStringLiteral("v") + entry.version;
@@ -152,8 +200,11 @@ QString RowSubtitle(const ExtensionMenuEntry& entry) {
 class ExtensionMenuRow : public QWidget {
  public:
   ExtensionMenuRow(const ExtensionMenuEntry& entry,
-                   ExtensionMenuCallbacks callbacks, QWidget* parent)
-      : QWidget(parent), entry_(entry), callbacks_(std::move(callbacks)) {
+                   ExtensionMenuCallbacks callbacks,
+                   std::function<void(ExtensionMenuRow*)> on_more,
+                   QWidget* parent)
+      : QWidget(parent), entry_(entry), callbacks_(std::move(callbacks)),
+        on_more_(std::move(on_more)) {
     setFixedHeight(48);
     auto* outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -226,11 +277,15 @@ class ExtensionMenuRow : public QWidget {
       if (callbacks.pin_changed) callbacks.pin_changed(entry_, checked);
     });
     QObject::connect(more_, &QAbstractButton::clicked, this, [this] {
-      const QPoint anchor = more_->mapToGlobal(QPoint(0, more_->height()));
-      auto callbacks = callbacks_;
-      if (QWidget* popup = window()) popup->close();
-      if (callbacks.more) callbacks.more(entry_, anchor);
+      if (on_more_) on_more_(this);
     });
+  }
+
+  const ExtensionMenuEntry& entry() const { return entry_; }
+  QWidget* more_button() const { return more_; }
+  void SetMoreSelected(bool selected) {
+    more_selected_ = selected;
+    ApplyTheme();
   }
 
   void ApplyTheme() {
@@ -242,7 +297,11 @@ class ExtensionMenuRow : public QWidget {
     StyleIconButton(pin_, entry_.pinned ? accent : muted,
                     entry_.pinned ? accent : text, hover_bg);
     pin_->setIsSelected(entry_.pinned);
-    StyleIconButton(more_, muted, text, hover_bg);
+    StyleIconButton(more_, more_selected_ ? accent : muted,
+                    more_selected_ ? accent : text,
+                    more_selected_ ? WithAlpha(accent, ui::Dark() ? 54 : 30)
+                                   : hover_bg);
+    more_->setIsSelected(more_selected_);
     update();
     icon_->update();
   }
@@ -257,18 +316,20 @@ class ExtensionMenuRow : public QWidget {
 
   ExtensionMenuEntry entry_;
   ExtensionMenuCallbacks callbacks_;
+  std::function<void(ExtensionMenuRow*)> on_more_;
   QPushButton* launch_ = nullptr;
   QLabel* name_label_ = nullptr;
   QLabel* sub_label_ = nullptr;
   ExtensionMenuIcon* icon_ = nullptr;
   ElaIconButton* pin_ = nullptr;
   ElaIconButton* more_ = nullptr;
+  bool more_selected_ = false;
 };
 
 ExtensionCollectionMenu::ExtensionCollectionMenu(
     std::vector<ExtensionMenuEntry> entries,
     ExtensionMenuCallbacks callbacks, QWidget* parent)
-    : QWidget(parent) {
+    : QWidget(parent), callbacks_(std::move(callbacks)) {
   setWindowFlags(Qt::Popup | Qt::FramelessWindowHint |
                  Qt::NoDropShadowWindowHint);
   setAttribute(Qt::WA_TranslucentBackground);
@@ -277,9 +338,9 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
   setObjectName(QStringLiteral("ExtensionCollectionMenu"));
   setFixedWidth(kWidth);
 
-  auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(12, 10, 12, 10);
-  root->setSpacing(0);
+  root_layout_ = new QVBoxLayout(this);
+  root_layout_->setContentsMargins(12, 10, 12, 10);
+  root_layout_->setSpacing(0);
 
   auto* section = new QWidget(this);
   section->setFixedHeight(26);
@@ -306,8 +367,8 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
   close->setToolTip(QString::fromUtf8("关闭"));
   QObject::connect(close, &QAbstractButton::clicked, this, &QWidget::close);
   section_layout->addWidget(close, 0, Qt::AlignVCenter);
-  root->addWidget(section);
-  root->addSpacing(4);
+  root_layout_->addWidget(section);
+  root_layout_->addSpacing(4);
 
   if (entries.empty()) {
     auto* empty = new QWidget(this);
@@ -324,36 +385,62 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
     empty_sub->setAlignment(Qt::AlignCenter);
     empty_layout->addWidget(empty_title);
     empty_layout->addWidget(empty_sub);
-    root->addWidget(empty);
+    root_layout_->addWidget(empty);
   } else {
     rows_.reserve(entries.size());
     for (const ExtensionMenuEntry& entry : entries) {
-      auto* row = new ExtensionMenuRow(entry, callbacks, this);
+      auto* row = new ExtensionMenuRow(
+          entry, callbacks_,
+          [this](ExtensionMenuRow* target) { ToggleMore(target); }, this);
       rows_.push_back(row);
-      root->addWidget(row);
+      root_layout_->addWidget(row);
     }
   }
 
-  root->addSpacing(8);
-  root->addWidget(new ExtensionMenuDivider(this));
-  root->addSpacing(8);
+  root_layout_->addSpacing(8);
+  root_layout_->addWidget(new ExtensionMenuDivider(this));
+  root_layout_->addSpacing(8);
   auto* manage = new QPushButton(QString::fromUtf8("管理扩展程序"), this);
   manage->setObjectName(QStringLiteral("ExtensionMenuManage"));
   manage->setFont(UiFont(13, QFont::DemiBold));
   manage->setCursor(Qt::PointingHandCursor);
   manage->setFocusPolicy(Qt::StrongFocus);
   manage->setFixedHeight(34);
-  QObject::connect(manage, &QPushButton::clicked, this, [this, callbacks] {
+  QObject::connect(manage, &QPushButton::clicked, this, [this] {
+    auto callbacks = callbacks_;
     this->close();
     if (callbacks.manage) callbacks.manage();
   });
-  root->addWidget(manage);
+  root_layout_->addWidget(manage);
+
+  auto* more_panel = new ExtensionMorePanel(this);
+  more_panel_ = more_panel;
+  more_open_folder_ = more_panel->open_folder();
+  more_manage_ = more_panel->manage();
+  more_panel_->hide();
+  auto activate_more = [this](bool manage_extension) {
+    if (more_row_ == nullptr) return;
+    auto callbacks = callbacks_;
+    const ExtensionMenuEntry entry = more_row_->entry();
+    HideMore(false);
+    this->close();
+    if (manage_extension) {
+      if (callbacks.manage_extension) callbacks.manage_extension(entry);
+    } else if (callbacks.open_folder) {
+      callbacks.open_folder(entry);
+    }
+  };
+  QObject::connect(more_open_folder_, &QPushButton::clicked, this,
+                   [activate_more] { activate_more(false); });
+  QObject::connect(more_manage_, &QPushButton::clicked, this,
+                   [activate_more] { activate_more(true); });
 
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, this,
                    [this](ElaThemeType::ThemeMode) { ApplyTheme(); });
   ui::AttachAccentChangedHook(this, [this] { ApplyTheme(); });
   ApplyTheme();
   adjustSize();
+  base_height_ = height();
 }
 
 void ExtensionCollectionMenu::ApplyTheme() {
@@ -390,7 +477,17 @@ void ExtensionCollectionMenu::ApplyTheme() {
           "border: 1px solid transparent; border-radius: 8px; padding: 0 12px; }"
           "QPushButton#ExtensionMenuManage:hover { background: %10; }"
           "QPushButton#ExtensionMenuManage:pressed { background: %11; }"
-          "QPushButton#ExtensionMenuManage:focus { outline: none; }")
+          "QPushButton#ExtensionMenuManage:focus { outline: none; }"
+          "QPushButton#ExtensionMenuMoreOpenFolder, "
+          "QPushButton#ExtensionMenuMoreManage { background: transparent; "
+          "border: 0; border-radius: 6px; color: %4; text-align: left; "
+          "padding: 0 9px; }"
+          "QPushButton#ExtensionMenuMoreOpenFolder:hover, "
+          "QPushButton#ExtensionMenuMoreManage:hover { background: %1; }"
+          "QPushButton#ExtensionMenuMoreOpenFolder:pressed, "
+          "QPushButton#ExtensionMenuMoreManage:pressed { background: %3; }"
+          "QPushButton#ExtensionMenuMoreOpenFolder:focus, "
+          "QPushButton#ExtensionMenuMoreManage:focus { outline: none; }")
           .arg(hover.name(QColor::HexArgb),
                selected_border.name(QColor::HexArgb),
                pressed.name(QColor::HexArgb), text.name(),
@@ -406,7 +503,41 @@ void ExtensionCollectionMenu::ApplyTheme() {
   for (ExtensionMenuRow* row : rows_) {
     if (row != nullptr) row->ApplyTheme();
   }
+  if (more_panel_ != nullptr) more_panel_->update();
   update();
+}
+
+void ExtensionCollectionMenu::ToggleMore(ExtensionMenuRow* row) {
+  if (row == nullptr) return;
+  if (more_row_ == row) {
+    HideMore(true);
+    return;
+  }
+  HideMore(false);
+  more_row_ = row;
+  row->SetMoreSelected(true);
+  const int row_index = root_layout_->indexOf(row);
+  if (row_index >= 0) {
+    root_layout_->insertWidget(row_index + 1, more_panel_, 0,
+                               Qt::AlignRight | Qt::AlignTop);
+  }
+  more_panel_->show();
+  more_panel_->raise();
+  root_layout_->activate();
+  resize(kWidth, root_layout_->sizeHint().height());
+  if (callbacks_.relayout) callbacks_.relayout(this, width(), height());
+}
+
+void ExtensionCollectionMenu::HideMore(bool notify_layout) {
+  if (more_row_ == nullptr) return;
+  more_row_->SetMoreSelected(false);
+  more_row_ = nullptr;
+  root_layout_->removeWidget(more_panel_);
+  more_panel_->hide();
+  if (!notify_layout) return;
+  root_layout_->activate();
+  resize(kWidth, base_height_);
+  if (callbacks_.relayout) callbacks_.relayout(this, width(), height());
 }
 
 void ExtensionCollectionMenu::paintEvent(QPaintEvent* event) {
@@ -437,7 +568,11 @@ void ExtensionCollectionMenu::paintEvent(QPaintEvent* event) {
 
 void ExtensionCollectionMenu::keyPressEvent(QKeyEvent* event) {
   if (event->key() == Qt::Key_Escape) {
-    close();
+    if (more_row_ != nullptr) {
+      HideMore(true);
+    } else {
+      close();
+    }
     event->accept();
     return;
   }

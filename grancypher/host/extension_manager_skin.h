@@ -118,9 +118,11 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
       root: null, el: {}, items: [], loaded: false, selectedId: '', search: '',
       devMode: true, theme: null, profile: null, pendingFocus: null,
       seenFocusSeq: 0, lastItemsJson: '', refreshTimer: 0, toastTimer: 0,
-      modal: null, timer: 0, scheduleRefresh: () => {}
+      modal: null, timer: 0, scheduleRefresh: () => {},
+      readyNotified: false
     };
   }
+  if (first) G.readyNotified = false;
   G.theme = theme;
   if (first || prevThemeDev === undefined) {
     G.devMode = theme.developer_mode !== false;
@@ -1292,13 +1294,14 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
           el('span', { class: 'gcm-pill' + (enabled ? '' : ' disabled') },
             el('span', { class: 'dot' }),
             enabled ? '已启用' : '已停用'
-          ),
-          item.location === 'UNPACKED' ? el('span', { class: 'gcm-pill neutral', text: '已解压' }) : null
+          )
         ),
         el('div', { class: 'gcm-hero-meta' },
           el('span', { text: '版本 ' + (item.version || '—') }),
-          el('span', { class: 'sep', text: '•' }),
-          el('span', { text: locationLabel(item.location) }),
+          item.location !== 'UNPACKED' ? [
+            el('span', { class: 'sep', text: '•' }),
+            el('span', { text: locationLabel(item.location) })
+          ] : null,
           item.userMayModify === false ? [
             el('span', { class: 'sep', text: '•' }),
             el('span', { text: '不可修改' })
@@ -1388,6 +1391,10 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
       G.lastItemsJson = serialized;
       renderList();
       renderDetail();
+      if (!G.readyNotified) {
+        G.readyNotified = true;
+        console.info('__grancypher_ext_ready__');
+      }
     });
   };
 

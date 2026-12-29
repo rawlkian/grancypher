@@ -70,6 +70,9 @@ class ExtensionManagerWindow : public ElaDialog {
   // 打开某个扩展的详情；|folder| 为空时回到列表默认选中项。
   void ShowExtension(const QString& folder);
 
+  // 等注入的管理页完成首帧渲染后再显示窗口，避免先闪出原生 chrome://extensions。
+  void ShowWhenReady();
+
  protected:
   void paintEvent(QPaintEvent* event) override;
   void showEvent(QShowEvent* event) override;
@@ -80,6 +83,9 @@ class ExtensionManagerWindow : public ElaDialog {
 
  private:
   void EnsureBrowser();
+  void Reveal();
+  void ShowLoadError();
+  void CloseBrowser();
   void SyncBrowserBounds();
   // CEF 的页面子窗口铺满内容区，把边框的命中测试吃掉了；给内容区和它下面的
   // 子窗口装一条「边缘让路」的子类化，边框才拖得动。
@@ -95,13 +101,18 @@ class ExtensionManagerWindow : public ElaDialog {
   std::function<bool(QString*)> save_settings_;
   QByteArray pinned_state_;
   QWidget* viewport_ = nullptr;
+  QLabel* load_error_ = nullptr;
   int browser_ = 0;
+  int browser_generation_ = 0;
   QString detail_folder_;
   int focus_seq_ = 0;
   QString target_url_ = QStringLiteral("chrome://extensions/");
   // 几何记忆：构造时的 restore 不算用户操作，之后的 resize/move 才算。
   bool geometry_ready_ = false;
   bool geometry_dirty_ = false;
+  bool page_ready_ = false;
+  bool pending_show_ = false;
+  int show_generation_ = 0;
 };
 
 }  // namespace grancypher

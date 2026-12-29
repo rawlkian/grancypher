@@ -19,7 +19,9 @@
 
 class QKeyEvent;
 class QPaintEvent;
+class QPushButton;
 class QShowEvent;
+class QVBoxLayout;
 
 namespace grancypher {
 
@@ -37,8 +39,10 @@ struct ExtensionMenuEntry {
 struct ExtensionMenuCallbacks {
   std::function<void(const ExtensionMenuEntry&)> launch;
   std::function<void(const ExtensionMenuEntry&, bool pinned)> pin_changed;
-  std::function<void(const ExtensionMenuEntry&, const QPoint& global_anchor)> more;
+  std::function<void(const ExtensionMenuEntry&)> open_folder;
+  std::function<void(const ExtensionMenuEntry&)> manage_extension;
   std::function<void()> manage;
+  std::function<void(QWidget*, int width, int height)> relayout;
 };
 
 class ExtensionMenuRow;
@@ -58,8 +62,17 @@ class ExtensionCollectionMenu : public QWidget {
 
  private:
   void ApplyTheme();
+  void ToggleMore(ExtensionMenuRow* row);
+  void HideMore(bool notify_layout);
 
+  QVBoxLayout* root_layout_ = nullptr;
+  QWidget* more_panel_ = nullptr;
+  QPushButton* more_open_folder_ = nullptr;
+  QPushButton* more_manage_ = nullptr;
+  ExtensionMenuRow* more_row_ = nullptr;
+  ExtensionMenuCallbacks callbacks_;
   std::vector<ExtensionMenuRow*> rows_;
+  int base_height_ = 0;
 };
 
 }  // namespace grancypher

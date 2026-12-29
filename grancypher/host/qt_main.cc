@@ -2460,6 +2460,7 @@ struct ShellWindow {
   std::function<void()> toggle_window_visibility;
   std::function<void()> clear_boss_hotkeys;
   std::function<void(const QString&)> open_extension_manager;
+  std::optional<QString> pending_extension_manager;
   std::function<void()> restart_badge_watcher;
   std::function<void(const QString&)> add_extension_button;
   std::function<void(const QString&)> remove_extension_button;
@@ -3844,6 +3845,11 @@ void ShellWindow::Build() {
   // 扩展管理窗口（取代设置里的「扩展」页）。懒创建；关闭只是隐藏，
   // 再打开时 Reload 一次。
   open_extension_manager = [&](const QString& folder) {
+    if (closing) return;
+    if (window_id == 0) {
+      pending_extension_manager = folder;
+      return;
+    }
     if (extension_manager == nullptr) {
       grancypher::ExtensionManagerCallbacks callbacks;
       // 内核分配的 id 是异步来的：每次窗口刷新时顺手回填一次。
@@ -3926,24 +3932,8 @@ void ShellWindow::Build() {
     if (!folder.isEmpty()) {
       extension_manager->ShowExtension(folder);
     }
-    extension_manager->show();
-    extension_manager->raise();
-    extension_manager->activateWindow();
+    extension_manager->ShowWhenReady();
   };
-
-  if (qEnvironmentVariableIsSet("GRANCYPHER_OPEN_EXTENSION_MANAGER")) {
-    // 值给 details 时直接进第一个扩展的详情页（截图核对用）。
-    const QString mode =
-        qEnvironmentVariable("GRANCYPHER_OPEN_EXTENSION_MANAGER");
-    QTimer::singleShot(1200, &window, [&, mode] {
-      QString folder;
-      if (mode == QStringLiteral("details") &&
-          !settings.extension_folders.empty()) {
-        folder = QString::fromStdString(settings.extension_folders.front());
-      }
-      open_extension_manager(folder);
-    });
-  }
 
   if (qEnvironmentVariableIsSet("GRANCYPHER_TOGGLE_SIDE_PANEL")) {
     QTimer::singleShot(7000, &window, [&] {
@@ -4061,18 +4051,16 @@ void ShellWindow::Build() {
                                     &error))
         LogApp("保存扩展固定状态失败: " + error);
     };
-    callbacks.more = [&](const grancypher::ExtensionMenuEntry& entry,
-                         const QPoint& global_anchor) {
-      auto* button = extension_buttons.value(entry.folder, nullptr);
-      if (!button) return;
-      // The rail button may be hidden for an unpinned extension; pass the
-      // click position through its coordinate space so the menu opens next
-      // to this row instead of at the hidden button's layout slot.
-      QMetaObject::invokeMethod(button, "customContextMenuRequested",
-          Qt::DirectConnection,
-          Q_ARG(QPoint, button->mapFromGlobal(global_anchor)));
+    callbacks.open_folder = [](const grancypher::ExtensionMenuEntry& entry) {
+      QDesktopServices::openUrl(QUrl::fromLocalFile(entry.folder));
+    };
+    callbacks.manage_extension = [&](const grancypher::ExtensionMenuEntry& entry) {
+      open_extension_manager(entry.folder);
     };
     callbacks.manage = [&] { open_extension_manager(QString()); };
+    callbacks.relayout = [&](QWidget* popup, int width, int height) {
+      popup->move(rail->PopupAnchor(extensions_button, width, height));
+    };
     auto* popup = new grancypher::ExtensionCollectionMenu(
         std::move(entries), std::move(callbacks), extensions_button);
     popup->adjustSize();
@@ -5477,6 +5465,22 @@ bool ShellWindow::Start(const grancypher::CefHostConfig& new_config) {
   // 观察者槽（原因见 BindShellWindow 的注释）。
   viewport->SetShellWindow(window_id);
   game_fit.BindShellWindow(window_id);
+
+  if (pending_extension_manager) {
+    auto folder = std::exchange(pending_extension_manager, std::nullopt);
+    QTimer::singleShot(0, &window, [this, folder = std::move(*folder)] {
+      open_extension_manager(folder);
+    });
+  } else if (qEnvironmentVariableIsSet("GRANCYPHER_OPEN_EXTENSION_MANAGER")) {
+    // 探针也等 CEF 启动后才排队。
+    const bool details = qEnvironmentVariable("GRANCYPHER_OPEN_EXTENSION_MANAGER") ==
+                         QStringLiteral("details");
+    QTimer::singleShot(1200, &window, [this, details] {
+      const QString folder = details && !settings.extension_folders.empty()
+          ? QString::fromStdString(settings.extension_folders.front()) : QString();
+      open_extension_manager(folder);
+    });
+  }
 
   grancypher::SetGameAudioMuted(settings.mute_game_windows);
 
@@ -7333,6 +7337,8 @@ int WINAPI WinMain(HINSTANCE instance,
 
   const int exit_code = app.exec();
   new_window_notifier.setEnabled(false);
+  grancypher::SetExtensionUiPageLoadingHandler({});
+  extension_host.Stop();
 
   // ---- 收尾 ----
   // 先停进程级定时器。管理器是主窗口的子对象，留给 Qt 在 ~ElaWindow 里删
@@ -7362,7 +7368,7 @@ int WINAPI WinMain(HINSTANCE instance,
     }
   }
   for (int i = 0; i < 400; ++i) {
-    bool any_open = false;
+    bool any_open = grancypher::HasPendingAuxBrowserClosures();
     for (ShellWindow* window : shells) {
       if (window->window_id != 0 && !window->browsers_closed) {
         any_open = true;

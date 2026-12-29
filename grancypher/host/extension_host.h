@@ -61,6 +61,9 @@ class ExtensionHost {
   ExtensionHost(const ExtensionHost&) = delete;
   ExtensionHost& operator=(const ExtensionHost&) = delete;
 
+  // UI thread only. Cancel queued work and join the worker before CefShutdown.
+  void Stop();
+
   // 装一批扩展（启动时用）。结果表会被这一批整体替换。
   //
   // |debug_port| 是内核的 remote-debugging 端口；为 0 时直接失败
@@ -114,6 +117,7 @@ class ExtensionHost {
   HANDLE wake_event_ = nullptr;
   HANDLE stop_event_ = nullptr;
   bool running_ = false;
+  bool stopped_ = false;
   std::vector<Job> pending_;
   std::vector<ExtensionLoadResult> results_;
 };

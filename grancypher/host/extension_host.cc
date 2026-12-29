@@ -74,17 +74,7 @@ ExtensionHost::ExtensionHost() {
 }
 
 ExtensionHost::~ExtensionHost() {
-  if (thread_ != nullptr) {
-    // 不强制 TerminateThread：线程可能正卡在 recv 上，强杀会漏 socket 和
-    // 堆锁。等待装了打断事件（见 Run），正常是一两百毫秒内收尾；20 秒只是
-    // 兜底。
-    if (stop_event_ != nullptr) {
-      ::SetEvent(stop_event_);
-    }
-    ::WaitForSingleObject(thread_, 20000);
-    ::CloseHandle(thread_);
-    thread_ = nullptr;
-  }
+  Stop();
   if (wake_event_ != nullptr) {
     ::CloseHandle(wake_event_);
     wake_event_ = nullptr;
@@ -94,6 +84,23 @@ ExtensionHost::~ExtensionHost() {
     stop_event_ = nullptr;
   }
   ::DeleteCriticalSection(&lock_);
+}
+
+void ExtensionHost::Stop() {
+  ::EnterCriticalSection(&lock_);
+  stopped_ = true;
+  pending_.clear();
+  const HANDLE worker = thread_;
+  thread_ = nullptr;
+  ::LeaveCriticalSection(&lock_);
+  if (worker != nullptr) {
+    ::SetEvent(stop_event_);
+    ::WaitForSingleObject(worker, INFINITE);
+    ::CloseHandle(worker);
+  }
+  ::EnterCriticalSection(&lock_);
+  running_ = false;
+  ::LeaveCriticalSection(&lock_);
 }
 
 bool ExtensionHost::running() const {
@@ -185,30 +192,24 @@ void ExtensionHost::ShimUiPageAsync(int debug_port,
 }
 
 void ExtensionHost::Enqueue(Job job) {
-  bool start_thread = false;
-  {
-    ::EnterCriticalSection(&lock_);
-    pending_.push_back(std::move(job));
-    running_ = true;
-    if (thread_ == nullptr) {
-      start_thread = true;
-    }
+  ::EnterCriticalSection(&lock_);
+  if (stopped_ || wake_event_ == nullptr || stop_event_ == nullptr) {
     ::LeaveCriticalSection(&lock_);
+    return;
   }
-
-  if (start_thread) {
+  if (thread_ == nullptr) {
     thread_ = ::CreateThread(nullptr, 0, &ExtensionHost::ThreadProc, this, 0,
                              nullptr);
     if (thread_ == nullptr) {
-      ::EnterCriticalSection(&lock_);
-      pending_.clear();
-      running_ = false;
       ::LeaveCriticalSection(&lock_);
       LogApp("创建扩展工作线程失败");
       return;
     }
   }
+  pending_.push_back(std::move(job));
+  running_ = true;
   ::SetEvent(wake_event_);
+  ::LeaveCriticalSection(&lock_);
 }
 
 DWORD WINAPI ExtensionHost::ThreadProc(void* param) {
@@ -217,7 +218,7 @@ DWORD WINAPI ExtensionHost::ThreadProc(void* param) {
 }
 
 void ExtensionHost::Run() {
-  // 析构会在 UI 线程上等这个线程（最多 20 秒），而它的每条 CDP 命令都要回
+  // 停止时 UI 线程会等待这个线程，而它的每条 CDP 命令都要回
   // UI 线程应答。装上打断事件，析构叫停后本线程最多一个切片就能收住——
   // 否则就是「UI 等线程、线程等 UI」各熬满超时。见 browser_cdp.h。
   SetCdpInterruptEvent(stop_event_);

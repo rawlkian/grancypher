@@ -472,6 +472,7 @@ AuxBrowserId CreateAuxBrowser(void* parent, const RECT& bounds,
 void ResizeAuxBrowser(AuxBrowserId id, const RECT& bounds);
 // 关闭并释放。异步，销毁完成会触发 CreateAuxBrowser 的 on_closed。
 void CloseAuxBrowser(AuxBrowserId id);
+bool HasPendingAuxBrowserClosures();
 void FocusAuxBrowser(AuxBrowserId id);
 void NavigateAuxBrowser(AuxBrowserId id, const std::string& url);
 void SetAuxBrowserStyleScript(AuxBrowserId id, const std::string& script);

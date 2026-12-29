@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <windows.h>
 #include <commctrl.h>
 #include <QtCore/QTimer>
@@ -22,6 +23,7 @@
 #include <QtGui/QScreen>
 #include <QtGui/QShowEvent>
 #include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QLabel>
 #include "grancypher/core/app_settings.h"
 #include "grancypher/host/cef_host.h"
 #include "grancypher/host/host_log.h"
@@ -95,8 +97,10 @@ ExtensionManagerWindow::ExtensionManagerWindow(
   setProperty("GrancypherCustomFrame", true);
   setProperty("GrancypherShellWindow", true);
   EnsureShellBackdrop(this);
-  TrackWindowOpacity(this);
-  ApplyWindowOpacity(this, settings ? settings->window_opacity : LastWindowOpacity());
+  setWindowOpacity(LastWindowOpacity());
+  AttachWindowOpacityHook(this, [this](double opacity) {
+    if (!pending_show_) setWindowOpacity(opacity);
+  });
   setIsFixedSize(false);
   setMinimumSize(kManagerMinWidth, kManagerMinHeight);
   RestoreGeometry();
@@ -108,6 +112,11 @@ ExtensionManagerWindow::ExtensionManagerWindow(
   viewport_->setAttribute(Qt::WA_OpaquePaintEvent);
   viewport_->installEventFilter(this);
   layout->addWidget(viewport_);
+  load_error_ = new QLabel(QString::fromUtf8("扩展管理页加载失败，请关闭窗口后重试。"), this);
+  load_error_->setAlignment(Qt::AlignCenter);
+  load_error_->setWordWrap(true);
+  layout->addWidget(load_error_);
+  load_error_->hide();
   connect(eTheme, &ElaTheme::themeModeChanged, this, [this] { ApplyTheme(); });
   ui::AttachAccentChangedHook(this, [this] { ApplyTheme(); });
   auto* pin_timer = new QTimer(this);
@@ -119,9 +128,14 @@ ExtensionManagerWindow::ExtensionManagerWindow(
 }
 ExtensionManagerWindow::~ExtensionManagerWindow() {
   SaveGeometry();
-  if (browser_) {
-    SetAuxBrowserConsoleHandler(browser_, {});
-    CloseAuxBrowser(browser_);
+  CloseBrowser();
+}
+void ExtensionManagerWindow::CloseBrowser() {
+  ++browser_generation_;
+  page_ready_ = false;
+  if (const int id = std::exchange(browser_, 0)) {
+    SetAuxBrowserConsoleHandler(id, {});
+    CloseAuxBrowser(id);
   }
 }
 void ExtensionManagerWindow::paintEvent(QPaintEvent* event) {
@@ -140,8 +154,52 @@ void ExtensionManagerWindow::ShowExtension(const QString& folder) {
   // 不再跳 URL（不刷新 WebUI），把要选中的扩展随主题脚本一起推给页面。
   ApplyTheme();
 }
+void ExtensionManagerWindow::ShowWhenReady() {
+  if (pending_show_) return;
+  if (isVisible()) {
+    raise();
+    activateWindow();
+    return;
+  }
+  pending_show_ = !page_ready_;
+  const int generation = ++show_generation_;
+  setWindowOpacity(pending_show_ ? 0.0 : LastWindowOpacity());
+  load_error_->hide();
+  viewport_->show();
+  ElaDialog::show();
+  if (!browser_) {
+    ShowLoadError();
+    return;
+  }
+  if (!pending_show_) {
+    raise();
+    activateWindow();
+    return;
+  }
+  QTimer::singleShot(4000, this, [this, generation] {
+    if (!pending_show_ || show_generation_ != generation) return;
+    if (page_ready_) Reveal();
+    else ShowLoadError();
+  });
+}
+void ExtensionManagerWindow::Reveal() {
+  if (!pending_show_) return;
+  pending_show_ = false;
+  setWindowOpacity(LastWindowOpacity());
+  raise();
+  activateWindow();
+  if (page_ready_) FocusAuxBrowser(browser_);
+}
+void ExtensionManagerWindow::ShowLoadError() {
+  LogApp("扩展管理页加载失败");
+  CloseBrowser();
+  viewport_->hide();
+  load_error_->show();
+  Reveal();
+}
 void ExtensionManagerWindow::showEvent(QShowEvent* event) {
   ElaDialog::showEvent(event);
+  if (!load_error_->isHidden()) return;
   EnsureBrowser();
   SyncBrowserBounds();
   InstallEdgeHitTest();
@@ -149,6 +207,8 @@ void ExtensionManagerWindow::showEvent(QShowEvent* event) {
   QTimer::singleShot(100, this, [this] { InstallEdgeHitTest(); });
 }
 void ExtensionManagerWindow::closeEvent(QCloseEvent* event) {
+  pending_show_ = false;
+  ++show_generation_;
   SaveGeometry();
   ElaDialog::closeEvent(event);
 }
@@ -243,17 +303,41 @@ void ExtensionManagerWindow::SaveGeometry() {
 void ExtensionManagerWindow::EnsureBrowser() {
   if (browser_) return;
   const QPointer<ExtensionManagerWindow> guard(this);
+  const int browser_generation = ++browser_generation_;
   RECT bounds{};
   const qreal ratio = viewport_->devicePixelRatioF();
   bounds.right = std::lround(viewport_->width() * ratio);
   bounds.bottom = std::lround(viewport_->height() * ratio);
   browser_ = CreateAuxBrowser(reinterpret_cast<void*>(viewport_->winId()), bounds,
-      target_url_.toStdString(), [guard] { if (guard) guard->browser_ = 0; },
+      target_url_.toStdString(), [guard, browser_generation] {
+        if (!guard || guard->browser_generation_ != browser_generation) return;
+        guard->browser_ = 0;
+        guard->page_ready_ = false;
+        QMetaObject::invokeMethod(guard.data(), [guard, browser_generation] {
+          if (guard && guard->browser_generation_ == browser_generation &&
+              guard->isVisible()) {
+            guard->ShowLoadError();
+          }
+        }, Qt::QueuedConnection);
+      },
       false, {}, [guard] {
-        if (guard) { guard->SyncBrowserBounds(); FocusAuxBrowser(guard->browser_); }
+        if (guard) guard->SyncBrowserBounds();
       });
-  SetAuxBrowserConsoleHandler(browser_, [guard](const std::string& message) {
-    if (!guard) return;
+  if (!browser_) return;
+  SetAuxBrowserConsoleHandler(browser_, [guard, browser_generation](const std::string& message) {
+    if (!guard || guard->browser_generation_ != browser_generation) return;
+    if (message == "__grancypher_ext_ready__") {
+      QMetaObject::invokeMethod(guard.data(), [guard, browser_generation] {
+        if (!guard || guard->browser_generation_ != browser_generation) return;
+        guard->page_ready_ = true;
+        if (!guard->pending_show_) return;
+        const int generation = guard->show_generation_;
+        QTimer::singleShot(80, guard.data(), [guard, generation] {
+          if (guard && guard->show_generation_ == generation) guard->Reveal();
+        });
+      }, Qt::QueuedConnection);
+      return;
+    }
     const std::string reload_prefix = "__grancypher_reload__";
     if (message.rfind(reload_prefix, 0) == 0) {
       const QString id = QString::fromStdString(message.substr(reload_prefix.size()));

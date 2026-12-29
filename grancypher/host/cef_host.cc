@@ -12,6 +12,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -3543,6 +3544,11 @@ std::map<AuxBrowserId, CefRefPtr<CefBrowser>>& AuxBrowsers() {
   return browsers;
 }
 
+std::set<AuxBrowserId>& ClosingAuxBrowsers() {
+  static std::set<AuxBrowserId> browsers;
+  return browsers;
+}
+
 std::map<AuxBrowserId, std::string>& AuxStyleScripts() {
   static std::map<AuxBrowserId, std::string> scripts;
   return scripts;
@@ -3623,6 +3629,7 @@ class AuxClient : public PopupClient {
 
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
     LogCef("辅助浏览器已关闭 slot=" + std::to_string(id_));
+    ClosingAuxBrowsers().erase(id_);
     AuxBrowsers().erase(id_);
     AuxStyleScripts().erase(id_);
     AuxConsoleHandlers().erase(id_);
@@ -3853,7 +3860,12 @@ void CloseAuxBrowser(AuxBrowserId id) {
   // Take ownership and erase first, so no iterator survives a CEF callback.
   CefRefPtr<CefBrowser> closing = it->second;
   AuxBrowsers().erase(it);
+  ClosingAuxBrowsers().insert(id);
   if (closing) closing->GetHost()->CloseBrowser(true);
+}
+
+bool HasPendingAuxBrowserClosures() {
+  return !ClosingAuxBrowsers().empty();
 }
 
 void SetPopupWindowHost(PopupWindowHost host) {
@@ -4047,7 +4059,8 @@ void ShutdownCef() {
   LogCef("关闭前引用: 窗口=" + std::to_string(g_windows.size()) + " 弹窗=" +
           std::to_string(PopupBrowsers().size()) + " 弹窗窗口=" +
           std::to_string(PopupBrowserWindows().size()) + " 辅助=" +
-          std::to_string(AuxBrowsers().size()));
+          std::to_string(AuxBrowsers().size()) + " 正在关闭的辅助=" +
+          std::to_string(ClosingAuxBrowsers().size()));
   // 全局里装着的窗口还没写回注册表就一起丢，避免残留引用。
   ClearInstalledGlobals();
   g_installed_window = 0;
@@ -4058,6 +4071,7 @@ void ShutdownCef() {
   PopupWindowOwners().clear();
   g_pending_popup_windows.clear();
   AuxBrowsers().clear();
+  ClosingAuxBrowsers().clear();
   AuxStyleScripts().clear();
   AuxConsoleHandlers().clear();
   if (g_default_frame_hook) {

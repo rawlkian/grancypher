@@ -131,6 +131,30 @@ TEST(CacheMemoryTest, ClearResetsEntriesButKeepsHitCounter) {
   EXPECT_FALSE(cache.Contains("k", "sha"));
 }
 
+TEST(CacheMemoryTest, RefreshingProtectedEntryKeepsItAheadOfDemotedEntry) {
+  ResourceMemoryCache cache;
+  cache.Configure(true, 32);
+  const auto bytes = Bytes(ResourceMemoryCache::kMaximumItemBytes);
+  const auto epoch = cache.AdmissionEpoch(bytes->size());
+  ASSERT_TRUE(epoch.has_value());
+  for (int i = 0; i < 32; ++i) {
+    cache.Add(std::to_string(i), "sha", bytes, *epoch);
+  }
+  for (int i = 0; i < 24; ++i) {
+    EXPECT_EQ(bytes, cache.Get(std::to_string(i), "sha"));
+  }
+  EXPECT_EQ(bytes, cache.Get("0", "sha"));
+  EXPECT_EQ(bytes, cache.Get("24", "sha"));
+  for (int i = 32; i < 40; ++i) {
+    cache.Add(std::to_string(i), "sha", bytes, *epoch);
+  }
+  EXPECT_TRUE(cache.Contains("0", "sha"));
+  EXPECT_FALSE(cache.Contains("1", "sha"));
+  cache.Remove("0");
+  cache.Remove("24");
+  EXPECT_EQ(30, cache.GetStatistics().entries);
+}
+
 TEST(CacheMemoryTest, RemoveDropsBytes) {
   ResourceMemoryCache cache;
   cache.Configure(true, 32);

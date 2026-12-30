@@ -18,10 +18,10 @@
 #include <QtWidgets/QWidget>
 
 class QKeyEvent;
+class QHideEvent;
+class QMenu;
 class QPaintEvent;
-class QPushButton;
 class QShowEvent;
-class QVBoxLayout;
 
 namespace grancypher {
 
@@ -39,11 +39,15 @@ struct ExtensionMenuEntry {
 struct ExtensionMenuCallbacks {
   std::function<void(const ExtensionMenuEntry&)> launch;
   std::function<void(const ExtensionMenuEntry&, bool pinned)> pin_changed;
-  std::function<void(const ExtensionMenuEntry&)> open_folder;
-  std::function<void(const ExtensionMenuEntry&)> manage_extension;
+  std::function<void(const QString&)> manage_extension;
   std::function<void()> manage;
-  std::function<void(QWidget*, int width, int height)> relayout;
 };
+
+// Host-owned actions shared by the rail button and the extension list.
+QMenu* CreateExtensionActionMenu(QWidget* parent, const QString& folder,
+                                 const QString& name, const QString& version,
+                                 std::function<void(const QString&)> manage,
+                                 std::function<void()> before_action = {});
 
 class ExtensionMenuRow;
 
@@ -56,6 +60,7 @@ class ExtensionCollectionMenu : public QWidget {
                           QWidget* parent = nullptr);
 
  protected:
+  void hideEvent(QHideEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
   void showEvent(QShowEvent* event) override;
@@ -63,16 +68,10 @@ class ExtensionCollectionMenu : public QWidget {
  private:
   void ApplyTheme();
   void ToggleMore(ExtensionMenuRow* row);
-  void HideMore(bool notify_layout);
-
-  QVBoxLayout* root_layout_ = nullptr;
-  QWidget* more_panel_ = nullptr;
-  QPushButton* more_open_folder_ = nullptr;
-  QPushButton* more_manage_ = nullptr;
+  QMenu* more_menu_ = nullptr;
   ExtensionMenuRow* more_row_ = nullptr;
   ExtensionMenuCallbacks callbacks_;
   std::vector<ExtensionMenuRow*> rows_;
-  int base_height_ = 0;
 };
 
 }  // namespace grancypher

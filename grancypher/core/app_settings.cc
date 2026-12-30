@@ -509,6 +509,13 @@ AppSettings ParseSettingsDict(const base::Value::Dict& d) {
 #undef GC_LOAD_SCALAR
 #undef GC_LOAD_ENUM
 
+  // 旧版关闭诊断页开发者模式时，保存的图形覆盖不会生效。
+  if (!d.FindBool("DeveloperMode").value_or(true)) {
+    s.graphics_backend = BrowserGraphicsBackend::kDefault;
+    s.graphics_adapter_id.clear();
+    s.prefer_high_performance_gpu = false;
+  }
+
   // 旧版没有扩展管理里的开发者模式开关，但保存时会把默认的 false 一起写进
   // settings.json。升级后首次加载统一打开一次，之后用户关掉能按原值存住。
   if (!s.extensions_developer_mode_initialized) {
@@ -618,7 +625,7 @@ AppSettings ParseSettingsDict(const base::Value::Dict& d) {
         "WindowX", "WindowY", "TarouWindowSizes", "ShortcutBindings",
         "BookmarkShortcuts", "ExtensionFolders",
         "DisabledExtensionFolders", "Extensions", "ToolOrder", "HiddenTools",
-        "Bookmarks"}) {
+        "Bookmarks", "DeveloperMode"}) {
     known.insert(key);
   }
   for (const auto& [key, value] : d) {

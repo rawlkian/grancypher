@@ -228,7 +228,6 @@ struct BrowserExtensionEntry {
   F(Bool, ExtensionsDeveloperMode, extensions_developer_mode, true)   \
   F(Bool, ExtensionsDeveloperModeInitialized,                         \
     extensions_developer_mode_initialized, false)                     \
-  F(Bool, DeveloperMode, developer_mode, false)                       \
   F(Bool, SilentDebuggerExtensionApiEnabled,                          \
     silent_debugger_extension_api_enabled, true)                      \
   F(Bool, DisguiseProcessName, disguise_process_name, false)          \

@@ -3668,7 +3668,10 @@ class AuxClient : public PopupClient {
     PopupClient::OnLoadEnd(browser, frame, httpStatusCode);
     // 只挂主框架：iframe 里的 window.close 不会关掉扩展页面本身。
     if (frame && frame->IsMain()) {
-      frame->ExecuteJavaScript(kAuxHookScript, "", 0);
+      // The extension manager owns its window and handles Escape in its skin.
+      if (url_ != "chrome://extensions/") {
+        frame->ExecuteJavaScript(kAuxHookScript, "", 0);
+      }
       const auto script = AuxStyleScripts().find(id_);
       if (script != AuxStyleScripts().end())
         frame->ExecuteJavaScript(script->second, "", 0);

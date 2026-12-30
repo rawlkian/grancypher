@@ -13,8 +13,8 @@
 #include <QString>
 #include <QStringList>
 
-class QCloseEvent;
 class QGridLayout;
+class QHideEvent;
 class QLabel;
 class QMoveEvent;
 class QPaintEvent;
@@ -76,7 +76,7 @@ class ExtensionManagerWindow : public ElaDialog {
  protected:
   void paintEvent(QPaintEvent* event) override;
   void showEvent(QShowEvent* event) override;
-  void closeEvent(QCloseEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void moveEvent(QMoveEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;

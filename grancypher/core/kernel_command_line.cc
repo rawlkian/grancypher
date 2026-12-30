@@ -94,14 +94,11 @@ std::vector<std::string> BuildKernelSwitches(const AppSettings& settings,
     list.Add("--silent-debugger-extension-api");
   }
 
-  // 默认路径必须和旧版 WebView2 一样：外壳不覆盖内核的图形选择。之前按
-  // 设置注入 --use-angle / --force-high-performance-gpu，A 卡用户被钉在一条
-  // 坏路径上（cef_internal.log 里 eglCreateContext 失败，随后整局软件合成）。
-  // 现在这些覆盖只在开发者模式下放行；软件渲染仍是显式选项，不能忽略。
+  // 默认由内核选择后端和适配器；只有显式选择才注入图形开关。
   if (!settings.hardware_acceleration_enabled) {
     list.Add("--disable-gpu");
     list.Add("--disable-gpu-compositing");
-  } else if (settings.developer_mode) {
+  } else {
     if (!settings.graphics_adapter_id.empty() ||
         settings.graphics_backend == BrowserGraphicsBackend::kDirect3D11) {
       list.Add("--use-angle=d3d11");

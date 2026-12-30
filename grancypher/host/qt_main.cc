@@ -3751,35 +3751,10 @@ void ShellWindow::Build() {
     QObject::connect(
         button, &QWidget::customContextMenuRequested, button,
         [&, folder, name, version, button](const QPoint& pos) {
-          auto* menu = new QMenu(button);
-          grancypher::ui::PolishPopupMenu(menu);
-          QObject::connect(menu, &QMenu::aboutToHide, menu,
-                           [menu] { menu->deleteLater(); });
-          QAction* title = menu->addAction(name);
-          title->setEnabled(false);
-          if (!version.isEmpty()) {
-            QAction* version_item =
-                menu->addAction(QString::fromUtf8("版本 ") + version);
-            version_item->setEnabled(false);
-          }
-          menu->addSeparator();
-          QAction* open_folder =
-              menu->addAction(QString::fromUtf8("打开扩展文件夹"));
-          QObject::connect(open_folder, &QAction::triggered, menu,
-                           [folder] {
-                             QDesktopServices::openUrl(
-                                 QUrl::fromLocalFile(folder));
-                           });
-          QAction* manage =
-              menu->addAction(QString::fromUtf8("管理扩展程序…"));
-          QObject::connect(manage, &QAction::triggered, menu,
-                           [this, folder] {
-                             if (open_extension_manager) {
-                               open_extension_manager(folder);
-                             }
-                           });
-          // 从扩展列表的「…」触发时，pos 是反算回来的局部点，
-          // 两种入口都落在实际点击处，而不是竖栏按钮的空槽位。
+          auto* menu = grancypher::CreateExtensionActionMenu(
+              button, folder, name, version, [this](const QString& target) {
+                if (open_extension_manager) open_extension_manager(target);
+              });
           menu->popup(button->mapToGlobal(pos));
         });
   };
@@ -4012,6 +3987,7 @@ void ShellWindow::Build() {
   extensions_button = add_rail_button(
       grancypher::SidebarSection::kTools, "extensions",
       ElaIconType::PuzzlePiece, "扩展管理", [] {});
+  extensions_button->setObjectName(QStringLiteral("ExtensionCollectionButton"));
   extensions_button->setToolTip(QString::fromUtf8("扩展程序"));
   QObject::connect(extensions_button, &QAbstractButton::clicked,
                    extensions_button, [&] {
@@ -4051,16 +4027,10 @@ void ShellWindow::Build() {
                                     &error))
         LogApp("保存扩展固定状态失败: " + error);
     };
-    callbacks.open_folder = [](const grancypher::ExtensionMenuEntry& entry) {
-      QDesktopServices::openUrl(QUrl::fromLocalFile(entry.folder));
+    callbacks.manage_extension = [this](const QString& folder) {
+      open_extension_manager(folder);
     };
-    callbacks.manage_extension = [&](const grancypher::ExtensionMenuEntry& entry) {
-      open_extension_manager(entry.folder);
-    };
-    callbacks.manage = [&] { open_extension_manager(QString()); };
-    callbacks.relayout = [&](QWidget* popup, int width, int height) {
-      popup->move(rail->PopupAnchor(extensions_button, width, height));
-    };
+    callbacks.manage = [this] { open_extension_manager(QString()); };
     auto* popup = new grancypher::ExtensionCollectionMenu(
         std::move(entries), std::move(callbacks), extensions_button);
     popup->adjustSize();
@@ -7054,8 +7024,7 @@ int WINAPI WinMain(HINSTANCE instance,
   config.context_menus_disabled = settings.context_menus_disabled;
   config.hide_page_scrollbars = settings.hide_page_scrollbars;
   config.no_sandbox = true;
-  // 图形覆盖只在开发者模式放行；默认由内核自己选后端和适配器。
-  if (settings.hardware_acceleration_enabled && settings.developer_mode)
+  if (settings.hardware_acceleration_enabled)
     config.graphics_adapter_id = settings.graphics_adapter_id;
   // 消息泵交给 Qt 的定时器（见文件头）。这个开关必须保持关闭：打开后
   // CEF 换掉的泵不跑 idle work，自动填充弹层点了不生效。
@@ -7078,10 +7047,12 @@ int WINAPI WinMain(HINSTANCE instance,
   // --disk-cache-dir 则必须传：旧版把它指向独立的缓存目录，和配置目录分开，
   // 这样「改缓存位置」不会搬走登录状态。CefSettings.cache_path 保持 profile。
   // 图形路径记一行原文，排查卡顿时先看这里是否符合预期。
-  if (!settings.hardware_acceleration_enabled) {
+  if (!settings.hardware_acceleration_enabled || config.disable_gpu) {
     LogApp("图形路径: 软件渲染（硬件加速已关闭）");
-  } else if (settings.developer_mode) {
-    LogApp("图形路径: 开发者模式（图形后端/显卡覆盖生效）");
+  } else if (settings.graphics_backend != grancypher::BrowserGraphicsBackend::kDefault ||
+             !settings.graphics_adapter_id.empty() ||
+             settings.prefer_high_performance_gpu) {
+    LogApp("图形路径: 已配置图形后端或渲染显卡覆盖");
   } else {
     LogApp("图形路径: 内核默认（未注入图形开关）");
   }

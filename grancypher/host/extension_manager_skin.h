@@ -1364,8 +1364,12 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
     api.getExtensionsInfo({}, items => {
       void chrome.runtime.lastError;
       if (!Array.isArray(items)) return;
+      // The native list can enumerate extensions in a different order after a
+      // status change. Keep the visible list independent of that order.
       G.items = items.filter(item => item && item.id &&
-        !['COMPONENT', 'EXTERNAL_COMPONENT', 'INTERNAL'].includes(item.location));
+        !['COMPONENT', 'EXTERNAL_COMPONENT', 'INTERNAL'].includes(item.location))
+        .sort((left, right) => (left.name || '').localeCompare(right.name || '') ||
+          left.id.localeCompare(right.id));
       G.loaded = true;
       if (G.pendingFocus) {
         const pending = G.pendingFocus;
@@ -1694,8 +1698,11 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
   };
 
   const handleKeyDown = event => {
-    if (event.key === 'Escape' && G.modal) {
-      closeModal();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (G.modal) closeModal();
+      else console.log('__grancypher_ext_dismiss__');
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
@@ -1783,7 +1790,6 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
     root.addEventListener('click', handleClick);
     root.addEventListener('change', handleChange);
     root.addEventListener('input', handleInput);
-    root.addEventListener('keydown', handleKeyDown);
     root.addEventListener('error', event => {
       const target = event.target;
       if (target && target.tagName === 'IMG' && target.closest('.gcm-icon, .gcm-hero-icon')) {
@@ -1810,6 +1816,7 @@ inline constexpr char kExtensionManagerSkin[] = R"js(
 
   if (!window.__grancypherExtMgrHooks) {
     window.__grancypherExtMgrHooks = true;
+    document.addEventListener('keydown', handleKeyDown);
     const kick = () => {
       const state = window.__grancypherExtMgr;
       if (state && state.scheduleRefresh) state.scheduleRefresh();

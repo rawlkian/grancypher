@@ -1,8 +1,8 @@
 """Extension manager: Grancypher-style list and detail page.
 
 Starts the host with the debug hook that opens the manager. Checks the custom
-page, geometry and opacity for default selection and details, then closes a
-third instance as soon as the auxiliary browser is requested.
+page, geometry, opacity and Escape handling, then closes a third instance as
+soon as the auxiliary browser is requested.
 
 Usage: python harness/tools/probe_extension_manager.py [--binary path]
 """
@@ -24,9 +24,9 @@ sys.path.insert(0, str(ROOT / "harness/tools"))
 from probe_dual_pane_fit import (  # noqa: E402
     close_window, enable_dpi_awareness, window_scale)
 from probe_bookmark_bar import (  # noqa: E402
-    WM_CLOSE, find_window, set_topmost, window_rect)
+    WM_CLOSE, find_popup, find_window, set_topmost, window_rect)
 from probe_extension_window_model import CDP, evaluate, wait_for  # noqa: E402
-from probe_sidebar_bookmarks import Handler, capture_composed  # noqa: E402
+from probe_sidebar_bookmarks import Handler, capture_composed, post_click  # noqa: E402
 
 TITLE = "Grancypher · 扩展程序"
 
@@ -66,7 +66,7 @@ def run(binary, run_dir, port, mode, name, *, early_exit=False):
     (profile / "shell_ui.json").write_text(
         json.dumps({"address_bar_visible": False}), encoding="utf-8")
     env = dict(os.environ, LOCALAPPDATA=str(work),
-               GRANCYPHER_OPEN_EXTENSION_MANAGER=mode)
+               GRANCYPHER_OPEN_EXTENSION_MANAGER=mode, GRANCYPHER_DUMP_WIDGETS="1")
     log = work / "grancypher_host.log"
     stderr = (work / "stderr.log").open("w", encoding="utf-8")
     process = subprocess.Popen([str(binary), "--profile", name],
@@ -131,8 +131,58 @@ def run(binary, run_dir, port, mode, name, *, early_exit=False):
         user32 = ctypes.WinDLL("user32")
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT,
                                         wintypes.WPARAM, wintypes.LPARAM]
-        user32.PostMessageW(manager, WM_CLOSE, 0, 0)
-        wait_for(lambda: find_window(process.pid, TITLE) is None, timeout=10)
+        if mode == "details":
+            with CDP.connect_browser(debug_port) as cdp:
+                session = cdp.send("Target.attachToTarget", {
+                    "targetId": target["targetId"], "flatten": True,
+                })["sessionId"]
+
+                def press_escape():
+                    for event_type in ("rawKeyDown", "keyUp"):
+                        cdp.send("Input.dispatchKeyEvent", {
+                            "type": event_type, "key": "Escape", "code": "Escape",
+                            "windowsVirtualKeyCode": 27,
+                        }, session_id=session)
+
+                evaluate(cdp, session,
+                         "document.querySelector('[data-action=uninstall]').click()")
+                has_dialog = "!!document.querySelector('.gcm-modal')"
+                assert evaluate(cdp, session, has_dialog)
+                press_escape()
+                wait_for(lambda: not evaluate(cdp, session, has_dialog),
+                         timeout=5, what="Escape dismisses uninstall confirmation")
+                assert find_window(process.pid, TITLE) == manager
+
+                press_escape()
+                wait_for(lambda: find_window(process.pid, TITLE) is None,
+                         timeout=5, what="Escape hides manager")
+                assert manager_target()["targetId"] == target["targetId"]
+
+                user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+                user32.GetWindow.restype = wintypes.HWND
+                top = user32.GetWindow(manager, 4)  # GW_OWNER
+                assert top, "missing extension manager owner"
+                buttons = re.findall(
+                    r"\[ExtensionCollectionButton\] parent=\S+ -?\d+,-?\d+ "
+                    r"(\d+)x(\d+) global=(-?\d+),(-?\d+)", text())
+                assert buttons, "missing extension button geometry"
+                bw, bh, bx, by = map(int, buttons[-1])
+                scale = window_scale(top)
+                post_click(top, round((bx + bw / 2) * scale),
+                           round((by + bh / 2) * scale))
+                popup = wait_for(lambda: find_popup(process.pid, top), timeout=5,
+                                 what="extension collection popup")
+                _, _, popup_width, popup_height = window_rect(popup)
+                post_click(popup, popup_width // 2, popup_height - round(25 * scale))
+                reopened = wait_for(lambda: find_window(process.pid, TITLE),
+                                    timeout=5, what="reopened extension manager")
+                assert reopened == manager
+                assert abs(window_alpha(reopened) - round(opacity * 255)) <= 1
+                assert evaluate(cdp, session, "!!document.querySelector('#grancypher-ext-manager')")
+                assert "扩展管理页加载失败" not in text()
+        else:
+            user32.PostMessageW(manager, WM_CLOSE, 0, 0)
+            wait_for(lambda: find_window(process.pid, TITLE) is None, timeout=10)
 
         close_window(process.pid)
         code = process.wait(timeout=20)
@@ -165,7 +215,7 @@ def main():
         run(args.binary, run_dir, server.server_port, "1", "EarlyExit", early_exit=True)
     finally:
         server.shutdown()
-    print("PASS: rendered extension manager, 1040x700 default geometry, configured opacity, clean shutdown")
+    print("PASS: rendered extension manager, default geometry, opacity, Escape handling, clean shutdown")
     print("Artifacts:", run_dir)
 
 

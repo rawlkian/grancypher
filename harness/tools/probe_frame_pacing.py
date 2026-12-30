@@ -69,7 +69,6 @@ def main():
         'WindowHeight': 650,
         'StartInSplitView': args.split,
         'AutoCropGameContentOnPageLoad': False,
-        'DeveloperMode': bool(adapter_id),
         'GraphicsAdapterId': adapter_id,
     }), encoding='utf-8')
     env = {k: v for k, v in os.environ.items() if not k.startswith('GRANCYPHER_')}

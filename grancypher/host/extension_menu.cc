@@ -5,7 +5,9 @@
 #include <algorithm>
 
 #include <QtCore/QStringList>
-#include <QtCore/QTimer>
+#include <QtCore/QUrl>
+#include <QtGui/QDesktopServices>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QKeyEvent>
@@ -15,9 +17,11 @@
 #include <QtGui/QPaintEvent>
 #include <QtGui/QPixmap>
 #include <QtGui/QRadialGradient>
+#include <QtGui/QScreen>
 #include <QtGui/QShowEvent>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QWidget>
@@ -26,6 +30,7 @@
 #include <ElaIconButton.h>
 #include <ElaTheme.h>
 
+#include "grancypher/host/popup_menu.h"
 #include "grancypher/host/ui_surface.h"
 
 namespace grancypher {
@@ -140,54 +145,6 @@ class ExtensionMenuDivider : public QWidget {
   }
 };
 
-class ExtensionMorePanel : public QWidget {
- public:
-  explicit ExtensionMorePanel(QWidget* parent) : QWidget(parent) {
-    setObjectName(QStringLiteral("ExtensionMenuMorePanel"));
-    setFixedWidth(176);
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(6, 10, 6, 6);
-    layout->setSpacing(2);
-    open_folder_ = MakeAction(QStringLiteral("ExtensionMenuMoreOpenFolder"),
-                              QString::fromUtf8("打开扩展文件夹"));
-    manage_ = MakeAction(QStringLiteral("ExtensionMenuMoreManage"),
-                         QString::fromUtf8("管理扩展程序…"));
-    layout->addWidget(open_folder_);
-    layout->addWidget(manage_);
-  }
-
-  QPushButton* open_folder() const { return open_folder_; }
-  QPushButton* manage() const { return manage_; }
-
- protected:
-  void paintEvent(QPaintEvent* event) override {
-    Q_UNUSED(event);
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    const QRectF bounds = QRectF(rect()).adjusted(0.5, 4.5, -0.5, -0.5);
-    QPainterPath path;
-    path.addRoundedRect(bounds, 9, 9);
-    painter.fillPath(path, ui::Role(ElaThemeType::PopupBase).lighter(102));
-    painter.setPen(QPen(ui::Role(ElaThemeType::PopupBorder), 1));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(path);
-  }
-
- private:
-  QPushButton* MakeAction(const QString& object_name, const QString& text) {
-    auto* button = new QPushButton(text, this);
-    button->setObjectName(object_name);
-    button->setFont(UiFont(12));
-    button->setCursor(Qt::PointingHandCursor);
-    button->setFocusPolicy(Qt::StrongFocus);
-    button->setFixedHeight(32);
-    return button;
-  }
-
-  QPushButton* open_folder_ = nullptr;
-  QPushButton* manage_ = nullptr;
-};
-
 QString RowSubtitle(const ExtensionMenuEntry& entry) {
   QStringList parts;
   if (!entry.version.isEmpty()) parts << QStringLiteral("v") + entry.version;
@@ -196,6 +153,34 @@ QString RowSubtitle(const ExtensionMenuEntry& entry) {
 }
 
 }  // namespace
+
+QMenu* CreateExtensionActionMenu(QWidget* parent, const QString& folder,
+                                 const QString& name, const QString& version,
+                                 std::function<void(const QString&)> manage,
+                                 std::function<void()> before_action) {
+  auto* menu = new QMenu(parent);
+  menu->setObjectName(QStringLiteral("ExtensionActionMenu"));
+  ui::PolishPopupMenu(menu);
+  QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+  if (!name.isEmpty()) menu->addAction(name)->setEnabled(false);
+  if (!version.isEmpty()) {
+    menu->addAction(QString::fromUtf8("版本 ") + version)->setEnabled(false);
+  }
+  if (!menu->isEmpty()) menu->addSeparator();
+  QAction* open_folder = menu->addAction(QString::fromUtf8("打开扩展文件夹"));
+  QObject::connect(open_folder, &QAction::triggered, menu,
+                   [folder, before_action] {
+    if (before_action) before_action();
+    QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+  });
+  QAction* manage_action = menu->addAction(QString::fromUtf8("管理扩展程序…"));
+  QObject::connect(manage_action, &QAction::triggered, menu,
+                   [folder, manage = std::move(manage), before_action] {
+    if (before_action) before_action();
+    if (manage) manage(folder);
+  });
+  return menu;
+}
 
 class ExtensionMenuRow : public QWidget {
  public:
@@ -262,6 +247,7 @@ class ExtensionMenuRow : public QWidget {
     more_->setProperty("GrancypherSolidHighlight", true);
     more_->setCursor(Qt::PointingHandCursor);
     more_->setToolTip(QString::fromUtf8("更多操作"));
+    more_->setAccessibleName(more_->toolTip());
     outer->addWidget(more_);
 
     UpdatePinVisual();
@@ -338,9 +324,9 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
   setObjectName(QStringLiteral("ExtensionCollectionMenu"));
   setFixedWidth(kWidth);
 
-  root_layout_ = new QVBoxLayout(this);
-  root_layout_->setContentsMargins(12, 10, 12, 10);
-  root_layout_->setSpacing(0);
+  auto* root = new QVBoxLayout(this);
+  root->setContentsMargins(12, 10, 12, 10);
+  root->setSpacing(0);
 
   auto* section = new QWidget(this);
   section->setFixedHeight(26);
@@ -367,8 +353,8 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
   close->setToolTip(QString::fromUtf8("关闭"));
   QObject::connect(close, &QAbstractButton::clicked, this, &QWidget::close);
   section_layout->addWidget(close, 0, Qt::AlignVCenter);
-  root_layout_->addWidget(section);
-  root_layout_->addSpacing(4);
+  root->addWidget(section);
+  root->addSpacing(4);
 
   if (entries.empty()) {
     auto* empty = new QWidget(this);
@@ -385,7 +371,7 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
     empty_sub->setAlignment(Qt::AlignCenter);
     empty_layout->addWidget(empty_title);
     empty_layout->addWidget(empty_sub);
-    root_layout_->addWidget(empty);
+    root->addWidget(empty);
   } else {
     rows_.reserve(entries.size());
     for (const ExtensionMenuEntry& entry : entries) {
@@ -393,13 +379,13 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
           entry, callbacks_,
           [this](ExtensionMenuRow* target) { ToggleMore(target); }, this);
       rows_.push_back(row);
-      root_layout_->addWidget(row);
+      root->addWidget(row);
     }
   }
 
-  root_layout_->addSpacing(8);
-  root_layout_->addWidget(new ExtensionMenuDivider(this));
-  root_layout_->addSpacing(8);
+  root->addSpacing(8);
+  root->addWidget(new ExtensionMenuDivider(this));
+  root->addSpacing(8);
   auto* manage = new QPushButton(QString::fromUtf8("管理扩展程序"), this);
   manage->setObjectName(QStringLiteral("ExtensionMenuManage"));
   manage->setFont(UiFont(13, QFont::DemiBold));
@@ -411,36 +397,17 @@ ExtensionCollectionMenu::ExtensionCollectionMenu(
     this->close();
     if (callbacks.manage) callbacks.manage();
   });
-  root_layout_->addWidget(manage);
+  root->addWidget(manage);
 
-  auto* more_panel = new ExtensionMorePanel(this);
-  more_panel_ = more_panel;
-  more_open_folder_ = more_panel->open_folder();
-  more_manage_ = more_panel->manage();
-  more_panel_->hide();
-  auto activate_more = [this](bool manage_extension) {
-    if (more_row_ == nullptr) return;
-    auto callbacks = callbacks_;
-    const ExtensionMenuEntry entry = more_row_->entry();
-    HideMore(false);
-    this->close();
-    if (manage_extension) {
-      if (callbacks.manage_extension) callbacks.manage_extension(entry);
-    } else if (callbacks.open_folder) {
-      callbacks.open_folder(entry);
-    }
-  };
-  QObject::connect(more_open_folder_, &QPushButton::clicked, this,
-                   [activate_more] { activate_more(false); });
-  QObject::connect(more_manage_, &QPushButton::clicked, this,
-                   [activate_more] { activate_more(true); });
-
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+                   [this](Qt::ApplicationState state) {
+    if (state != Qt::ApplicationActive && isVisible()) this->close();
+  });
   QObject::connect(eTheme, &ElaTheme::themeModeChanged, this,
                    [this](ElaThemeType::ThemeMode) { ApplyTheme(); });
   ui::AttachAccentChangedHook(this, [this] { ApplyTheme(); });
   ApplyTheme();
   adjustSize();
-  base_height_ = height();
 }
 
 void ExtensionCollectionMenu::ApplyTheme() {
@@ -450,7 +417,6 @@ void ExtensionCollectionMenu::ApplyTheme() {
   const QColor accent = ui::Role(ElaThemeType::PrimaryNormal);
   const QColor hover = WithAlpha(accent, dark ? 40 : 22);
   const QColor pressed = WithAlpha(accent, dark ? 56 : 32);
-  const QColor selected = WithAlpha(accent, dark ? 54 : 30);
   const QColor selected_border = WithAlpha(accent, dark ? 92 : 60);
   const QColor pill_bg = WithAlpha(ui::Role(ElaThemeType::BasicBase), dark ? 145 : 195);
   const QColor pill_border = WithAlpha(ui::Role(ElaThemeType::BasicBorder), dark ? 110 : 80);
@@ -477,17 +443,7 @@ void ExtensionCollectionMenu::ApplyTheme() {
           "border: 1px solid transparent; border-radius: 8px; padding: 0 12px; }"
           "QPushButton#ExtensionMenuManage:hover { background: %10; }"
           "QPushButton#ExtensionMenuManage:pressed { background: %11; }"
-          "QPushButton#ExtensionMenuManage:focus { outline: none; }"
-          "QPushButton#ExtensionMenuMoreOpenFolder, "
-          "QPushButton#ExtensionMenuMoreManage { background: transparent; "
-          "border: 0; border-radius: 6px; color: %4; text-align: left; "
-          "padding: 0 9px; }"
-          "QPushButton#ExtensionMenuMoreOpenFolder:hover, "
-          "QPushButton#ExtensionMenuMoreManage:hover { background: %1; }"
-          "QPushButton#ExtensionMenuMoreOpenFolder:pressed, "
-          "QPushButton#ExtensionMenuMoreManage:pressed { background: %3; }"
-          "QPushButton#ExtensionMenuMoreOpenFolder:focus, "
-          "QPushButton#ExtensionMenuMoreManage:focus { outline: none; }")
+          "QPushButton#ExtensionMenuManage:focus { outline: none; }")
           .arg(hover.name(QColor::HexArgb),
                selected_border.name(QColor::HexArgb),
                pressed.name(QColor::HexArgb), text.name(),
@@ -503,41 +459,42 @@ void ExtensionCollectionMenu::ApplyTheme() {
   for (ExtensionMenuRow* row : rows_) {
     if (row != nullptr) row->ApplyTheme();
   }
-  if (more_panel_ != nullptr) more_panel_->update();
   update();
 }
 
 void ExtensionCollectionMenu::ToggleMore(ExtensionMenuRow* row) {
-  if (row == nullptr) return;
-  if (more_row_ == row) {
-    HideMore(true);
-    return;
+  if (more_menu_) {
+    const bool toggle_off = more_row_ == row;
+    more_menu_->close();
+    if (toggle_off) return;
   }
-  HideMore(false);
+
+  auto* menu = CreateExtensionActionMenu(
+      this, row->entry().folder, {}, {}, callbacks_.manage_extension,
+      [this] { close(); });
+  more_menu_ = menu;
   more_row_ = row;
   row->SetMoreSelected(true);
-  const int row_index = root_layout_->indexOf(row);
-  if (row_index >= 0) {
-    root_layout_->insertWidget(row_index + 1, more_panel_, 0,
-                               Qt::AlignRight | Qt::AlignTop);
+  QObject::connect(menu, &QMenu::aboutToHide, this, [this, row] {
+    more_menu_ = nullptr;
+    more_row_ = nullptr;
+    row->SetMoreSelected(false);
+  });
+  const auto* button = row->more_button();
+  const QSize size = menu->sizeHint();
+  const QPoint button_top = button->mapToGlobal(QPoint(0, 0));
+  QPoint anchor = button_top + QPoint(button->width() - size.width(),
+                                      button->height() + 2);
+  if (const QScreen* screen = button->screen();
+      screen && anchor.y() + size.height() > screen->availableGeometry().bottom()) {
+    anchor.setY(button_top.y() - size.height() - 2);
   }
-  more_panel_->show();
-  more_panel_->raise();
-  root_layout_->activate();
-  resize(kWidth, root_layout_->sizeHint().height());
-  if (callbacks_.relayout) callbacks_.relayout(this, width(), height());
+  menu->popup(anchor);
 }
 
-void ExtensionCollectionMenu::HideMore(bool notify_layout) {
-  if (more_row_ == nullptr) return;
-  more_row_->SetMoreSelected(false);
-  more_row_ = nullptr;
-  root_layout_->removeWidget(more_panel_);
-  more_panel_->hide();
-  if (!notify_layout) return;
-  root_layout_->activate();
-  resize(kWidth, base_height_);
-  if (callbacks_.relayout) callbacks_.relayout(this, width(), height());
+void ExtensionCollectionMenu::hideEvent(QHideEvent* event) {
+  if (more_menu_) more_menu_->close();
+  QWidget::hideEvent(event);
 }
 
 void ExtensionCollectionMenu::paintEvent(QPaintEvent* event) {
@@ -568,11 +525,8 @@ void ExtensionCollectionMenu::paintEvent(QPaintEvent* event) {
 
 void ExtensionCollectionMenu::keyPressEvent(QKeyEvent* event) {
   if (event->key() == Qt::Key_Escape) {
-    if (more_row_ != nullptr) {
-      HideMore(true);
-    } else {
-      close();
-    }
+    if (more_menu_) more_menu_->close();
+    else close();
     event->accept();
     return;
   }

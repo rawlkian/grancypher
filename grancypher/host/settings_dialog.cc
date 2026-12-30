@@ -1848,59 +1848,54 @@ void SettingsDialog::BuildPerformancePage(QVBoxLayout* column) {
   acceleration->setObjectName(QStringLiteral("hardwareAccelerationToggle"));
   acceleration->setToolTip(
       QString::fromUtf8("控制 CEF 的游戏及网页渲染，关闭后使用软件渲染。Qt 外壳主要由 CPU 绘制。"));
-  // 后端和渲染显卡是覆盖内核选择的排障选项，默认隐藏。A 卡卡顿就是被这些
-  // 覆盖钉在坏路径上；路径改回内核默认后，只在开发者模式里保留入口。
-  if (settings_->developer_mode) {
-    auto* graphics_backend = AddCombo(column, QString::fromUtf8("图形后端"),
-             QString(),
-             {QString::fromUtf8("默认"), QString::fromUtf8("Direct3D 11"),
-              QString::fromUtf8("OpenGL")},
-             reinterpret_cast<int*>(&settings_->graphics_backend),
-             /*restart=*/true);
-    graphics_backend->setObjectName(QStringLiteral("graphicsBackendCombo"));
-    graphics_backend->setAccessibleName(grancypher::Tr("图形后端"));
-    graphics_backend->setEnabled(settings_->hardware_acceleration_enabled);
-    QObject::connect(acceleration, &ElaToggleSwitch::toggled,
-                     graphics_backend, &QWidget::setEnabled);
-    auto* preferred_gpu = new ElaComboBox(this);
-    preferred_gpu->setObjectName(QStringLiteral("graphicsAdapterCombo"));
-    preferred_gpu->setAccessibleName(Tr("渲染显卡"));
-    preferred_gpu->addItem(Tr("自动选择"), QString());
-    preferred_gpu->addItem(Tr("优先使用高性能显卡"), QStringLiteral("high-performance"));
-    for (const auto& adapter : EnumerateGpuAdapters())
-      preferred_gpu->addItem(QString::fromStdWString(adapter.name),
-                             QString::fromStdString(adapter.id));
-    const QString selected = settings_->graphics_adapter_id.empty()
-        ? (settings_->prefer_high_performance_gpu ? QStringLiteral("high-performance") : QString())
-        : QString::fromStdString(settings_->graphics_adapter_id);
-    int selected_index = preferred_gpu->findData(selected);
-    if (selected_index < 0) {
-      preferred_gpu->addItem(Tr("已保存的显卡不可用（启动时自动选择）"), selected);
-      selected_index = preferred_gpu->count() - 1;
-    }
-    preferred_gpu->setCurrentIndex(selected_index);
-    preferred_gpu->setMinimumWidth(220);
-    preferred_gpu->setEnabled(settings_->hardware_acceleration_enabled);
+  auto* graphics_backend = AddCombo(
+      column, QString::fromUtf8("图形后端"), QString(),
+      {QString::fromUtf8("默认"), QString::fromUtf8("Direct3D 11"),
+       QString::fromUtf8("OpenGL")},
+      reinterpret_cast<int*>(&settings_->graphics_backend), /*restart=*/true);
+  graphics_backend->setObjectName(QStringLiteral("graphicsBackendCombo"));
+  graphics_backend->setAccessibleName(grancypher::Tr("图形后端"));
+
+  auto* preferred_gpu = new ElaComboBox(this);
+  preferred_gpu->setObjectName(QStringLiteral("graphicsAdapterCombo"));
+  preferred_gpu->setAccessibleName(Tr("渲染显卡"));
+  preferred_gpu->setToolTip(
+      Tr("控制 CEF 的全部游戏及网页内容。指定显卡使用 Direct3D 11，重启后生效；实际设备见环境报告。"));
+  preferred_gpu->addItem(Tr("自动选择"), QString());
+  preferred_gpu->addItem(Tr("优先使用高性能显卡"), QStringLiteral("high-performance"));
+  for (const auto& adapter : EnumerateGpuAdapters())
+    preferred_gpu->addItem(QString::fromStdWString(adapter.name),
+                           QString::fromStdString(adapter.id));
+  const QString selected = settings_->graphics_adapter_id.empty()
+      ? (settings_->prefer_high_performance_gpu ? QStringLiteral("high-performance") : QString())
+      : QString::fromStdString(settings_->graphics_adapter_id);
+  int selected_index = preferred_gpu->findData(selected);
+  if (selected_index < 0) {
+    preferred_gpu->addItem(Tr("已保存的显卡不可用（启动时自动选择）"), selected);
+    selected_index = preferred_gpu->count() - 1;
+  }
+  preferred_gpu->setCurrentIndex(selected_index);
+  preferred_gpu->setMinimumWidth(220);
+  preferred_gpu->setEnabled(settings_->hardware_acceleration_enabled);
+  graphics_backend->setEnabled(settings_->hardware_acceleration_enabled &&
+                                settings_->graphics_adapter_id.empty());
+  QObject::connect(preferred_gpu, QOverload<int>::of(&QComboBox::currentIndexChanged),
+      this, [this, preferred_gpu, graphics_backend](int) {
+    const auto id = preferred_gpu->currentData().toString();
+    settings_->prefer_high_performance_gpu = id == "high-performance";
+    settings_->graphics_adapter_id = settings_->prefer_high_performance_gpu
+        ? std::string() : id.toStdString();
     graphics_backend->setEnabled(settings_->hardware_acceleration_enabled &&
                                   settings_->graphics_adapter_id.empty());
-    QObject::connect(preferred_gpu, QOverload<int>::of(&QComboBox::currentIndexChanged),
-        this, [this, preferred_gpu, graphics_backend](int) {
-      const auto id = preferred_gpu->currentData().toString();
-      settings_->prefer_high_performance_gpu = id == "high-performance";
-      settings_->graphics_adapter_id = settings_->prefer_high_performance_gpu
-          ? std::string() : id.toStdString();
-      graphics_backend->setEnabled(settings_->hardware_acceleration_enabled &&
-                                    settings_->graphics_adapter_id.empty());
-      changed_ = restart_required_ = true;
-    });
-    QObject::connect(acceleration, &ElaToggleSwitch::toggled,
-                     preferred_gpu, &QWidget::setEnabled);
-    QObject::connect(acceleration, &ElaToggleSwitch::toggled, this,
-        [this, graphics_backend](bool enabled) {
-      graphics_backend->setEnabled(enabled && settings_->graphics_adapter_id.empty());
-    });
-    AddRow(column, Tr("渲染显卡"), QString(), preferred_gpu);
-  }
+    changed_ = restart_required_ = true;
+  });
+  QObject::connect(acceleration, &ElaToggleSwitch::toggled,
+                   preferred_gpu, &QWidget::setEnabled);
+  QObject::connect(acceleration, &ElaToggleSwitch::toggled, this,
+      [this, graphics_backend](bool enabled) {
+    graphics_backend->setEnabled(enabled && settings_->graphics_adapter_id.empty());
+  });
+  AddRow(column, Tr("渲染显卡"), QString(), preferred_gpu);
 
   AddSection(column, QString::fromUtf8("缓存"));
   AddToggle(column, QString::fromUtf8("本地资源缓存"), QString(),
@@ -3764,12 +3759,6 @@ void SettingsDialog::BuildDiagnosticsPage(QVBoxLayout* column) {
   });
   AddRow(column, QString::fromUtf8("立即检查"), QString(), diagnose);
 
-  AddSection(column, QString::fromUtf8("开发者"));
-  auto* developer = AddToggle(
-      column, QString::fromUtf8("开发者模式"), QString(),
-      &settings_->developer_mode);
-  developer->setToolTip(QString::fromUtf8(
-      "开启并应用后重新打开设置，性能页会显示图形后端与渲染显卡选项。"));
 }
 
 // ===========================================================================

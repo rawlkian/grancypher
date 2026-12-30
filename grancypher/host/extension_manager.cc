@@ -15,8 +15,8 @@
 #include <QtCore/QPointer>
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
-#include <QtGui/QCloseEvent>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QHideEvent>
 #include <QtGui/QMoveEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QResizeEvent>
@@ -174,6 +174,7 @@ void ExtensionManagerWindow::ShowWhenReady() {
   if (!pending_show_) {
     raise();
     activateWindow();
+    FocusAuxBrowser(browser_);
     return;
   }
   QTimer::singleShot(4000, this, [this, generation] {
@@ -206,11 +207,13 @@ void ExtensionManagerWindow::showEvent(QShowEvent* event) {
   // CEF 的页面窗口可能比宿主晚一步建出来。
   QTimer::singleShot(100, this, [this] { InstallEdgeHitTest(); });
 }
-void ExtensionManagerWindow::closeEvent(QCloseEvent* event) {
-  pending_show_ = false;
-  ++show_generation_;
-  SaveGeometry();
-  ElaDialog::closeEvent(event);
+void ExtensionManagerWindow::hideEvent(QHideEvent* event) {
+  if (!event->spontaneous()) {
+    pending_show_ = false;
+    ++show_generation_;
+    SaveGeometry();
+  }
+  ElaDialog::hideEvent(event);
 }
 void ExtensionManagerWindow::resizeEvent(QResizeEvent* event) {
   ElaDialog::resizeEvent(event);
@@ -326,6 +329,15 @@ void ExtensionManagerWindow::EnsureBrowser() {
   if (!browser_) return;
   SetAuxBrowserConsoleHandler(browser_, [guard, browser_generation](const std::string& message) {
     if (!guard || guard->browser_generation_ != browser_generation) return;
+    if (message == "__grancypher_ext_dismiss__") {
+      QMetaObject::invokeMethod(guard.data(), [guard, browser_generation] {
+        if (guard && guard->browser_generation_ == browser_generation &&
+            guard->isVisible()) {
+          guard->hide();
+        }
+      }, Qt::QueuedConnection);
+      return;
+    }
     if (message == "__grancypher_ext_ready__") {
       QMetaObject::invokeMethod(guard.data(), [guard, browser_generation] {
         if (!guard || guard->browser_generation_ != browser_generation) return;

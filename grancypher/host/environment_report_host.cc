@@ -190,18 +190,23 @@ bool WriteEnvironmentReport(const EnvironmentReportContext& context,
   if (!settings.hardware_acceleration_enabled) {
     input.graphics_backend = Tr(
         "配置值：软件渲染（硬件加速已关闭，重启后生效）").toStdString();
-  } else if (settings.developer_mode) {
+  } else if (settings.graphics_backend != BrowserGraphicsBackend::kDefault ||
+             !settings.graphics_adapter_id.empty() ||
+             settings.prefer_high_performance_gpu) {
+    const auto backend = settings.graphics_adapter_id.empty()
+        ? settings.graphics_backend : BrowserGraphicsBackend::kDirect3D11;
     input.graphics_backend = Tr("配置值：").toStdString() +
-        Tr(GraphicsBackendName(settings.graphics_backend).c_str()).toStdString() +
+        Tr(GraphicsBackendName(backend).c_str()).toStdString() +
         Tr("（实际状态见 GPU 检查）").toStdString();
-    input.graphics_backend += settings.prefer_high_performance_gpu
-        ? Tr("；显卡偏好：高性能").toStdString()
-        : Tr("；显卡偏好：自动").toStdString();
-    if (!settings.graphics_adapter_id.empty())
+    if (!settings.graphics_adapter_id.empty()) {
       input.graphics_backend += Tr("；指定显卡 ID：").toStdString() +
-          settings.graphics_adapter_id + " (Direct3D 11)";
+          settings.graphics_adapter_id;
+    } else {
+      input.graphics_backend += settings.prefer_high_performance_gpu
+          ? Tr("；显卡偏好：高性能").toStdString()
+          : Tr("；显卡偏好：自动").toStdString();
+    }
   } else {
-    // 开发者模式关闭时，保存的后端/显卡值不会进入命令行，报告里不能说成生效。
     input.graphics_backend = Tr("配置值：").toStdString() +
         Tr("内核默认（图形后端与渲染显卡由内核选择）").toStdString();
   }

@@ -104,7 +104,7 @@ if($Mode -eq 'text') {
         assert "|确定" in listing, listing
         body = ui("text", TITLE)
         assert VERSION in body and "扩展管理" in body and "扩展菜单" in body, body
-        assert "退出稳定性" in body and "资源缓存" in body, body
+        assert "渲染显卡" in body and "图形后端" in body, body
         version_headings = re.findall(r"(?m)^(\d+\.\d+\.\d+)(?: [^\d\s]+)?[^\S\n]*$", body)
         assert version_headings == [VERSION], body
         assert ui("state", "下次更新前不再弹出").strip() == "True|Off"

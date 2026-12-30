@@ -200,6 +200,36 @@ TEST_F(AppSettingsTest, HardwareAccelerationChoiceSurvivesRestart) {
   EXPECT_EQ(BrowserGraphicsBackend::kOpenGL, loaded->graphics_backend);
 }
 
+TEST_F(AppSettingsTest, LegacyGraphicsOverridesKeepTheirEffectiveState) {
+  const auto path = Path("settings.json");
+  for (const bool was_enabled : {false, true}) {
+    const std::string json = std::string("{\"DeveloperMode\": ") +
+        (was_enabled ? "true" : "false") + R"(,
+          "GraphicsBackend": "OpenGL",
+          "GraphicsAdapterId": "saved-hardware-id",
+          "PreferHighPerformanceGpu": true,
+          "ExtensionsDeveloperMode": false,
+          "ExtensionsDeveloperModeInitialized": true
+        })";
+    ASSERT_TRUE(base::WriteFile(path, json));
+    auto loaded = LoadSettings(path, nullptr);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_EQ(was_enabled ? BrowserGraphicsBackend::kOpenGL
+                          : BrowserGraphicsBackend::kDefault,
+              loaded->graphics_backend);
+    EXPECT_EQ(was_enabled ? "saved-hardware-id" : "", loaded->graphics_adapter_id);
+    EXPECT_EQ(was_enabled, loaded->prefer_high_performance_gpu);
+    EXPECT_FALSE(loaded->extensions_developer_mode);
+
+    loaded->graphics_adapter_id = "new-hardware-id";
+    ASSERT_TRUE(SaveSettings(path, *loaded, nullptr));
+    EXPECT_EQ(std::string::npos, ReadFile(path).find("\"DeveloperMode\""));
+    const auto reloaded = LoadSettings(path, nullptr);
+    ASSERT_TRUE(reloaded.has_value());
+    EXPECT_EQ("new-hardware-id", reloaded->graphics_adapter_id);
+  }
+}
+
 // 低占用模式：默认关，且必须能存住（外壳只读这一个开关）。
 TEST_F(AppSettingsTest, LowUsageModeRoundTrips) {
   const auto path = Path("settings.json");
